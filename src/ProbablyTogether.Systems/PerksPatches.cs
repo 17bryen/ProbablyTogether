@@ -303,6 +303,38 @@ internal static class PerksAwfulNegotiatorPatch
 	}
 }
 
+/// Where the game adds the withdrawal penalty to counter items.
+[HarmonyPatch]
+internal static class PerksPenaltyGatePatch
+{
+	private static IEnumerable<MethodBase> TargetMethods()
+	{
+		foreach (MethodBase m in new MethodBase[3]
+		{
+			AccessTools.Method(typeof(HealthData), "RefreshAddictionPenaltyFeatures", Type.EmptyTypes, (Type[])null),
+			AccessTools.Method(typeof(GameItem), "OnAddedToClientArea", Type.EmptyTypes, (Type[])null),
+			AccessTools.Method(typeof(GameItem), "OnAddedToWeightedArea", new Type[1] { typeof(bool) }, (Type[])null)
+		})
+		{
+			if (m != null)
+			{
+				yield return m;
+			}
+		}
+	}
+
+	private static void Prefix()
+	{
+		Perks.PenaltyEnter();
+	}
+
+	private static Exception Finalizer(Exception __exception)
+	{
+		Perks.PenaltyLeave();
+		return __exception;
+	}
+}
+
 /// Withdrawal: eight in a hundred for every player in it, per substance.
 [HarmonyPatch(typeof(HealthData), "GetTotalAddictionPenalty")]
 internal static class PerksAddictionPenaltyPatch

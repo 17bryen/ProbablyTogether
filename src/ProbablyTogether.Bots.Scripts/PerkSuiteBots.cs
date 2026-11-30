@@ -228,6 +228,24 @@ public abstract class PerkStackBase : PerkSuiteBase
 		Check("handy-twice-is-two-toolboxes", () => Count("toolbox") == 2, () => "toolboxes " + Count("toolbox"));
 		Check("awful-negotiator-twice-is-ten-in-a-hundred-and-nobody-bargains", () => StartingPerk.IsAwfulNegotiator() && Mod(ItemFeatureList.AwfulNegotiatorBuyPenalty()) == 10 && Mod(ItemFeatureList.AwfulNegotiatorSellPenalty()) == -10, () => "buy " + Mod(ItemFeatureList.AwfulNegotiatorBuyPenalty()) + ", sell " + Mod(ItemFeatureList.AwfulNegotiatorSellPenalty()));
 		Check("four-withdrawals-are-32-in-a-hundred", () => H.GetTotalAddictionPenalty() == 32, () => State);
+		Check("the-counter-penalty-counts-every-player's-addiction-on-every-copy", delegate
+		{
+			Perks.PenaltyEnter();
+			try
+			{
+				return HealthData.IsAlcoholAddicted() && HealthData.IsNarcoticAddicted() && HealthData.IsNicotineAddicted();
+			}
+			finally
+			{
+				Perks.PenaltyLeave();
+			}
+		}, () => State);
+		Check("the-penalty-gate-is-on-the-game's-three-penalty-sites", () => new MethodBase[3]
+		{
+			AccessTools.Method(typeof(HealthData), "RefreshAddictionPenaltyFeatures", Type.EmptyTypes, (Type[])null),
+			AccessTools.Method(typeof(GameItem), "OnAddedToClientArea", Type.EmptyTypes, (Type[])null),
+			AccessTools.Method(typeof(GameItem), "OnAddedToWeightedArea", new Type[1] { typeof(bool) }, (Type[])null)
+		}.All((MethodBase m) => m != null && Harmony.GetPatchInfo(m)?.Prefixes.Any((Patch x) => x.PatchMethod.DeclaringType.Name == "PerksPenaltyGatePatch") == true), () => "a site is not patched");
 		Check("each-is-in-the-shop's-list-once", () => Founder.Concat(Friend).Distinct().All(Listed), () => State);
 		Check("what-does-not-go-with-them-is-locked-for-everybody", () => Perks.LockReason(1, "unlucky") != null && Perks.LockReason(2, "unlucky") != null && Perks.LockReason(1, "side_street") != null && Perks.LockReason(2, "side_street") != null, () => "unlucky: " + Perks.LockReason(2, "unlucky") + "; side street: " + Perks.LockReason(2, "side_street"));
 	}

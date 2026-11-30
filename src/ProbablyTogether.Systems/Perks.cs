@@ -123,6 +123,8 @@ public static class Perks
 	/// Above 0 while the shop as a whole is asked (the queue, the shutter opening).
 	private static int nobody;
 
+	private static int penaltyAsk;
+
 	/// True while the game's start-of-run code runs for one player's picks: the game's list is read as is.
 	private static bool raw;
 
@@ -608,6 +610,10 @@ public static class Perks
 		{
 			result = false;
 		}
+		else if (penaltyAsk > 0 && addictions.Contains(id))
+		{
+			result = Count(id) > 0;
+		}
 		else if (turnSeat > 0)
 		{
 			result = Has(turnSeat, id);
@@ -646,6 +652,20 @@ public static class Perks
 		if (nobody > 0)
 		{
 			nobody--;
+		}
+	}
+
+	// The counter's withdrawal penalty is the shop's: while the game decides whether to apply it, anyone addicted counts.
+	internal static void PenaltyEnter()
+	{
+		penaltyAsk++;
+	}
+
+	internal static void PenaltyLeave()
+	{
+		if (penaltyAsk > 0)
+		{
+			penaltyAsk--;
 		}
 	}
 

@@ -2,6 +2,13 @@
 
 All changes to Probably Together.
 
+## 0.10.1 - 2026-11-30
+
+Same protocol (18). Every player needs it.
+
+### Fixed
+- An addicted player's withdrawal penalty now applies to every deal at the counter, whoever is at it, and every player's game agrees on it.
+
 ## 0.10.0 - 2026-11-27
 
 Protocol 18. Every player needs it.
