@@ -544,12 +544,10 @@ internal static class HostTrip
 					{
 						Outings.Renumber(val);
 					}
-					GraphUtils.TryAcceptAll((GraphNodeStorage)(object)instance.afterhourPocketSlotInvBackpack, val, -1);
-					if (instance.afterhourPocketSlotInvBackpack.childItem != val)
-					{
-						Log.Warn("outing: the host's bag " + val.identifier + " did not fit its slot; the host travels without it and it comes home at the end");
-						GraphUtils.TryAccept((GraphNodeStorage)(object)instance.afterhourInventory, val);
-					}
+					// Game 1.0.1.5: the bag slot steals the bag's window only when the game itself moves it there
+					// (MapUIManager.OnGoingOutside -> TransferBackpackToInv), so park the copy on the trip's ground and let the game do it.
+					GraphUtils.TryAccept((GraphNodeStorage)(object)instance.afterhourInventory, val);
+					instance.selectedBackpack = val;
 				}
 			}
 			catch (Exception ex)
@@ -930,9 +928,32 @@ internal static class HostTrip
 		nothing = null;
 	}
 
+	private static readonly FieldInfo slotItemField = AccessTools.Field(typeof(GameSlotInventory), "currentItem");
+
 	[HarmonyPatch(typeof(MapUIManager), "OnReturning")]
 	private static class ReturningPatch
 	{
+		/// The trip's carried items were packed and destroyed; a slot still pointing at one would throw in the game's transfer home.
+		private static void Prefix()
+		{
+			EmporiumEntry e = EmporiumEntry.Instance;
+			if (!Out || Pending == null || (Object)(object)e == (Object)null)
+			{
+				return;
+			}
+			if (e.selectedBackpack is GameItemElement bag && bag.IsDestroyed())
+			{
+				e.selectedBackpack = null;
+			}
+			foreach (GameSlotInventory slot in new GameSlotInventory[3] { e.afterhourPocketSlotInvBackpack, e.afterhourPocketSlotInvRight, e.afterhourPocketSlotInvLeft })
+			{
+				if (slot != null && slot.childItem is GameItemElement el && el.IsDestroyed())
+				{
+					slotItemField?.SetValue(slot, null);
+				}
+			}
+		}
+
 		private static void Postfix()
 		{
 			if (Out && Pending != null && PendingWent)

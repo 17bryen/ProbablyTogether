@@ -169,7 +169,11 @@ public static class Specs
 		{ "RETIRED_RANCHER", "RANCHER" },
 		{ "WATER_TRADER", "WATER_MERCHANT" },
 		{ "AQUACULTURE", "AQUAFARMER" },
-		{ "AQUACULTURE_II", "AQUAFARMER" }
+		{ "AQUACULTURE_II", "AQUAFARMER" },
+		{ "RUINED_MACHINE_UNLOCK", "SCAV" },
+		{ "RUINED_MACHINE1", "SCAV" },
+		{ "RUINED_MACHINE2", "SCAV" },
+		{ "RUINED_MACHINE3", "SCAV" }
 	};
 
 	/// The machines of each trade, used when a trade is taken through Joe Wild (no kit runs then).
