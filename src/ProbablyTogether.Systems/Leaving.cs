@@ -29,7 +29,7 @@ public static class Leaving
 	private static readonly Dictionary<string, string[]> kitEntries = new Dictionary<string, string[]>(StringComparer.Ordinal)
 	{
 		{ "WATER_MERCHANT", new string[1] { "WATER_TRADER" } },
-		{ "SCAV", new string[1] { "RUINED_MACHINE_UNLOCK" } },
+		{ "SCAV", new string[1] { "RUINED_MACHINE1" } },
 		{ "FARMER", new string[1] { "RETIRED_FARMER" } },
 		{ "GUNSMITH", new string[2] { "RETIRED_GUNSMITH", "GUN_PERMIT_I" } },
 		{ "DRUG_DEALER", new string[1] { "RETIRED_CHEMIST" } },

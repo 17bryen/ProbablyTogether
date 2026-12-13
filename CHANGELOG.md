@@ -2,6 +2,18 @@
 
 All changes to Probably Together.
 
+## 0.10.2 - 2026-12-12
+
+Same protocol (18). Every player needs it.
+
+### Added
+- The Junker can start a shared shop and can be picked by any player who joins. Its kit goes to that player's bay, Ruined Machine Scrapping entries on Joe Wild's list count as the Junker's, and /retrade gives the entry back.
+
+### Fixed
+- Solo night trips on game 1.0.1.5: the bag shows at the location again, and the bag and everything carried come home (the return used to stop part way and lose them).
+- Builds against game 1.0.1.5 (the night routine dropped a call the game removed; that code only runs on 0.46D).
+- The Mods menu no longer warns about the game version on 1.0.1.x.
+
 ## 0.10.1 - 2026-11-30
 
 Same protocol (18). Every player needs it.
