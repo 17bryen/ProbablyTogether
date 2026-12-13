@@ -11,7 +11,7 @@ Same protocol (18). Every player needs it.
 
 ### Fixed
 - Game 1.0.1.5: items sent between players (a solo trip's bag, a new player's storage bay) arrived already destroyed, because the game now deletes the top item of every decoded save piece. Solo trips show the bag again and bring the bag and everything carried home; a joining player gets their bay.
-- Game 1.0.1.5: a seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop. In co-op the game's new counter pages are off; offers that do not fit are skipped on every copy, as before 1.0.1.5.
+- Game 1.0.1.5: a seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop. Turning the game's new counter pages now goes through the host, so every player sees the same page.
 - Builds against game 1.0.1.5 (the night routine dropped a call the game removed; that code only runs on 0.46D).
 - The Mods menu no longer warns about the game version on 1.0.1.x.
 
