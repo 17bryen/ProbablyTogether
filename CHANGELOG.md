@@ -10,7 +10,7 @@ Same protocol (18). Every player needs it.
 - The Junker can start a shared shop and can be picked by any player who joins. Its kit goes to that player's bay, Ruined Machine Scrapping entries on Joe Wild's list count as the Junker's, and /retrade gives the entry back.
 
 ### Fixed
-- Solo night trips on game 1.0.1.5: the bag shows at the location again, and the bag and everything carried come home (the return used to stop part way and lose them).
+- Game 1.0.1.5: items sent between players (a solo trip's bag, a new player's storage bay) arrived already destroyed, because the game now deletes the top item of every decoded save piece. Solo trips show the bag again and bring the bag and everything carried home; a joining player gets their bay.
 - Builds against game 1.0.1.5 (the night routine dropped a call the game removed; that code only runs on 0.46D).
 - The Mods menu no longer warns about the game version on 1.0.1.x.
 
