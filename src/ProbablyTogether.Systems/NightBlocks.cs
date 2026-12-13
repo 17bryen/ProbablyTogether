@@ -322,7 +322,6 @@ internal static class NightBlocks
 			ps.HandleAfterhourDebuff();
 			StartingPerkContent.HandleAgoraphobiaReady();
 			Hook("FireOnHandlingNightlyServicesLate");
-			ps.expeditionData.OnDayEnd();
 			if (StoreStation.GetDayCounter() % 7 == 0)
 			{
 				ps.exchangeManager.ResetPromotional();

@@ -56,7 +56,7 @@ internal static class ServerMode
 
 	private static bool adminsLogged;
 
-	private static readonly string[] ComingSoon = new string[5] { "SCAV", "MOONSHINER", "ORGAN_TRADER", "PHARMACIST", "STREET_FOOD_VENDOR" };
+	private static readonly string[] ComingSoon = new string[4] { "MOONSHINER", "ORGAN_TRADER", "PHARMACIST", "STREET_FOOD_VENDOR" };
 
 	internal static string EndedStamp;
 
@@ -471,7 +471,7 @@ internal static class ServerMode
 		}
 		if (list.Count <= 0)
 		{
-			return "WATER_MERCHANT, APPRENTICE, FENCE, ROCK_BOTTOM, FARMER, GUNSMITH, DRUG_DEALER, RANCHER, AQUAFARMER";
+			return "WATER_MERCHANT, APPRENTICE, FENCE, SCAV, ROCK_BOTTOM, FARMER, GUNSMITH, DRUG_DEALER, RANCHER, AQUAFARMER";
 		}
 		return string.Join(", ", list);
 	}
