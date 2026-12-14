@@ -3,6 +3,7 @@
 All changes to Probably Together.
 
 ## 0.10.2 - 2026-12-12
+- Mod windows opened by an item (for example a mod phone) no longer open for every player, only for the one who used it.
 
 Same protocol (18). Every player needs it.
 
