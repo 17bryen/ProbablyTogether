@@ -3,6 +3,7 @@
 All changes to Probably Together.
 
 ## 0.10.2 - 2026-12-12
+- Buttons in mod windows (for example paying bills on a mod phone) now count for everyone: their saved mod data and cash or reputation changes reach every player.
 - Mod windows opened by an item (for example a mod phone) no longer open for every player, only for the one who used it.
 
 Same protocol (18). Every player needs it.
