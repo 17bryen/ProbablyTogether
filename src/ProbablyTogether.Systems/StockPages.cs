@@ -41,7 +41,10 @@ internal static class StockPages
 		{
 			return;
 		}
-		Net.ToAll("pages.flip", new MsgPageFlip { offset = Math.Sign(m.offset) });
+		MsgPageFlip flip = new MsgPageFlip { offset = Math.Sign(m.offset) };
+		// The server's own world turns too: broadcasts never loop back into the host's shared world.
+		ClientFlip(flip);
+		Net.ToAll("pages.flip", flip);
 	}
 
 	private static void ClientFlip(MsgPageFlip m)

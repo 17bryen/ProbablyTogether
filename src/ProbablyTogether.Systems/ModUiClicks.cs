@@ -52,6 +52,8 @@ internal static class ModUiClicks
 			return;
 		}
 		m.by = from;
+		// The server's own world takes the effects too: broadcasts never loop back into the host's shared world.
+		ClientEffects(m);
 		Net.ToAll("modui.effects", m);
 		Log.Info("modui: " + Net.PlayerName(from) + " sent mod effects: " + (m.data?.Count ?? 0) / 3 + " data write(s), " + (m.money?.Count ?? 0) / 3 + " cash/reputation change(s)");
 	}
