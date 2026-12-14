@@ -30,6 +30,10 @@ internal static class ModUiClicks
 
 	private static bool Capturing => depth > 0 && Net.IsOnline && !Net.Applying && !Dispatch.InRequest;
 
+	/// On a trip (a mod's afterhour place included) everything runs on the traveller's copy alone. Cash and
+	/// reputation already come home with the trip; mod data writes are sent as they happen.
+	private static bool OnTrip => HostTrip.Out && !HostTrip.HomeView && Net.IsOnline && !Net.Applying && !Dispatch.InRequest;
+
 	[SystemInit]
 	private static void Init()
 	{
@@ -49,7 +53,7 @@ internal static class ModUiClicks
 		}
 		m.by = from;
 		Net.ToAll("modui.effects", m);
-		Log.Info("modui: " + Net.PlayerName(from) + " clicked a mod button: " + (m.data?.Count ?? 0) / 3 + " data write(s), " + (m.money?.Count ?? 0) / 3 + " cash/reputation change(s)");
+		Log.Info("modui: " + Net.PlayerName(from) + " sent mod effects: " + (m.data?.Count ?? 0) / 3 + " data write(s), " + (m.money?.Count ?? 0) / 3 + " cash/reputation change(s)");
 	}
 
 	private static void ClientEffects(MsgModUi m)
@@ -136,20 +140,33 @@ internal static class ModUiClicks
 	[HarmonyPatch(typeof(ModHelper), "SetModData")]
 	private static class DataPatch
 	{
-		private static void Postfix(string modId, string key, string value)
+		private static void Prefix(string modId, string key, out string __state)
 		{
-			if (Capturing && modId != "bellun_probably_together")
+			__state = (modId != "bellun_probably_together" && (Capturing || OnTrip)) ? ModHelper.GetModData(modId, key) : null;
+		}
+
+		private static void Postfix(string modId, string key, string value, string __state)
+		{
+			if (modId == "bellun_probably_together")
+			{
+				return;
+			}
+			if (Capturing)
 			{
 				data.Add(modId);
 				data.Add(key);
 				data.Add(value ?? "");
+			}
+			else if (OnTrip && (value ?? "") != (__state ?? ""))
+			{
+				Net.ToServer("modui.effects", new MsgModUi { data = new List<string> { modId, key, value ?? "" } });
 			}
 		}
 	}
 
 	private static bool Record(string op, string what, int amount)
 	{
-		if (!Capturing)
+		if (!Capturing || HostTrip.Out)
 		{
 			return true;
 		}
