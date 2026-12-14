@@ -19,17 +19,3 @@ internal static class ItemsUseQuietCustomUiPatch
 	}
 }
 
-/// Mod paper books (ModHelper.OpenPaper) opened by an item use: same rule. Open returns null when it cannot open one.
-[HarmonyPatch(typeof(PaperBookRegistry), "Open", new System.Type[1] { typeof(PaperBookRegistry.Entry) })]
-internal static class ItemsUseQuietPaperBookPatch
-{
-	private static bool Prefix(ref PaperUI __result)
-	{
-		if (!ItemsUse.QuietUi)
-		{
-			return true;
-		}
-		__result = null;
-		return false;
-	}
-}
