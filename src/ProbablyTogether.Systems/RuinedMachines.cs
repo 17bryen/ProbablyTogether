@@ -158,7 +158,8 @@ internal static class RuinedMachines
 	{
 		private static bool Prefix(GameItem machine, bool isInternal)
 		{
-			if (!Net.IsOnline || isInternal || populating || Net.Applying || machine == null)
+			// Inside a request or a replay every copy runs the same seeded use; the machine check repairs any drift.
+			if (!Net.IsOnline || isInternal || populating || Net.Applying || Dispatch.InRequest || machine == null)
 			{
 				return true;
 			}
