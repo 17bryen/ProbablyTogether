@@ -3,6 +3,7 @@
 All changes to Probably Together.
 
 ## 0.10.2 - 2026-12-12
+- Network protocol 19: players on an older 0.10.2 build can no longer join a newer host (they missed the shared mod button effects).
 - Buttons in mod windows (for example paying bills on a mod phone) now count for everyone: their saved mod data and cash or reputation changes reach every player. Mod data saved during a trip (for example at a mod's night location) reaches every player too.
 - Mod windows opened by an item (for example a mod phone) no longer open for every player, only for the one who used it.
 
