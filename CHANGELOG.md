@@ -4,6 +4,7 @@ All changes to Probably Together.
 
 ## 0.10.3 - 2026-12-16
 - Network protocol 21. Every player needs it.
+- Fixed: a player who rejoins in the middle of a day no longer desyncs on the members' sales ledger (sales they made before dropping out were credited to nobody in their replay).
 - Fixed: a solo trip to a mod place that gives the night's outing back (for example the Probably More Jobs Rose Garden) no longer uses up a shared outing.
 
 ## 0.10.2 - 2026-12-12
