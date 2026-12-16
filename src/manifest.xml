@@ -3,7 +3,7 @@
   <ID>bellun_probably_together</ID>
   <Name>Probably Together</Name>
   <Author>Bellun</Author>
-  <ModVersion>0.10.2</ModVersion>
+  <ModVersion>0.10.3</ModVersion>
   <Description>Online co-op for Probably Stolen: 2 to 4 players run one shop together. One player hosts from the main menu (Host a shop) and plays in the same game; the others click Join server and type the host's address. Adds hosting without a separate server, stepping out and back in as host, instant counter takeover, a ghost of items other players are dragging, and optional individual night outings. About the permissions the Mods menu lists: "internet" is only used to connect players to the host, "files" only reads and writes the shared shop's saves and logs in the game's own save folder (in a ProbablyTogether subfolder), and "Steam" only shows your Steam name to the other players. Nothing else on your computer is read or changed, and your own single-player saves are never touched. Do not run it together with another co-op mod.
 
 A free, unofficial mod by Bellun. Not made by or affiliated with Questing Goose Studio or tinyBuild.</Description>

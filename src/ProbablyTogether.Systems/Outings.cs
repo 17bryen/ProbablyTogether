@@ -61,6 +61,8 @@ public sealed class MsgOutReturn
 
 	public bool jackson;
 
+	public int given;
+
 	/// How the shop's faction standings moved through the trip's deals (differences, not values).
 	public List<MsgHostRep> rep;
 
@@ -1085,6 +1087,10 @@ public static class Outings
 			if (!m.went)
 			{
 				store.visitLeftTonight++;
+			}
+			else if (m.given > 0)
+			{
+				store.visitLeftTonight += Math.Min(m.given, list.Count);
 			}
 		}
 		msgOutReturned.visits = store.visitLeftTonight;

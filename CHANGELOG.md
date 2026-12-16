@@ -2,6 +2,10 @@
 
 All changes to Probably Together.
 
+## 0.10.3 - 2026-12-16
+- Network protocol 21. Every player needs it.
+- Fixed: a solo trip to a mod place that gives the night's outing back (for example the Probably More Jobs Rose Garden) no longer uses up a shared outing.
+
 ## 0.10.2 - 2026-12-12
 - Network protocol 20: players on an older 0.10.2 build can no longer join a newer host (they missed the shared mod button effects).
 - Buttons in mod windows (for example paying bills on a mod phone) now count for everyone: their saved mod data and cash or reputation changes reach every player. Mod data saved during a trip (for example at a mod's night location) reaches every player too.
