@@ -210,6 +210,8 @@ internal static class HostTrip
 
 	internal static bool PendingWent;
 
+	internal static int Given;
+
 	internal static int Swaps;
 
 	/// From the moment the map opens until the shop is back on screen.
@@ -510,6 +512,7 @@ internal static class HostTrip
 		store.afterhourState = dictionary;
 		trip = null;
 		Pending = null;
+		Given = 0;
 		CountersBorrowed = false;
 		Out = true;
 		if (!Net.IsServer)
@@ -623,6 +626,7 @@ internal static class HostTrip
 		Swaps = 0;
 		if (pending != null)
 		{
+			pending.given = Given;
 			Net.ToServer("outing.return", pending);
 		}
 	}
@@ -931,6 +935,24 @@ internal static class HostTrip
 	}
 
 	private static readonly FieldInfo slotItemField = AccessTools.Field(typeof(GameSlotInventory), "currentItem");
+
+	[HarmonyPatch(typeof(DelegateAfterhourLocation), "Leave")]
+	private static class ModLeavePatch
+	{
+		private static void Prefix(out int __state)
+		{
+			__state = Game.Store?.visitLeftTonight ?? 0;
+		}
+
+		private static void Postfix(int __state)
+		{
+			PlayerStore store = Game.Store;
+			if (Out && store != null && store.visitLeftTonight > __state)
+			{
+				Given += store.visitLeftTonight - __state;
+			}
+		}
+	}
 
 	[HarmonyPatch(typeof(MapUIManager), "OnReturning")]
 	private static class ReturningPatch
