@@ -150,6 +150,7 @@ public sealed class LeavingCycleH : LeavingCycleBotBase
 			Expect(!KnowsCartel && !Protection, "the cartel is still in the shop (standing " + KnowsCartel + ", protection " + Protection + ")");
 			Expect(Members.Fact(seat, Specs.KitFact) == null && Members.Fact(seat, "mach") == null && Members.Fact(seat, TradeVisits.DayFact) == null, "the member record still has the trade");
 			Expect(Specs.TakenBy(cur) == 0 && Free().Contains(cur), "the trade is not on offer again");
+			Expect(!done.Contains(cur), cur + " was picked and left twice");
 			done.Add(cur);
 			phase = 0;
 			return StepStatus.Running;
@@ -194,6 +195,9 @@ public sealed class LeavingCycleB : LeavingCycleBotBase
 
 	private float asked = -100f;
 
+	/// Leaving.Done when the last pick was asked: a higher count means it was taken back, seen or not.
+	private int doneAtAsk = int.MaxValue;
+
 	public override string Name => "lc-b";
 
 	public override BotRole Role => BotRole.Client;
@@ -226,16 +230,18 @@ public sealed class LeavingCycleB : LeavingCycleBotBase
 			{
 				picked = true;
 			}
-			else if (text == null && picked)
+			else if (text == null && (picked || Leaving.Done > doneAtAsk))
 			{
 				// Taken back; the next pick waits while the founder counts the shop.
 				picked = false;
+				doneAtAsk = int.MaxValue;
 				index++;
 				asked = Time.realtimeSinceStartup;
 			}
 			else if (text == null && Time.realtimeSinceStartup - asked > 8f)
 			{
 				asked = Time.realtimeSinceStartup;
+				doneAtAsk = Leaving.Done;
 				Specs.Pick(todo[index]);
 			}
 			return StepStatus.Running;
