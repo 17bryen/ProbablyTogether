@@ -2,15 +2,25 @@
 
 All changes to Probably Together.
 
-## 0.10.2 - 2026-12-16
+## 0.10.4 - 2026-12-17
 
-Same protocol (18). Every player needs it, on game version 1.0.1.
+Protocol 22. Every player needs it, on game version 1.0.1.
 
 ### Changed
 - Runs on the game's December 10 update (1.0.1.5) and no longer on 1.0.0.
 - The night on every player's copy follows the update's night: the reactor feeds the Current Converters, Night Eating takes its share, items in the hidden stash age with the rest, and the Wild favor refund counts the difficulty's favor multiplier.
+- Buttons in mod windows (for example paying bills on a mod phone) count for everyone: their saved mod data and cash or reputation changes reach every player. Mod data saved during a trip (for example at a mod's night location) reaches every player too.
+- Mod windows opened by an item (for example a mod phone) open only for the player who used it.
+
+### Fixed
+- Items sent between players (a solo trip's bag, a new player's storage bay) arrived already destroyed on game 1.0.1.5. Solo trips show the bag again and bring everything carried home; a joining player gets their bay.
+- A seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop: turning the counter's pages goes through the host, so every player sees the same page.
+- Ruined machines: the outer section is filled once by the host when a player first opens it, so every player sees the same parts; dismantling asks only the player who used the tool, and their yes dismantles it for everyone.
+- A player who rejoins in the middle of a day no longer desyncs on the members' sales ledger.
+- A solo trip to a mod place that gives the night's outing back (for example the Probably More Jobs Rose Garden) no longer uses up a shared outing.
 
 ### Added
+- The Junker can start a shared shop and can be picked by any player who joins. Its kit goes to that player's bay, Ruined Machine Scrapping entries on Joe Wild's list count as the Junker's, and /retrade gives the entry back.
 - The update's new starting perks can be picked and dealt at random in a shop where every player has their own trade:
   - Secret Stash is each taker's own: their Mini Smuggler's Bay goes into their storage bay.
   - Supplier Connection is the shop's: one player holds it and every player's orders arrive sooner.
