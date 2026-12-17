@@ -2,6 +2,21 @@
 
 All changes to Probably Together.
 
+## 0.10.2 - 2026-12-16
+
+Same protocol (18). Every player needs it, on game version 1.0.1.
+
+### Changed
+- Runs on the game's December 10 update (1.0.1.5) and no longer on 1.0.0.
+- The night on every player's copy follows the update's night: the reactor feeds the Current Converters, Night Eating takes its share, items in the hidden stash age with the rest, and the Wild favor refund counts the difficulty's favor multiplier.
+
+### Added
+- The update's new starting perks can be picked and dealt at random in a shop where every player has their own trade:
+  - Secret Stash is each taker's own: their Mini Smuggler's Bay goes into their storage bay.
+  - Supplier Connection is the shop's: one player holds it and every player's orders arrive sooner.
+  - Specialist is the shop's: its extra perk slots are the holder's, and the Wild's Network prices count the holder's trade as their own.
+  - Indiscriminate Night Eating Disorder is each holder's own: every holder has their own calorie balance, eats from anything the shop owns at night, and a ZeroChew Tab feeds the balance of the player who takes it.
+
 ## 0.10.1 - 2026-11-30
 
 Same protocol (18). Every player needs it.

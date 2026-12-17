@@ -68,7 +68,11 @@ public static class Perks
 		{ "illiterate", Personal },
 		{ "prime_real_estate", Stacking },
 		{ "degenerative_osteoarthritis", Personal },
-		{ "known_snitch", Unique }
+		{ "known_snitch", Unique },
+		{ "secret_stash", Personal },
+		{ "supplier_connection", Unique },
+		{ "specialist", Unique },
+		{ "night_eating", Personal }
 	};
 
 	/// Shop perks whose clock and cure are per player.
@@ -78,7 +82,7 @@ public static class Perks
 	private static readonly HashSet<string> anyone = new HashSet<string>(StringComparer.Ordinal) { "sentinel", "gambling_addiction", "welfare_program", "secret_admirer" };
 
 	// Indexes into Rec.B.
-	private const int BN = 0, BA = 1, BC = 2, BR = 3, BSD = 4, BSP = 5, BOut = 6, BSaDays = 7, BSaInj = 8, BSaBlack = 9, BLen = 10;
+	private const int BN = 0, BA = 1, BC = 2, BR = 3, BSD = 4, BSP = 5, BOut = 6, BSaDays = 7, BSaInj = 8, BSaBlack = 9, BNE = 10, BLen = 11;
 
 	public sealed class Rec
 	{
@@ -103,6 +107,7 @@ public static class Perks
 	{
 		int[] array = new int[BLen];
 		array[BR] = 999;
+		array[BNE] = 200;
 		return array;
 	}
 
@@ -447,6 +452,7 @@ public static class Perks
 		array[BR] = healthData.daysSinceNarcoticRelief;
 		array[BSD] = healthData.daysSinceSentinelInjection;
 		array[BSP] = healthData.sentinelPool;
+		array[BNE] = store.nightEatingBalance;
 		return array;
 	}
 
@@ -459,6 +465,7 @@ public static class Perks
 		healthData.daysSinceNarcoticRelief = b[BR];
 		healthData.daysSinceSentinelInjection = b[BSD];
 		healthData.sentinelPool = b[BSP];
+		Game.Store.nightEatingBalance = b[BNE];
 	}
 
 	/// Writes the game's fields back into the record of the seat they were showing.
@@ -471,7 +478,7 @@ public static class Perks
 		int[] f = Fields();
 		int seat = shown;
 		Rec rec = Of(seat);
-		if (rec.B[BN] == f[BN] && rec.B[BA] == f[BA] && rec.B[BC] == f[BC] && rec.B[BR] == f[BR] && rec.B[BSD] == f[BSD] && rec.B[BSP] == f[BSP])
+		if (rec.B[BN] == f[BN] && rec.B[BA] == f[BA] && rec.B[BC] == f[BC] && rec.B[BR] == f[BR] && rec.B[BSD] == f[BSD] && rec.B[BSP] == f[BSP] && rec.B[BNE] == f[BNE])
 		{
 			return;
 		}
@@ -483,6 +490,7 @@ public static class Perks
 			r.B[BR] = f[BR];
 			r.B[BSD] = f[BSD];
 			r.B[BSP] = f[BSP];
+			r.B[BNE] = f[BNE];
 		});
 	}
 
@@ -1523,6 +1531,74 @@ public static class Perks
 		return false;
 	}
 
+	private static bool eatingPass;
+
+	/// Night eating once per holder, in seat order, on their own calorie balance; they eat from anything the shop owns.
+	internal static bool NightEating()
+	{
+		if (!Enabled || eatingPass)
+		{
+			return true;
+		}
+		PlayerStore store = Game.Store;
+		List<int> holders = Holders("night_eating");
+		if (holders.Count == 0)
+		{
+			return false;
+		}
+		Keep();
+		int was = turnSeat;
+		eatingPass = true;
+		try
+		{
+			foreach (int seat in holders)
+			{
+				turnSeat = seat;
+				SetFields(Of(seat).B);
+				shown = seat;
+				int num = (store.nightLogs != null) ? store.nightLogs.Count : 0;
+				StartingPerkContent.HandleNightEating();
+				Keep();
+				if (store.nightLogs != null)
+				{
+					for (int i = num; i < store.nightLogs.Count; i++)
+					{
+						string text = store.nightLogs[i] ?? "";
+						int num2 = text.StartsWith("<color=", StringComparison.Ordinal) ? (text.IndexOf('>') + 1) : 0;
+						store.nightLogs[i] = text.Substring(0, num2) + Members.NameOf(seat) + ": " + text.Substring(num2);
+					}
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Error("perks: night eating threw: " + ex);
+		}
+		finally
+		{
+			eatingPass = false;
+			turnSeat = was;
+			shown = 0;
+			Show(Actor);
+		}
+		return false;
+	}
+
+	/// The Specialist holder's trade, for the game's Specialist rules (null: use the shop's).
+	internal static NewGameData.StartType? SpecialistTrade()
+	{
+		if (!Enabled)
+		{
+			return null;
+		}
+		int seat = HolderOf("specialist");
+		if (seat > 0 && Enum.TryParse<NewGameData.StartType>(Specs.Of(seat) ?? "", ignoreCase: true, out NewGameData.StartType result) && (int)result != 0)
+		{
+			return result;
+		}
+		return null;
+	}
+
 	/// In a player's own pass of the night only their clocks run.
 	internal static bool ShopPartOfNight => !night || turnSeat <= 0;
 
@@ -1703,7 +1779,7 @@ public static class Perks
 	}
 
 	/// Bots only: sets one clock on every copy (0 nicotine, 1 alcohol, 2 narcotic, 3 relief,
-	/// 4 days since the sentinel's injection, 5 the sentinel's pool, 6 the day of the last outing).
+	/// 4 days since the sentinel's injection, 5 the sentinel's pool, 6 the day of the last outing, 10 the night-eating balance).
 	internal static void LabClock(int seat, int index, int value)
 	{
 		if (!Net.IsServer || !Bots.BotRunner.Enabled)
@@ -1718,6 +1794,13 @@ public static class Perks
 		};
 		ApplyLab(msgPerksLab);
 		Net.ToAll("perks.lab", msgPerksLab);
+	}
+
+	/// Bots only: one clock of a seat's record, as LabClock numbers them.
+	internal static int LabClockOf(int seat, int index)
+	{
+		Keep();
+		return (index >= 0 && index < BLen) ? Of(seat).B[index] : 0;
 	}
 
 	private static void ApplyLab(MsgPerksLab m)
