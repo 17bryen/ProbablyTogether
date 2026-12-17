@@ -644,6 +644,14 @@ public static class Items
 		};
 	}
 
+	private static bool keepDecodeRoot;
+
+	/// True for the root item of the subtree Decode is reading, while the game's decode runs.
+	internal static bool IsDecodeRoot(GameItem item)
+	{
+		return keepDecodeRoot && item != null && dictField?.GetValue(null) is Dictionary<long, GameItem> d && d.TryGetValue(0L, out var root) && root == item;
+	}
+
 	public static GameItem Decode(Subtree s)
 	{
 		if (s == null || string.IsNullOrEmpty(s.json))
@@ -659,12 +667,18 @@ public static class Items
 		{
 			try
 			{
+				// Game 1.0.1.5 destroys the decoded root at the end of DecodeSaveItem; that root is the item we want (ItemsDestroyPatch keeps it).
+				keepDecodeRoot = true;
 				store.DecodeSaveItem(s.json, (GameInventory)null);
 			}
 			catch (Exception ex)
 			{
 				Log.Warn("items: subtree did not decode: " + ex.Message);
 				return null;
+			}
+			finally
+			{
+				keepDecodeRoot = false;
 			}
 			if (!(dictField?.GetValue(null) is Dictionary<long, GameItem> dictionary) || !dictionary.TryGetValue(0L, out var value) || value == null)
 			{

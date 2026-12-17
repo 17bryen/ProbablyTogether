@@ -469,6 +469,7 @@ internal static class Server
 			p.ModVersion = Text.Clip((h.mod ?? "").Trim(), 24);
 			ByPlayer[p.Info.Id] = p;
 			Net.Players[p.Info.Id] = p.Info;
+			Systems.Members.Bind(p.Info.Id, seat);
 			Log.Info("server: " + text + " (player " + p.Info.Id + ", " + p.Conn.Remote + ((result != 0L) ? (", steam " + result) : "") + ") joined; " + PlayerCount + "/" + Config.maxPlayers + " players");
 			p.Conn.Send("sys.welcome", new MsgWelcome
 			{

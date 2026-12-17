@@ -2,7 +2,15 @@
 
 All changes to Probably Together.
 
+## 0.10.3 - 2026-12-16
+- Network protocol 21. Every player needs it.
+- Fixed: a player who rejoins in the middle of a day no longer desyncs on the members' sales ledger (sales they made before dropping out were credited to nobody in their replay).
+- Fixed: a solo trip to a mod place that gives the night's outing back (for example the Probably More Jobs Rose Garden) no longer uses up a shared outing.
+
 ## 0.10.2 - 2026-12-12
+- Network protocol 20: players on an older 0.10.2 build can no longer join a newer host (they missed the shared mod button effects).
+- Buttons in mod windows (for example paying bills on a mod phone) now count for everyone: their saved mod data and cash or reputation changes reach every player. Mod data saved during a trip (for example at a mod's night location) reaches every player too.
+- Mod windows opened by an item (for example a mod phone) no longer open for every player, only for the one who used it.
 
 Same protocol (18). Every player needs it.
 
@@ -10,7 +18,9 @@ Same protocol (18). Every player needs it.
 - The Junker can start a shared shop and can be picked by any player who joins. Its kit goes to that player's bay, Ruined Machine Scrapping entries on Joe Wild's list count as the Junker's, and /retrade gives the entry back.
 
 ### Fixed
-- Solo night trips on game 1.0.1.5: the bag shows at the location again, and the bag and everything carried come home (the return used to stop part way and lose them).
+- Game 1.0.1.5: items sent between players (a solo trip's bag, a new player's storage bay) arrived already destroyed, because the game now deletes the top item of every decoded save piece. Solo trips show the bag again and bring the bag and everything carried home; a joining player gets their bay.
+- Game 1.0.1.5: a seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop. Turning the game's new counter pages now goes through the host, so every player sees the same page.
+- Game 1.0.1.5 ruined machines: the outer section is filled once by the host when a player first opens it, so every player sees the same parts; dismantling asks only the player who used the tool, and their yes dismantles it for everyone.
 - Builds against game 1.0.1.5 (the night routine dropped a call the game removed; that code only runs on 0.46D).
 - The Mods menu no longer warns about the game version on 1.0.1.x.
 

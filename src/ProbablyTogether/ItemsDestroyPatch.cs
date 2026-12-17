@@ -19,9 +19,13 @@ internal static class ItemsDestroyPatch
 		return target;
 	}
 
-	private static void Prefix(GameItemElement __instance, out int __state)
+	private static bool Prefix(GameItemElement __instance, out int __state)
 	{
 		__state = 0;
+		if (Items.IsDecodeRoot((GameItem)(object)__instance))
+		{
+			return false;
+		}
 		if (Net.IsServer)
 		{
 			__state = ItemsMoveRecorder.BeforeDestroy(__instance);
@@ -30,6 +34,7 @@ internal static class ItemsDestroyPatch
 		{
 			ItemsGuard.Saw("Destroy", (GameItem)(object)__instance, (GraphNodeStorage)(object)((GameItem)__instance).parentInventory);
 		}
+		return true;
 	}
 
 	private static void Finalizer(int __state)
