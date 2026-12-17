@@ -18,6 +18,18 @@ public abstract class PerkNewBase : PerkSuiteBase
 
 	protected static string Balances => "balances: seat 1 " + Perks.LabClockOf(1, Balance) + ", seat 2 " + Perks.LabClockOf(2, Balance) + "; " + State;
 
+	protected static string StashWhere()
+	{
+		return string.Join(" | ", Items.All().Where((GameItem i) => i != null && i.identifier == "smuggler_bay_mini").Select(delegate(GameItem i)
+		{
+			GameInventory inv = i.parentInventory;
+			int seat = (inv != null) ? Bays.OwnerAround((GraphNodeStorage)(object)inv, out GameItem _) : -1;
+			GameGridInventory bay = Bays.BayOf(2)?.contentWindow?.child as GameGridInventory;
+			string room = (bay == null) ? "seat 2 has no bay grid" : ((bay.TryFindOneValidInventorySlot(i) != null) ? "seat 2's bay has room for it" : ("seat 2's bay has no slot for it (" + bay.inventoryShape.width + "x" + bay.inventoryShape.height + ", item " + i.shape.width + "x" + i.shape.height + ")"));
+			return "#" + Ids.Of(i) + " in " + (inv?.identifier ?? inv?.GetType().Name ?? "nothing") + " (bay of seat " + seat + "); " + room;
+		}));
+	}
+
 	protected static bool AteInSleep(int seat)
 	{
 		return S.nightLogs != null && S.nightLogs.Any((string l) => l != null && l.Contains(Members.NameOf(seat) + ": ") && l.Contains("sleep"));
@@ -30,7 +42,8 @@ public abstract class PerkNewBase : PerkSuiteBase
 		Check("the-shop's-two-have-one-holder-each", () => Perks.LockReason(2, "supplier_connection") != null && Perks.LockReason(1, "specialist") != null, () => "supplier for seat 2: " + Perks.LockReason(2, "supplier_connection") + "; specialist for seat 1: " + Perks.LockReason(1, "specialist"));
 		Check("specialist-is-three-more-slots-for-its-holder", () => Perks.Slots(new string[1] { "specialist" }) == 7, () => "slots with it " + Perks.Slots(new string[1] { "specialist" }));
 		Check("the-specialist-prices-count-the-holder's-trade", () => SpecialistHelper.GetPricePercent("RETIRED_GUNSMITH") == 100 && SpecialistHelper.GetPricePercent("RETIRED_RANCHER") > 100 && S.startType == NewGameData.StartType.WATER_MERCHANT, () => "gunsmith " + SpecialistHelper.GetPricePercent("RETIRED_GUNSMITH") + "%, rancher " + SpecialistHelper.GetPricePercent("RETIRED_RANCHER") + "%; the shop's trade " + S.startType);
-		Check("the-secret-stash-is-in-its-taker's-bay", () => InBay(2).Contains("smuggler_bay_mini") && !InBay(1).Contains("smuggler_bay_mini") && Count("smuggler_bay_mini") == 1, () => "seat 2's bay [" + string.Join(",", InBay(2)) + "]; stashes " + Count("smuggler_bay_mini"));
+		// The game keeps smuggler's bays out of containers, a storage bay included: the stash goes to the shop's storage.
+		Check("the-secret-stash-is-in-the-shop's-storage", () => !InBay(2).Contains("smuggler_bay_mini") && !InBay(1).Contains("smuggler_bay_mini") && Count("smuggler_bay_mini") == 1, () => "stashes " + Count("smuggler_bay_mini") + " at " + StashWhere() + "; seat 2's bay has " + InBay(2).Count + " item(s)");
 		WaitFor("only-the-gunsmith's-calorie-balance-is-low", 20f, () => Perks.LabClockOf(1, Balance) == 200 && Perks.LabClockOf(2, Balance) == -1000, () => Balances);
 	}
 

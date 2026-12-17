@@ -44,7 +44,7 @@ public sealed class PerksNightH : PerksNightBotBase
 
 	private int bay0;
 
-	public override string Name => "pn-h";
+	public override string Name => "pkn-h";
 
 	public override BotRole Role => BotRole.Any;
 
@@ -122,7 +122,7 @@ public sealed class PerksNightB : PerksNightBotBase
 {
 	private int day0;
 
-	public override string Name => "pn-b";
+	public override string Name => "pkn-b";
 
 	public override BotRole Role => BotRole.Client;
 
