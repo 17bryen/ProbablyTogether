@@ -712,6 +712,7 @@ public static class Snapshot
 		replayCount = 0;
 		Locks.ClientReset(m.locks);
 		Digest.ResetClient();
+		DialogueSystem.ResetStepsForSnapshot(m.reason);
 		Client.State = ClientState.Loading;
 		loadStartMs = Clock.Ms;
 		shopFrames = 0;

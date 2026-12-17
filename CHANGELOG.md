@@ -17,6 +17,8 @@ Protocol 22. Every player needs it, on game version 1.0.1.
 - A seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop: turning the counter's pages goes through the host, so every player sees the same page.
 - Ruined machines: the outer section is filled once by the host when a player first opens it, so every player sees the same parts; dismantling asks only the player who used the tool, and their yes dismantles it for everyone.
 - A player who rejoins in the middle of a day no longer desyncs on the members' sales ledger.
+- A phone call left on through the night no longer makes the other players reload the shop the next morning.
+- A departing gunsmith's trade also takes back the security supply permit that comes with their ammunition permit.
 - A solo trip to a mod place that gives the night's outing back (for example the Probably More Jobs Rose Garden) no longer uses up a shared outing.
 
 ### Added
