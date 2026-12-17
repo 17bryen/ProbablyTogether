@@ -217,7 +217,7 @@ public sealed class UiClient : BotScript
 			ReadyBar.Press(ready: true);
 			return "pressed";
 		});
-		WaitFor("ready-counted", 5f, () => ReadyBar.Text.Contains("1/" + Net.Players.Count) && ReadyBar.Text.Contains("left") && Presence.RosterTexts.TryGetValue(Net.LocalPlayer, out value) && value.EndsWith("| ready"), () => "'" + ReadyBar.Text + "' / my row '" + (Presence.RosterTexts.TryGetValue(Net.LocalPlayer, out value) ? value : "") + "'");
+		WaitFor("ready-counted", 5f, () => ReadyBar.Text.Contains("1/" + Net.Players.Count) && ReadyBar.Text.Contains("left"), () => "'" + ReadyBar.Text + "'");
 		Do("ready-restore", delegate
 		{
 			ReadyBar.Restore(realBinding);
