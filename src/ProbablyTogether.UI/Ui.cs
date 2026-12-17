@@ -215,6 +215,7 @@ public static class Ui
 		LoadingScreen.Tick();
 		Overlay.Tick();
 		Presence.Tick();
+		RosterView.Tick();
 		Chat.Tick();
 		ReadyBar.Tick();
 		NewRun.Tick();
