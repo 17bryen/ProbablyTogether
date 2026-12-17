@@ -32,7 +32,7 @@ public abstract class PerkNewBase : PerkSuiteBase
 
 	protected static bool AteInSleep(int seat)
 	{
-		return S.nightLogs != null && S.nightLogs.Any((string l) => l != null && l.Contains(Members.NameOf(seat) + ": ") && l.Contains("sleep"));
+		return NightReport().Any((string l) => l != null && l.Contains(Members.NameOf(seat) + ": ") && l.Contains("sleep"));
 	}
 
 	protected void Shared()
@@ -76,7 +76,7 @@ public sealed class PerkNewH : PerkNewBase
 		Ready("ready");
 		WaitFor("night", 200f, () => DayNightBotBase.Live && DayNightBotBase.Day == day0 + 1 && DayNightBotBase.State == "MORNING", () => "day " + DayNightBotBase.Day + ", " + DayNightBotBase.State);
 		AfterNight();
-		Check("the-morning-report-says-who-ate", () => AteInSleep(2) && !AteInSleep(1), () => "night log: " + string.Join(" | ", S.nightLogs ?? new List<string>()));
+		Check("the-morning-report-says-who-ate", () => AteInSleep(2) && !AteInSleep(1), () => "night log: " + string.Join(" | ", NightReport()));
 		End(25f);
 	}
 }

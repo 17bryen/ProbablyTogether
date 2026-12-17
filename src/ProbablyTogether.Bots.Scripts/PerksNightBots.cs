@@ -44,7 +44,7 @@ public sealed class PerksNightH : PerksNightBotBase
 
 	private int bay0;
 
-	public override string Name => "pkn-h";
+	public override string Name => "perks-night-host";
 
 	public override BotRole Role => BotRole.Any;
 
@@ -111,7 +111,7 @@ public sealed class PerksNightH : PerksNightBotBase
 		Check("i-am-cured-and-only-i", () => !Perks.Has(1, "nicotine_addiction") && !HealthData.IsNicotineAddicted(), () => State);
 		WaitFor("the-other-player-did-not-survive-and-starts-over", 60f, () => Perks.Deaths == 1 && !Perks.Picked(OtherSeat) && Members.BySeat(OtherSeat) != null, () => State);
 		Check("what-their-perks-kept-doing-has-ended", () => DayNightBotBase.Ps.rentValue == rent0 + 75 && !InShopList("nicotine_addiction") && InShopList("handy") && InShopList("prime_real_estate") && Toolboxes == 2 && H.GetTotalAddictionPenalty() == 0, () => "rent was " + rent0 + "; " + State);
-		Check("the-morning-report-names-them", () => DayNightBotBase.Ps.nightLogs != null && DayNightBotBase.Ps.nightLogs.Any((string l) => l.Contains(Members.NameOf(OtherSeat) + ": ")), () => "night log: " + string.Join(" | ", DayNightBotBase.Ps.nightLogs ?? new List<string>()));
+		Check("the-morning-report-names-them", () => DayNightBotBase.NightReport().Any((string l) => l.Contains(Members.NameOf(OtherSeat) + ": ")), () => "night log: " + string.Join(" | ", DayNightBotBase.NightReport()));
 		Delay("three-comparisons", 32f);
 		Agree("same-shop", 60f, "core.digest", "items.digest", "econ.hash");
 		Check("no-reload", () => DayNight.Mismatches == 0, () => "day/night mismatches " + DayNight.Mismatches + "; " + State);
@@ -122,7 +122,7 @@ public sealed class PerksNightB : PerksNightBotBase
 {
 	private int day0;
 
-	public override string Name => "pkn-b";
+	public override string Name => "perks-night-player";
 
 	public override BotRole Role => BotRole.Client;
 

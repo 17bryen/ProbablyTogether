@@ -17,7 +17,7 @@ public abstract class PhoneNightBotBase : DayNightBotBase
 
 public sealed class PhoneNightH : PhoneNightBotBase
 {
-	public override string Name => "pn-h";
+	public override string Name => "phone-night-host";
 
 	public override BotRole Role => BotRole.Any;
 
@@ -101,7 +101,7 @@ public sealed class PhoneNightH : PhoneNightBotBase
 
 public sealed class PhoneNightB : PhoneNightBotBase
 {
-	public override string Name => "pn-b";
+	public override string Name => "phone-night-player";
 
 	public override BotRole Role => BotRole.Client;
 

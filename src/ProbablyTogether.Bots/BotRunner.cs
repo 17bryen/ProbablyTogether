@@ -104,6 +104,9 @@ public static class BotRunner
 		}
 	}
 
+	/// Names that more than one script uses: no run may start under them.
+	internal static readonly Dictionary<string, string> Clashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
 	public static Dictionary<string, Type> Discover()
 	{
 		Dictionary<string, Type> dictionary = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
@@ -118,7 +121,8 @@ public static class BotRunner
 				BotScript botScript = (BotScript)Activator.CreateInstance(item);
 				if (dictionary.ContainsKey(botScript.Name))
 				{
-					BotLog.Info("bot", "two scripts named " + botScript.Name + ": " + dictionary[botScript.Name].Name + " and " + item.Name + "; the first wins");
+					Clashes[botScript.Name] = dictionary[botScript.Name].Name + " and " + item.Name;
+						BotLog.Info("bot", "two scripts named " + botScript.Name + ": " + Clashes[botScript.Name] + "; neither runs under that name");
 				}
 				else
 				{
@@ -157,7 +161,11 @@ public static class BotRunner
 				{
 					continue;
 				}
-				if (!dictionary.ContainsKey(text))
+				if (Clashes.TryGetValue(text, out var clash))
+				{
+					Skip(text, "start", "two bot scripts are named '" + text + "' (" + clash + "): give one of them another name");
+				}
+				else if (!dictionary.ContainsKey(text))
 				{
 					Skip(text, "start", "no bot script named '" + text + "'; known: " + string.Join(", ", dictionary.Keys.OrderBy((string k) => k)));
 				}
