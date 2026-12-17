@@ -551,8 +551,9 @@ public static class Leaving
 		else if (trade == "GUNSMITH" && store.startType != NewGameData.StartType.GUNSMITH && store.ActivePermits != null)
 		{
 			int num2 = 0;
-			// A gun permit covers firearms and ammunition (PreBuiltItemHelper.GunPermit1..3).
-			string[] array = new string[2] { "FIREARM", "AMMUNITION" };
+			// A gun permit covers firearms and ammunition (PreBuiltItemHelper.GunPermit1..3); an ammunition permit brings
+			// a security supply permit of the same level (PermitHelper.CoverSecuritySupply).
+			string[] array = new string[3] { "FIREARM", "AMMUNITION", "SECURITY_SUPPLY" };
 			for (int num3 = 3; num3 >= 1; num3--)
 			{
 				int level = num3;
