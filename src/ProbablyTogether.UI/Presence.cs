@@ -573,6 +573,7 @@ public static class Presence
 		RosterView.Track(rosterPlate);
 		HorizontalLayoutGroup headerRow = Kit.Row((Transform)(object)content, "header_row");
 		rosterHeader = Kit.Label(((Component)headerRow).transform, "header", 15f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
+		((Component)rosterHeader).gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
 		Kit.TextButton(((Component)headerRow).transform, "collapse", "-", 13f, delegate
 		{
 			RosterView.Collapsed = !RosterView.Collapsed;
