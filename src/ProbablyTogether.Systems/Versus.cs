@@ -19,7 +19,10 @@ public sealed class VsRules
 
 	public string name = "";
 
-	/// The run ends at the bedtime of this day.
+	/// buyout: the first shop owned outright wins, settled at a bedtime; days: the best score at the last day's bedtime.
+	public string mode = "buyout";
+
+	/// The run ends at the bedtime of this day at the latest.
 	public int days = 14;
 
 	public int bedSeconds = 120;
@@ -53,6 +56,17 @@ public sealed class VsRow
 
 	public int debt;
 
+	/// Owned items at full value, contraband apart; machines and the trash are not counted.
+	public int stock;
+
+	public int contraband;
+
+	/// What the shop started with at full value (cash and items): the score counts from it.
+	public int start;
+
+	/// The game holds the shop as owned outright.
+	public bool owned;
+
 	public Dictionary<string, int> rep = new Dictionary<string, int>();
 
 	/// starting, morning, open, closed, out, night, over, offline
@@ -68,7 +82,8 @@ public sealed class VsRow
 
 	public string copyHash = "";
 
-	public int Worth => cash - debt;
+	/// The score: cash, stock at half value and contraband at a quarter, less debt and the start.
+	public int Worth => cash + stock / 2 + contraband / 4 - debt - start;
 
 	public bool InSync
 	{
@@ -92,6 +107,14 @@ public sealed class MsgVsStatus
 	public int cash;
 
 	public int debt;
+
+	public int stock;
+
+	public int contraband;
+
+	public int start;
+
+	public bool owned;
 
 	public Dictionary<string, int> rep = new Dictionary<string, int>();
 
@@ -351,6 +374,7 @@ public static class Versus
 		{
 			run = "vs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture),
 			name = cfg.name ?? "",
+			mode = (cfg.versusMode == "days") ? "days" : "buyout",
 			days = cfg.versusDays,
 			bedSeconds = cfg.readyTimeoutSeconds,
 			difficulty = string.IsNullOrEmpty(difficulty) ? "normal" : difficulty
@@ -624,6 +648,8 @@ public static class Versus
 		lastSaveDay = 0;
 		lastStatus = "";
 		NightAllowed = false;
+		startValue = -1;
+		stockAt = -10f;
 	}
 
 	// ---- Frames
@@ -743,9 +769,129 @@ public static class Versus
 				}
 			}
 		}
+		ReadStock(msgVsStatus);
+		msgVsStatus.start = StartValue(msgVsStatus);
+		msgVsStatus.owned = store.IsPropertyPaid;
 		msgVsStatus.state = LocalState(store);
 		return msgVsStatus;
 	}
+
+	private static float stockAt = -10f;
+
+	private static int stockValue;
+
+	private static int contrabandValue;
+
+	private static int startValue = -1;
+
+	/// Owned items at the game's own value, read every few seconds.
+	private static void ReadStock(MsgVsStatus m)
+	{
+		if (Time.realtimeSinceStartup - stockAt >= 3f)
+		{
+			stockAt = Time.realtimeSinceStartup;
+			int num = 0;
+			int num2 = 0;
+			try
+			{
+				EmporiumEntry instance = EmporiumEntry.Instance;
+				HashSet<GameItem> hashSet = new HashSet<GameItem>();
+				if ((Object)(object)instance != (Object)null && instance.trashInvElement != null)
+				{
+					List<GameItem> list = new List<GameItem>();
+					GraphUtils.CollectAllChildrenType(instance.trashInvElement, list);
+					hashSet.UnionWith(list);
+				}
+				foreach (GameItem item in ((Object)(object)instance != (Object)null) ? instance.GetAllOwnedItems() : new List<GameItem>())
+				{
+					if (item == null || hashSet.Contains(item) || Specs.Machine(item) || item.IsTag("IMPORTANT_TAG") || item.IsGameItemType("DOCUMENT"))
+					{
+						continue;
+					}
+					int num3 = (int)Math.Min(int.MaxValue, Math.Max(0L, item.GetCurrentValue(useRetailMarkup: false, withChild: false, includeEvents: true, forceMarkup: false, 0L)));
+					if (ContrabandHelper.IsContraband(item))
+					{
+						num2 += num3;
+					}
+					else
+					{
+						num += num3;
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				if (Log.Allow("versus|stock", 30000L, out var skipped))
+				{
+					Log.Warn("versus: reading the stock threw" + Log.More(skipped) + ": " + ex.Message);
+				}
+			}
+			stockValue = num;
+			contrabandValue = num2;
+		}
+		m.stock = stockValue;
+		m.contraband = contrabandValue;
+	}
+
+	private static string StartFile => runFolder + "/start.json";
+
+	/// The shop's start at full value, fixed the first time it is read and kept in the run's folder.
+	private static int StartValue(MsgVsStatus m)
+	{
+		if (startValue >= 0)
+		{
+			return startValue;
+		}
+		try
+		{
+			if (runFolder != null && File.Exists(StartFile))
+			{
+				startValue = ((int?)JObject.Parse(File.ReadAllText(StartFile))["start"]) ?? -1;
+			}
+		}
+		catch
+		{
+		}
+		if (startValue < 0)
+		{
+			startValue = Math.Max(0, m.cash + m.stock + m.contraband - m.debt);
+			try
+			{
+				if (runFolder != null)
+				{
+					File.WriteAllText(StartFile, new JObject
+					{
+						["run"] = Rules?.run ?? "",
+						["start"] = startValue,
+						["cash"] = m.cash,
+						["stock"] = m.stock,
+						["contraband"] = m.contraband
+					}.ToString());
+				}
+			}
+			catch (Exception ex)
+			{
+				Log.Warn("versus: the start could not be kept: " + ex.Message);
+			}
+			Log.Info("versus: our start is " + startValue + " (cash " + m.cash + ", stock " + m.stock + ", contraband " + m.contraband + ")");
+		}
+		return startValue;
+	}
+
+	/// The buyout at the price of the lobby's day, the same for every shop on the same day.
+	internal static int BuyPrice()
+	{
+		DifficultyRules rules = Difficulty.Rules;
+		int num = 0;
+		int num2 = Rules?.lobbyDay ?? 1;
+		if (num2 > rules.propertyPriceIncreaseStartDay)
+		{
+			num = Math.Min(rules.propertyPriceIncreaseCap, (num2 - rules.propertyPriceIncreaseStartDay) * rules.propertyPriceIncreasePerDay);
+		}
+		return rules.propertyBasePrice + num;
+	}
+
+	internal static bool Buyout => Rules != null && Rules.mode != "days";
 
 	/// What the shop still owes: the game's own repayment schedule (weeks left times the weekly payment).
 	internal static int Debt(PlayerStore ps)
@@ -826,6 +972,14 @@ public static class Versus
 		value.state = m.state ?? "";
 		value.saveDay = m.saveDay;
 		value.saveHash = m.saveHash ?? "";
+		value.stock = Math.Max(0, m.stock);
+		value.contraband = Math.Max(0, m.contraband);
+		value.start = Math.Max(0, m.start);
+		if (m.owned && !value.owned)
+		{
+			Log.Info("versus: " + value.name + " owns their shop outright (day " + m.day + ")");
+		}
+		value.owned = m.owned;
 		if (value.state != "closed" && value.ready && !NightAllowed)
 		{
 			value.ready = false;
@@ -849,7 +1003,8 @@ public static class Versus
 
 	internal static List<VsRow> Ranked(IEnumerable<VsRow> list)
 	{
-		return list.OrderByDescending((VsRow r) => r.Worth).ThenBy((VsRow r) => r.player).ToList();
+		bool buyout = Buyout;
+		return list.OrderByDescending((VsRow r) => buyout && r.owned).ThenByDescending((VsRow r) => r.Worth).ThenBy((VsRow r) => r.player).ToList();
 	}
 
 	private static void ApplyBoard(MsgVsBoard m)
@@ -879,7 +1034,7 @@ public static class Versus
 		int num = 1;
 		foreach (VsRow item in board)
 		{
-			list.Add(num++ + ". " + item.name + " " + item.Worth + " (" + item.state + ", day " + item.day + ((item.ready ? ", ready" : "") + (item.InSync ? ", copy ok" : "")) + ")");
+			list.Add(num++ + ". " + item.name + " " + item.Worth + " (" + item.state + ", day " + item.day + ((item.ready ? ", ready" : "") + (item.owned ? ", owned" : "") + (item.InSync ? ", copy ok" : "")) + ")");
 		}
 		return string.Join("; ", list);
 	}
@@ -969,11 +1124,12 @@ public static class Versus
 			value.ready = false;
 		}
 		bedDeadlineMs = 0L;
-		if (lobbyDay >= Rules.days)
+		bool flag3 = Buyout && rows.Values.Any((VsRow r) => r.owned);
+		if (flag3 || lobbyDay >= Rules.days)
 		{
 			Rules.ended = true;
 			WriteRun();
-			Log.Info("versus: day " + lobbyDay + " of " + Rules.days + " is over (" + text + "): the run ends; " + BoardText(Ranked(rows.Values)));
+			Log.Info("versus: day " + lobbyDay + " of " + Rules.days + " is over (" + text + "): the run ends (" + (flag3 ? ("bought out: " + string.Join(", ", rows.Values.Where((VsRow r) => r.owned).Select((VsRow r) => r.name))) : "the last day") + "); " + BoardText(Ranked(rows.Values)));
 			ToAll(KEnd, BuildBoard());
 			return;
 		}

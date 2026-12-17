@@ -42,3 +42,18 @@ internal static class VersusSavedPatch
 		}
 	}
 }
+
+/// Versus: the buyout is priced by the lobby's day, so a late joiner or a reset does not buy cheaper.
+[HarmonyPatch(typeof(PlayerStore), "GetStoreBuyPrice")]
+internal static class VersusBuyPricePatch
+{
+	private static bool Prefix(PlayerStore __instance, bool applyDownPayment, ref int __result)
+	{
+		if (!Net.Versus || Versus.Rules == null)
+		{
+			return true;
+		}
+		__result = applyDownPayment ? (Versus.BuyPrice() - __instance.GetMortgageDownPayment()) : Versus.BuyPrice();
+		return false;
+	}
+}

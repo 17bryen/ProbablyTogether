@@ -47,8 +47,11 @@ public sealed class ServerConfig
 	/// Each player runs their own shop and they compete (Systems.Versus); readyTimeoutSeconds is the bedtime timer.
 	public bool versus;
 
-	/// A versus run ends at the bedtime of this day.
+	/// A versus run ends at the bedtime of this day at the latest.
 	public int versusDays = 14;
+
+	/// buyout: the first shop owned outright wins, settled at a bedtime; days: the best score at the last day's bedtime.
+	public string versusMode = "buyout";
 
 	[JsonIgnore]
 	public string[] adminSteamIds = new string[0];
