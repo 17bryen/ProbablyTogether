@@ -99,6 +99,8 @@ public sealed class VersusHost : VersusBotBase
 		Check("rules", () => Versus.Rules.days == 2 && Versus.Rules.bedSeconds == 45 && Versus.Rules.lobbyDay == 1, () => "days " + Versus.Rules.days + ", bed " + Versus.Rules.bedSeconds + ", lobby day " + Versus.Rules.lobbyDay);
 		SoloChecks();
 		WaitFor("three-shops-on-the-board", 240f, () => Versus.Board.Count == 3 && Versus.Board.All((VsRow r) => r.spec.Length > 0 && r.day == 1), () => Where);
+		WaitFor("every-start-counted", 60f, () => Versus.Board.All((VsRow r) => r.start > 0), () => Where);
+		Check("the-score-counts-stock-at-half-and-from-the-start", () => Versus.Board.All((VsRow r) => r.Worth == r.cash + r.stock / 2 + r.contraband / 4 - r.debt - r.start) && Versus.Rules.mode == "days", () => string.Join("; ", Versus.Board.Select((VsRow r) => r.name + ": cash " + r.cash + ", stock " + r.stock + ", contraband " + r.contraband + ", debt " + r.debt + ", start " + r.start + " -> " + r.Worth)) + "; mode " + Versus.Rules.mode);
 		Check("three-different-trades", () => Versus.Row(Net.LocalPlayer)?.spec == "WATER_MERCHANT" && RowOf("GUNSMITH") != null && RowOf("FARMER") != null, () => Where);
 		SetCash(5000);
 		CloseAndGoToBed("day1");
@@ -216,5 +218,63 @@ public sealed class VersusRandomB : VersusRandomBase
 	{
 		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
 		RandomSteps();
+	}
+}
+
+/// Versus buyout race: the host is far richer, but the player who buys out their shop outright wins at that
+/// day's bedtime. The buyout is priced by the lobby's day.
+public abstract class VersusBuyoutBase : VersusBotBase
+{
+	protected void Common(bool buy)
+	{
+		Check("a-buyout-race", () => Versus.Rules.mode == "buyout" && Versus.Rules.days == 3, () => "mode " + Versus.Rules.mode + ", days " + Versus.Rules.days);
+		SoloChecks();
+		Check("priced-by-the-lobby's-day", () => DayNightBotBase.Ps.GetStoreBuyPrice() == Versus.BuyPrice() && Versus.BuyPrice() > 0, () => "game's price " + DayNightBotBase.Ps.GetStoreBuyPrice() + ", lobby day price " + Versus.BuyPrice() + " (lobby day " + Versus.Rules.lobbyDay + ")");
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0 && r.start > 0), () => Where);
+		if (buy)
+		{
+			Do("buy-out-the-shop", delegate
+			{
+				DayNightBotBase.Ps.playerCash = DayNightBotBase.Ps.GetStoreBuyPrice() + 1000;
+				DayNightBotBase.Ps.BuyOutStore();
+				return "owned " + DayNightBotBase.Ps.IsPropertyPaid + ", cash " + DayNightBotBase.Ps.playerCash;
+			});
+			WaitFor("the-board-shows-it-owned", 30f, () => Mine?.owned ?? false, () => Where);
+		}
+		else
+		{
+			SetCash(50000);
+		}
+		Check("no-end-before-bedtime", () => !Versus.Ended, () => Where);
+		CloseAndGoToBed("day1");
+		WaitFor("the-run-ends-at-that-bedtime", 180f, () => Versus.Ended, () => Where);
+		Check("the-owner-wins-over-the-richer-shop", () => Versus.Board.Count == 2 && Versus.Board[0].owned && !Versus.Board[1].owned && Versus.Board[1].Worth > Versus.Board[0].Worth, () => Where);
+		Check("no-night-ran", () => Versus.NightsRun == 0 && DayNightBotBase.Day == 1, () => Where);
+	}
+}
+
+public sealed class VersusBuyoutHost : VersusBuyoutBase
+{
+	public override string Name => "vs-bh";
+
+	public override float TimeoutSeconds => 480f;
+
+	protected override void Build()
+	{
+		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
+		Common(buy: false);
+	}
+}
+
+public sealed class VersusBuyoutB : VersusBuyoutBase
+{
+	public override string Name => "vs-bb";
+
+	public override float TimeoutSeconds => 480f;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		Common(buy: true);
 	}
 }
