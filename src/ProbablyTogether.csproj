@@ -43,6 +43,10 @@
   <ItemGroup Condition="'$(Configuration)' == 'Ship'">
     <Compile Remove="ProbablyTogether.Bots.Scripts\**" />
   </ItemGroup>
+  <!-- Bots: the game's developer console. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Ship'">
+    <Reference Include="QFSW.QC"><HintPath>$(GameManaged)\QFSW.QC.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
   <ItemGroup>
     <None Include="manifest.xml" CopyToOutputDirectory="Always" />
   </ItemGroup>

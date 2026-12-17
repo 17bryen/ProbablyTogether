@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using QFSW.QC;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -19,12 +20,6 @@ public sealed class DialogueLiveB : DialogueLiveBase
 	private int blockedBefore;
 
 	private string address;
-
-	private static readonly Type consoleType = AccessTools.TypeByName("QFSW.QC.QuantumConsole");
-
-	private static readonly MethodInfo consoleActivate = AccessTools.Method("QFSW.QC.QuantumConsole:Activate", Type.EmptyTypes, (Type[])null);
-
-	private static readonly MethodInfo consoleIsActive = AccessTools.PropertyGetter("QFSW.QC.QuantumConsole:IsActive");
 
 	public override string Name => "dialogue-live-b";
 
@@ -46,37 +41,17 @@ public sealed class DialogueLiveB : DialogueLiveBase
 		}).Soft();
 		Do("f8-blocked", delegate
 		{
-			if (consoleType == null || consoleActivate == null)
-			{
-				return "no Quantum Console type in this build";
-			}
-			Object[] array = Object.FindObjectsOfType(consoleType);
+			QuantumConsole[] array = Object.FindObjectsOfType<QuantumConsole>();
 			if (array.Length == 0)
 			{
 				return "no console object on this copy (the game destroyed it): nothing to open";
 			}
 			int blockedDevTools = Suppress.BlockedDevTools;
-			Object[] array2 = array;
-			foreach (Object obj in array2)
+			foreach (QuantumConsole obj in array)
 			{
-				consoleActivate.Invoke(obj, null);
+				obj.Activate();
 			}
-			bool flag = array.Any(delegate(Object c)
-			{
-				object obj2 = consoleIsActive?.Invoke(c, null);
-				bool flag2 = default(bool);
-				int num;
-				if (obj2 is bool)
-				{
-					flag2 = (bool)obj2;
-					num = 1;
-				}
-				else
-				{
-					num = 0;
-				}
-				return (byte)((uint)num & (flag2 ? 1u : 0u)) != 0;
-			});
+			bool flag = array.Any((QuantumConsole c) => c.IsActive);
 			if (flag || Suppress.BlockedDevTools < blockedDevTools + array.Length)
 			{
 				throw new Exception("console opened (active " + flag + ", blocked " + (Suppress.BlockedDevTools - blockedDevTools) + ")");
