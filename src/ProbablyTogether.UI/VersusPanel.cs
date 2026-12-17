@@ -131,18 +131,18 @@ internal static class VersusPanel
 	{
 		VsRules rules = Versus.Rules;
 		IReadOnlyList<VsRow> board = Versus.Board;
-		Kit.SetText(boardTitle, Versus.Ended ? Lang.Trf("{0}: final standings", Kit.Name(rules.name)) : Lang.Trf("{0}: day {1} of {2}", Kit.Name(rules.name), rules.lobbyDay.ToString(CultureInfo.InvariantCulture), rules.days.ToString(CultureInfo.InvariantCulture)));
+		Kit.SetText(boardTitle, Versus.Ended ? Lang.Trf("{0}: final standings", Kit.Name(rules.name)) : (Lang.Trf("{0}: day {1} of {2}", Kit.Name(rules.name), rules.lobbyDay.ToString(CultureInfo.InvariantCulture), rules.days.ToString(CultureInfo.InvariantCulture)) + (Versus.Buyout ? ("  " + Lang.Trf("buyout {0}", Money(Versus.BuyPrice()))) : "")));
 		List<string> list = new List<string>();
 		int num = 1;
 		foreach (VsRow item in board)
 		{
 			string text = "<color=#" + Kit.Hex(Kit.PlayerColor(item.player)) + ">" + Kit.Name(item.name) + "</color>";
 			string text2 = Money(item.Worth);
-			string text3 = "<color=#" + Kit.Hex(Kit.Dim) + ">" + StateText(item) + "</color>";
+			string text3 = (item.owned ? ("<color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("owns the shop") + "</color>  ") : "") + "<color=#" + Kit.Hex(Kit.Dim) + ">" + StateText(item) + "</color>";
 			string text4 = num + ". " + text + "  " + text2 + "  " + text3;
 			if (detail)
 			{
-				text4 = text4 + "\n    " + Lang.Trf("{0}, day {1}, cash {2}, debt {3}", SpecName(item.spec), item.day.ToString(CultureInfo.InvariantCulture), Money(item.cash), Money(item.debt)) + (item.InSync ? ("  <color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("copy ok") + "</color>") : "");
+				text4 = text4 + "\n    " + Lang.Trf("{0}, day {1}, cash {2}, stock {3}, contraband {4}, debt {5}, start {6}", SpecName(item.spec), item.day.ToString(CultureInfo.InvariantCulture), Money(item.cash), Money(item.stock), Money(item.contraband), Money(item.debt), Money(item.start)) + (item.InSync ? ("  <color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("copy ok") + "</color>") : "");
 				if (item.rep != null && item.rep.Count > 0)
 				{
 					text4 = text4 + "\n    " + string.Join("  ", item.rep.OrderBy((KeyValuePair<string, int> k) => k.Key).Select((KeyValuePair<string, int> k) => FactionName(k.Key) + " " + k.Value.ToString(CultureInfo.InvariantCulture)));

@@ -413,6 +413,9 @@ internal static partial class HostPanels
 		public int Days = 14;
 
 		public int BedSeconds = 120;
+
+		/// The first shop owned outright wins; off: the best score on the last day.
+		public bool Buyout = true;
 	}
 
 	/// A versus run: every player runs a shop of their own; the richest after the last day wins.
@@ -424,20 +427,22 @@ internal static partial class HostPanels
 			VersusContinue(onContinue);
 		});
 		versus = p;
-		Label(p, "about", 112f, Lang.Tr("Every player runs a shop of their own. Cash minus debt after the last day wins."), 18f, dim: true, 28f, wrap: false);
+		Label(p, "about", 112f, Lang.Tr("Every player runs a shop of their own and races the others."), 18f, dim: true, 28f, wrap: false);
 		Label(p, "namelabel", 160f, Lang.Tr("Run name"));
 		Input(p, "name", Left, 196f, Width, r.Name, 40);
 		Label(p, "maxlabel", 268f, Lang.Tr("Players"));
 		Input(p, "max", Left, 304f, 120f, r.Players.ToString(CultureInfo.InvariantCulture), 1);
 		Label(p, "maxhint", 304f, Lang.Tr("1 to 4, you included."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
 		Rule(p, "rule1", 378f);
-		Label(p, "dayslabel", 400f, Lang.Tr("Days"));
-		Input(p, "days", Left, 436f, 120f, r.Days.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "dayshint", 436f, Lang.Tr("1 to 365. The run ends at that day's bedtime."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Label(p, "bedlabel", 508f, Lang.Tr("Bedtime timer (seconds)"));
-		Input(p, "bed", Left, 544f, 120f, r.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "bedhint", 544f, Lang.Tr("5 to 600. Starts when the first shop is ready for bed; then every shop sleeps."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Label(p, "nexthint", 640f, Lang.Tr("Next: your own trade, perks and the difficulty everyone plays on."), 18f, dim: true, 28f, wrap: false);
+		Checkbox(p, "buyout", 392f, Lang.Tr("Buyout race"), r.Buyout);
+		Label(p, "buyouthint", 426f, Lang.Tr("The first shop owned outright wins, at that day's bedtime. Off: the best score on the last day."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		Label(p, "dayslabel", 470f, Lang.Tr("Last day"));
+		Input(p, "days", Left, 506f, 120f, r.Days.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "dayshint", 506f, Lang.Tr("1 to 365. The run ends at that day's bedtime at the latest."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		Label(p, "bedlabel", 578f, Lang.Tr("Bedtime timer (seconds)"));
+		Input(p, "bed", Left, 614f, 120f, r.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "bedhint", 614f, Lang.Tr("5 to 600. Starts when the first shop is ready for bed; then every shop sleeps."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		Label(p, "nexthint", 700f, Lang.Tr("Next: your own trade, perks and the difficulty everyone plays on."), 18f, dim: true, 28f, wrap: false);
 		p.Window.Show();
 	}
 
@@ -449,7 +454,8 @@ internal static partial class HostPanels
 		}
 		VersusRules versusRules = new VersusRules
 		{
-			Name = Text(versus, "name").Trim()
+			Name = Text(versus, "name").Trim(),
+			Buyout = versus.Checks.TryGetValue("buyout", out var value) ? value.On : true
 		};
 		if (versusRules.Name.Length == 0)
 		{

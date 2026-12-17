@@ -403,7 +403,8 @@ internal static class HostFlow
 				Name = HostMenu.DefaultShopName(),
 				Players = Mathf.Clamp(((int?)jObject["maxPlayers"]) ?? 4, 1, 4),
 				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
-				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600)
+				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
+				Buyout = ((string)jObject["versusMode"]) != "days"
 			};
 		}
 		HostPanels.OpenVersus(versusPending, VersusDone);
@@ -427,7 +428,7 @@ internal static class HostFlow
 			last = SpecWindow;
 			HookBack(SpecWindow);
 			idleSince = -1f;
-			Log.Info("host: a new versus run '" + r.Name + "': " + r.Players + " player(s), " + r.Days + " day(s), bedtime timer " + r.BedSeconds + " s; the game's new game screens for the host's own shop");
+			Log.Info("host: a new versus run '" + r.Name + "': " + r.Players + " player(s), " + (r.Buyout ? "buyout race, " : "best score, ") + r.Days + " day(s) at most, bedtime timer " + r.BedSeconds + " s; the game's new game screens for the host's own shop");
 		}
 		catch (Exception ex)
 		{
@@ -456,6 +457,7 @@ internal static class HostFlow
 		jObject["maxPlayers"] = new JValue(versusRules.Players);
 		jObject["versusDays"] = new JValue(versusRules.Days);
 		jObject["readyTimeoutSeconds"] = new JValue(versusRules.BedSeconds);
+		jObject["versusMode"] = new JValue(versusRules.Buyout ? "buyout" : "days");
 		try
 		{
 			WriteConfig(jObject);
@@ -470,6 +472,7 @@ internal static class HostFlow
 		serverConfig.versus = true;
 		serverConfig.versusDays = versusRules.Days;
 		serverConfig.readyTimeoutSeconds = versusRules.BedSeconds;
+		serverConfig.versusMode = versusRules.Buyout ? "buyout" : "days";
 		string text = Args.Data;
 		string text2 = null;
 		if (!string.IsNullOrEmpty(text))
