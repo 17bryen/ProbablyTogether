@@ -8,9 +8,13 @@ Protocol 23. Every player needs it.
 
 ### Added
 - Versus runs: "New versus run" on the host's list of shops. Every player runs a shop of their own in their own save,
-  with their own trade and perks on the host's difficulty, for a number of days the host sets.
-- A board over the shop ranks every player by cash minus debt, with each rival's day, trade, cash, debt, reputation and
-  state.
+  with their own trade and perks on the host's difficulty.
+- Two ways to win a versus run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the
+  best score at the bedtime of a last day the host sets. A buyout race also ends on its last day, on score.
+- In a versus run the buyout costs the same for every shop on the same day, a player who joined late included.
+- The versus score counts what a shop has gained since its start: cash, owned items at half their value and contraband
+  at a quarter, less debt, less everything the shop started with at full value.
+- A board over the shop ranks every player, with each rival's day, trade, cash, stock, debt, reputation and state.
 - Versus bedtime: every shop goes to sleep together once all are ready, or when the host's bedtime timer runs out; a
   shop still open then is closed.
 - The host keeps a checked copy of every player's latest save.
