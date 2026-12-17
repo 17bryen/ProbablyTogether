@@ -24,10 +24,10 @@ public sealed class MsgNightBlock
 }
 
 /// Runs EndNight in blocks: deterministic blocks run under shared dice and an id tape, items in id order.
-/// The server sends dice, tape and fingerprint; player copies run the block and compare. Only on game 0.46D.
+/// The server sends dice, tape and fingerprint; player copies run the block and compare. Only on game 1.0.1.5.
 internal static class NightBlocks
 {
-	internal const string ForGame = "0.46D";
+	internal const string ForGame = "1.0.1.5";
 
 	private static bool inited;
 
@@ -80,6 +80,20 @@ internal static class NightBlocks
 		}
 	}
 
+	/// The game's FindAllNightItems (private): the shop's items and the owned items parked in the hidden stash.
+	private static List<GameItem> NightItems(PlayerStore ps)
+	{
+		List<GameItem> list = ps.FindAllItem();
+		foreach (GameItem parkedItem in HiddenStashHelper.GetParkedItems())
+		{
+			if (parkedItem.IsTag("IS_OWNED_TAG"))
+			{
+				list.Add(parkedItem);
+			}
+		}
+		return list;
+	}
+
 	private static List<GameItem> Sorted(List<GameItem> items)
 	{
 		return (from i in items
@@ -92,10 +106,11 @@ internal static class NightBlocks
 	private static void BlockS1(PlayerStore ps)
 	{
 		ps.projectorAttractivenessBonus = 0;
+		CurrentConverterHelper.DrawReactorEnergyForNight();
 		ReactorHelper.OnNight();
 		ps.UpdatePowerState();
 		CurrentConverterHelper.isNightCycle = true;
-		foreach (GameItem item in Sorted(ps.FindAllItem()))
+		foreach (GameItem item in Sorted(NightItems(ps)))
 		{
 			item.onCycleEndEarlySlotItemFunc?.Invoke(item, item.parentInventory, item.GetIncompleteSlotInInventory());
 		}
@@ -107,13 +122,13 @@ internal static class NightBlocks
 		ChemicalHelper.RunNightlyChemicalSimulation();
 		MachineFridge.ClearColdMarkers();
 		HopperHelper.RunWindow(1);
-		foreach (GameItem item in Sorted(ps.FindAllItem()))
+		foreach (GameItem item in Sorted(NightItems(ps)))
 		{
 			StolenHelper.UpdateStolenItem(item);
 			item.onCycleEndSlotItemFunc?.Invoke(item, item.parentInventory, item.GetIncompleteSlotInInventory());
 		}
 		HopperHelper.RunWindow(2);
-		foreach (GameItem item2 in Sorted(ps.FindAllItem()))
+		foreach (GameItem item2 in Sorted(NightItems(ps)))
 		{
 			item2.onCycleEndLateSlotItemFunc?.Invoke(item2, item2.parentInventory, item2.GetIncompleteSlotInInventory());
 		}
@@ -293,7 +308,7 @@ internal static class NightBlocks
 				{
 					if (list.Contains(item.id))
 					{
-						ps.wildFavor += (int)((float)item.cost * Difficulty.Rules.wildServiceFavorRefund);
+						ps.wildFavor += (int)((float)item.cost * Difficulty.Rules.wildServiceFavorRefund * Difficulty.Rules.wildFavorGainMultiplier);
 					}
 					ps.playerCash -= item.cost;
 					RunStats.OnServicePaid(item.id, item.cost);
@@ -321,8 +336,8 @@ internal static class NightBlocks
 			ps.HandleOperation();
 			ps.HandleAfterhourDebuff();
 			StartingPerkContent.HandleAgoraphobiaReady();
+			StartingPerkContent.HandleNightEating();
 			Hook("FireOnHandlingNightlyServicesLate");
-			ps.expeditionData.OnDayEnd();
 			if (StoreStation.GetDayCounter() % 7 == 0)
 			{
 				ps.exchangeManager.ResetPromotional();
