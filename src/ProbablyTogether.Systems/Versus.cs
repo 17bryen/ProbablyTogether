@@ -260,6 +260,9 @@ public static class Versus
 
 	internal static bool NightAllowed;
 
+	/// The lobby day whose bedtime the coming night ends.
+	internal static int NightLobbyDay;
+
 	/// What this copy's own shop was dealt at random (null: picked).
 	internal static string DealtTrade;
 
@@ -1185,6 +1188,7 @@ public static class Versus
 		localReady = false;
 		nightPending = true;
 		nightFromDay = Game.Day;
+		NightLobbyDay = m.day;
 		// The board with the new day may come after this; the day is known now.
 		if (Rules != null && !Net.LinkServer && Rules.lobbyDay <= m.day)
 		{

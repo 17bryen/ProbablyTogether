@@ -72,6 +72,13 @@ public static class VersusEffects
 
 	internal static string LastOutcome = "";
 
+	internal static int LastTakenCount;
+
+	internal static int LastTakenValue;
+
+	/// What an effect passes on to the buyer with its outcome, by job id.
+	internal static readonly Dictionary<string, JToken> Extras = new Dictionary<string, JToken>(StringComparer.Ordinal);
+
 	internal static bool PowerCutTonight => powerCut;
 
 	/// When a service's effect runs on the target's copy.
@@ -142,7 +149,9 @@ public static class VersusEffects
 			}
 			LastOutcome = item.service + ": " + text;
 			Log.Info("versus: " + item.service + " against our shop: " + text);
-			Report(item, text);
+			Extras.TryGetValue(item.id, out var value2);
+			Extras.Remove(item.id);
+			Report(item, text, value2);
 		}
 	}
 
@@ -156,8 +165,18 @@ public static class VersusEffects
 	{
 		tonight.Clear();
 		done.Clear();
-		opening.Clear();
-		tonight.AddRange(VersusFixer.TakeJobs());
+		// Only jobs hired up to the day this night ends; one hired since waits for its own night.
+		foreach (MsgVsJob item in VersusFixer.TakeJobs())
+		{
+			if (Versus.NightLobbyDay > 0 && item.lobbyDay > Versus.NightLobbyDay)
+			{
+				VersusFixer.KeepJob(item);
+			}
+			else
+			{
+				tonight.Add(item);
+			}
+		}
 		// A cut lasts the night and the next day, as an unpaid power bill does; the next night decides again.
 		powerCut = tonight.Any((MsgVsJob j) => j.service == "rev_power");
 		if (tonight.Count > 0)
@@ -170,8 +189,8 @@ public static class VersusEffects
 	internal static void DayStarts(PlayerStore ps)
 	{
 		RunPhase(ps, Phase.Morning);
-		opening.AddRange(tonight.Where((MsgVsJob j) => effects.TryGetValue(j.service, out var value) && value.Key == Phase.Opening));
-		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => !IsTheft(j.service) && j.service != "bm_vandal" && j.service != "rev_power" && !effects.ContainsKey(j.service)).Concat(later))
+		// Opening jobs stay on the kept list (a reload keeps them) until the shutter opens.
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => (!IsTheft(j.service) && j.service != "bm_vandal" && j.service != "rev_power" && !effects.ContainsKey(j.service)) || (effects.TryGetValue(j.service, out var value) && value.Key == Phase.Opening)).Concat(later))
 		{
 			// A job whose effect is not built, or that waits, stays for a later night.
 			VersusFixer.KeepJob(item);
@@ -180,17 +199,26 @@ public static class VersusEffects
 		tonight.Clear();
 	}
 
-	private static readonly List<MsgVsJob> opening = new List<MsgVsJob>();
-
-	/// The shutter opens: the opening phase of last night's jobs.
+	/// The shutter opens: jobs for the opening hired before today run now.
 	internal static void Opened(PlayerStore ps)
 	{
-		if (opening.Count == 0)
+		int today = Versus.Rules?.lobbyDay ?? 1;
+		List<MsgVsJob> list = VersusFixer.TakeJobs();
+		foreach (MsgVsJob item in list)
+		{
+			if (item.lobbyDay < today && effects.TryGetValue(item.service, out var value) && value.Key == Phase.Opening)
+			{
+				tonight.Add(item);
+			}
+			else
+			{
+				VersusFixer.KeepJob(item);
+			}
+		}
+		if (tonight.Count == 0)
 		{
 			return;
 		}
-		tonight.AddRange(opening);
-		opening.Clear();
 		RunPhase(ps, Phase.Opening);
 		foreach (MsgVsJob item in later)
 		{
@@ -284,6 +312,8 @@ public static class VersusEffects
 			}
 			msgVsLoot.outcome = "stolen";
 			Thefts++;
+			LastTakenCount = msgVsLoot.items.Count;
+			LastTakenValue = msgVsLoot.items.Sum((VsLootItem i) => i.value);
 			LastOutcome = "stolen " + msgVsLoot.items.Count;
 			Log.Info("versus: hired thieves (" + job.service + ") took " + string.Join(", ", msgVsLoot.items.Select((VsLootItem i) => i.name + " (" + i.value + ")")) + (flag ? "; the insurer replaces them" : ""));
 		}
@@ -689,7 +719,6 @@ public static class VersusEffects
 	internal static void Reset()
 	{
 		tonight.Clear();
-		opening.Clear();
 		later.Clear();
 		powerCut = false;
 		held.Clear();
