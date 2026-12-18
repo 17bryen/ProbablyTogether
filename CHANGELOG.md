@@ -31,7 +31,17 @@ Protocol 23. Every player needs it.
 - A player who rejoins a versus run gets their shop back from the host's copy if their own save is missing or differs.
 - "Continue versus run" on the host's list of shops picks up the newest unfinished versus run.
 - On each shop's first day a go-between comes to the counter and leaves the fixer's number.
-- Customers sometimes gossip about rivals' doings, and a shop hit by a fixer job may hear who ordered it.
+- Customers sometimes gossip about rivals' doings; a shop hit by a fixer job may hear who ordered it from customers of a faction that likes it, from the second day on.
+- The morning after a fixer job, an information dealer offers the shop the name of whoever ordered it, for a price.
+  Information dealers in versus also sell intel on rivals: their figures, trade and perks, recent hires and open requests.
+  A False informant job makes the next intel its target buys false.
+- In versus the city's market events are the same for every shop on the same lobby day.
+- With the Marketplace Requests upgrade, players can post requests on their PC board for rivals to fill. The offer and a
+  daily tax are paid up front; the offer comes back if the request runs out, and the items reach the poster's counter.
+- A cheated customer in versus walks out for the rival their faction likes most, whether refunded or not, and for a week
+  one customer of that faction a day goes there instead.
+- A Scoreboard tab on the calendar screen in versus lists each shop's cash, starting trade, perks, yesterday's profit
+  and score.
 - Random trade and Random perks work in versus runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
