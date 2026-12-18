@@ -67,6 +67,12 @@ public sealed class VsRow
 	/// The game holds the shop as owned outright.
 	public bool owned;
 
+	/// The run ended early and the player chose to stop: the row keeps its last numbers.
+	public bool retired;
+
+	/// Times the player started their shop again after a run ended early.
+	public int resets;
+
 	public Dictionary<string, int> rep = new Dictionary<string, int>();
 
 	/// starting, morning, open, closed, out, night, over, offline
@@ -347,6 +353,16 @@ public static class Versus
 	{
 		ServerConfig cfg = ServerConfig.Load();
 		cfg.versus = true;
+		if (Args.Has("--br-versus-resume"))
+		{
+			string text0 = LatestRun(Paths.Root);
+			string text1 = (text0 == null) ? "no unfinished run in the folder" : HostResume(cfg, text0, Paths.Override);
+			if (text1 != null)
+			{
+				Log.Error("versus: the run could not continue: " + text1);
+			}
+			return;
+		}
 		string why = HostBegin(cfg, cfg.newRun.difficulty);
 		if (why != null)
 		{
@@ -427,9 +443,18 @@ public static class Versus
 		return true;
 	}
 
+	/// The rules, and what the host holds of this player's shop (to continue it, or restore it on rejoin).
 	internal static JToken RulesFor(PlayerInfo p)
 	{
-		return JToken.FromObject(Rules, Wire.Serializer);
+		JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
+		VsRow vsRow = (p != null && p.SteamId != 0L) ? rows.Values.FirstOrDefault((VsRow r) => r.steam == p.SteamId) : null;
+		if (vsRow != null)
+		{
+			ReadCopyRecord(vsRow);
+			jObject["copyHash"] = vsRow.copyHash ?? "";
+			jObject["copyDay"] = vsRow.copyDay;
+		}
+		return jObject;
 	}
 
 	/// A joiner: the server runs a versus run. Pick a trade and perks on the game's screens and start a shop of one's own.
@@ -461,6 +486,29 @@ public static class Versus
 		{
 		}
 		Log.Info("versus: joined run " + Rules.run + " '" + Rules.name + "' on lobby day " + Rules.lobbyDay + " of " + Rules.days + " (difficulty " + Rules.difficulty + ", bedtime timer " + Rules.bedSeconds + " s" + (Rules.randomTrade ? ", random trades" : "") + (Rules.randomPerks ? ", random perks" : "") + "); folder " + runFolder);
+		string text2 = ((string)rules["copyHash"]) ?? "";
+		KeyValuePair<int, string> keyValuePair = LocalSave();
+		if (text2.Length > 0)
+		{
+			if (keyValuePair.Key >= 0 && keyValuePair.Value == text2)
+			{
+				Log.Info("versus: our save for this run matches the host's copy (" + text2.Substring(0, Math.Min(12, text2.Length)) + "): continuing it");
+				continueSlot = keyValuePair.Key;
+			}
+			else
+			{
+				Log.Info("versus: our save for this run is " + ((keyValuePair.Key < 0) ? "missing" : "not the host's copy") + ": asking the host for its copy");
+				restoreSlot = (keyValuePair.Key >= 0) ? keyValuePair.Key : 1;
+				ToHost(KRestoreAsk, new MsgVsBed());
+			}
+			return;
+		}
+		if (keyValuePair.Key >= 0)
+		{
+			Log.Info("versus: the host has no copy of our shop yet; continuing our own save (slot " + keyValuePair.Key + ")");
+			continueSlot = keyValuePair.Key;
+			return;
+		}
 		string text = Args.Get("--br-versus-scenario");
 		if (!string.IsNullOrEmpty(text))
 		{
@@ -517,6 +565,7 @@ public static class Versus
 		DealtPerks = flag2 ? (instance.startingPerks ?? new List<StartingPerk>()).Select((StartingPerk p) => p.id).ToList() : null;
 		picking = false;
 		loadStarted = true;
+		KeepStartChoice(instance);
 		Log.Info("versus: our own shop starts (" + instance.startType.ToString() + ", " + instance.difficultyId + ", " + ((instance.startingPerks != null) ? instance.startingPerks.Count : 0) + " perk(s))");
 		return true;
 	}
@@ -557,6 +606,15 @@ public static class Versus
 		{
 			return;
 		}
+		VsRow vsRow0 = (p.SteamId != 0L) ? rows.Values.FirstOrDefault((VsRow r) => r.steam == p.SteamId && r.player != p.Id) : null;
+		if (vsRow0 != null)
+		{
+			rows.Remove(vsRow0.player);
+			Log.Info("versus: " + p.Name + " is back (was player " + vsRow0.player + ")");
+			Returns++;
+			vsRow0.player = p.Id;
+			rows[p.Id] = vsRow0;
+		}
 		if (!rows.TryGetValue(p.Id, out var value))
 		{
 			value = new VsRow
@@ -567,7 +625,10 @@ public static class Versus
 		}
 		value.name = p.Name;
 		value.steam = p.SteamId;
-		value.state = "starting";
+		if (!value.retired)
+		{
+			value.state = "starting";
+		}
 		ReadCopyRecord(value);
 		boardDirty = true;
 		VersusEffects.OnJoined(p);
@@ -664,6 +725,389 @@ public static class Versus
 		stockAt = -10f;
 		VersusFixer.Reset();
 		VersusEffects.Reset();
+		continueSlot = -1;
+		restoreSlot = -1;
+		restoreParts = null;
+		AwaitingChoice = false;
+		choiceMade = false;
+	}
+
+	// ---- A run that ends early, a rejoin, a resumed run
+
+	internal const string KOut = "vs.run.out";
+
+	internal const string KReset = "vs.run.reset";
+
+	internal const string KRestoreAsk = "vs.run.restoreask";
+
+	internal const string KRestore = "vs.run.restore";
+
+	private static int continueSlot = -1;
+
+	private static int restoreSlot = -1;
+
+	private static string[] restoreParts;
+
+	private static int restoreGot;
+
+	private static bool choiceMade;
+
+	/// The run ended early (death, eviction): this copy's player is asked to stop or start again.
+	internal static bool AwaitingChoice { get; private set; }
+
+	internal static int Resets;
+
+	internal static int Restores;
+
+	internal static int Continues;
+
+	/// Host: players who came back to their row.
+	internal static int Returns;
+
+	internal static bool Retired;
+
+	private static string StartChoiceFile => runFolder + "/start-choice.json";
+
+	/// The trade and perks this copy's shop started with, for a reset.
+	private static void KeepStartChoice(NewGameData ngd)
+	{
+		try
+		{
+			File.WriteAllText(StartChoiceFile, new JObject
+			{
+				["startType"] = ngd.startType.ToString(),
+				["perks"] = new JArray((ngd.startingPerks ?? new List<StartingPerk>()).Where((StartingPerk p) => p != null).Select((StartingPerk p) => p.id)),
+				["endless"] = ngd.endlessMode
+			}.ToString());
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the shop's start could not be kept: " + ex.Message);
+		}
+	}
+
+	/// The newest save of this copy in the run's folder (slot, hash), or slot -1.
+	private static KeyValuePair<int, string> LocalSave()
+	{
+		try
+		{
+			FileInfo fileInfo = new DirectoryInfo(runFolder).GetFiles("save_*.es3").Where((FileInfo f) => System.Text.RegularExpressions.Regex.IsMatch(f.Name, "^save_\\d+\\.es3$")).OrderByDescending((FileInfo f) => f.LastWriteTimeUtc).FirstOrDefault();
+			if (fileInfo != null)
+			{
+				int key = int.Parse(fileInfo.Name.Substring(5, fileInfo.Name.Length - 9), CultureInfo.InvariantCulture);
+				return new KeyValuePair<int, string>(key, Hash(File.ReadAllBytes(fileInfo.FullName)));
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: our save in the run's folder could not be read: " + ex.Message);
+		}
+		return new KeyValuePair<int, string>(-1, "");
+	}
+
+	/// Loads this copy's shop from its save in the run's folder.
+	private static void LoadSave(int slot)
+	{
+		NewGameData instance = NewGameData.Instance;
+		instance.saveSlot = slot;
+		instance.saveFile = null;
+		instance.isLoadFromMainMenu = false;
+		loadStarted = true;
+		picking = false;
+		Continues++;
+		Log.Info("versus: our shop continues from slot " + slot);
+		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
+		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+	}
+
+	private static void ServerRestoreAsk(int player)
+	{
+		if (!rows.TryGetValue(player, out var value))
+		{
+			return;
+		}
+		string text = CopyFolder(value) + "/save.es3";
+		if (!File.Exists(text))
+		{
+			Log.Warn("versus: " + value.name + " asked for their copy, but the host has none");
+			return;
+		}
+		byte[] array = File.ReadAllBytes(text);
+		string text2 = Convert.ToBase64String(Gzip(array));
+		int num = Math.Max(1, (text2.Length + PartChars - 1) / PartChars);
+		for (int i = 0; i < num; i++)
+		{
+			int num2 = i * PartChars;
+			ToPlayer(player, KRestore, new MsgVsSave
+			{
+				day = value.copyDay,
+				hash = Hash(array),
+				part = i,
+				parts = num,
+				data = text2.Substring(num2, Math.Min(PartChars, text2.Length - num2))
+			});
+		}
+		Log.Info("versus: " + value.name + "'s copy (day " + value.copyDay + ", " + array.Length / 1024 + " KB) goes back to them in " + num + " part(s)");
+	}
+
+	private static void OnRestore(MsgVsSave m)
+	{
+		if (m == null || restoreSlot < 0 || m.parts < 1 || m.part < 0 || m.part >= m.parts)
+		{
+			return;
+		}
+		if (restoreParts == null || restoreParts.Length != m.parts)
+		{
+			restoreParts = new string[m.parts];
+			restoreGot = 0;
+		}
+		if (restoreParts[m.part] == null)
+		{
+			restoreParts[m.part] = m.data ?? "";
+			restoreGot++;
+		}
+		if (restoreGot < restoreParts.Length)
+		{
+			return;
+		}
+		try
+		{
+			byte[] array = Gunzip(Convert.FromBase64String(string.Concat(restoreParts)));
+			if (Hash(array) != m.hash)
+			{
+				Log.Warn("versus: the host's copy arrived damaged; not used");
+				return;
+			}
+			File.WriteAllBytes(Paths.Under(SaveFiles.Slot(restoreSlot)), array);
+			Restores++;
+			Log.Info("versus: our shop is restored from the host's copy (day " + m.day + ", slot " + restoreSlot + ")");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("Your shop was restored from the host's copy of day {0}.", m.day.ToString(CultureInfo.InvariantCulture)), "versus");
+			continueSlot = restoreSlot;
+		}
+		catch (Exception ex)
+		{
+			Log.Error("versus: restoring our shop threw: " + ex);
+		}
+		finally
+		{
+			restoreSlot = -1;
+			restoreParts = null;
+		}
+	}
+
+	/// The game-over screen is up: ask once whether to stop or start again.
+	private static void RunEndTick()
+	{
+		if (!shopUp || choiceMade || AwaitingChoice || Ended)
+		{
+			return;
+		}
+		PlayerStore store = Game.Store;
+		if (store != null && LocalState(store) == "over")
+		{
+			AwaitingChoice = true;
+			Log.Info("versus: our run ended early (day " + Game.Day + "); stop or start again");
+		}
+	}
+
+	/// Stop: the board keeps this shop's last numbers and bedtime no longer waits for it.
+	internal static void ChooseOut()
+	{
+		if (!AwaitingChoice)
+		{
+			return;
+		}
+		AwaitingChoice = false;
+		choiceMade = true;
+		Retired = true;
+		SendStatus(force: true);
+		ToHost(KOut, new MsgVsBed
+		{
+			ready = true
+		});
+		Log.Info("versus: we are out of the run; our score stays");
+	}
+
+	/// Start again: a fresh shop with the same trade and perks, from the lobby's next day on.
+	internal static void ChooseReset()
+	{
+		if (!AwaitingChoice)
+		{
+			return;
+		}
+		AwaitingChoice = false;
+		choiceMade = false;
+		NewGameData instance = NewGameData.Instance;
+		try
+		{
+			JObject jObject = File.Exists(StartChoiceFile) ? JObject.Parse(File.ReadAllText(StartChoiceFile)) : new JObject();
+			if (Enum.TryParse<NewGameData.StartType>(((string)jObject["startType"]) ?? "", ignoreCase: true, out var result))
+			{
+				instance.startType = result;
+				instance.startScenarioId = StartingScenario.GetByStartType(result)?.id ?? "";
+			}
+			instance.startingPerks = ((jObject["perks"] as JArray) ?? new JArray()).Select((JToken t) => Perks.Def((string)t)).Where((StartingPerk p) => p != null).ToList();
+			instance.endlessMode = (bool?)jObject["endless"] ?? false;
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: our shop's start could not be read (" + ex.Message + "); starting with what the game has");
+		}
+		instance.saveSlot = -1;
+		instance.saveFile = null;
+		instance.isLoadFromMainMenu = false;
+		instance.skipIntro = true;
+		instance.disableTutorialHint = true;
+		instance.difficultyId = Rules.difficulty;
+		try
+		{
+			if (File.Exists(StartFile))
+			{
+				File.Delete(StartFile);
+			}
+		}
+		catch
+		{
+		}
+		startValue = -1;
+		stockAt = -10f;
+		shopUp = false;
+		loadStarted = true;
+		lastSaveHash = "";
+		lastSaveDay = 0;
+		lastStatus = "";
+		localReady = false;
+		nightPending = false;
+		VersusFixer.TakeJobs();
+		Resets++;
+		ToHost(KReset, new MsgVsBed
+		{
+			ready = true
+		});
+		Log.Info("versus: our shop starts again (" + instance.startType.ToString() + ", " + instance.startingPerks.Count + " perk(s)); the days played are lost");
+		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
+		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+	}
+
+	private static void ServerRunEnd(int player, bool reset)
+	{
+		if (!rows.TryGetValue(player, out var value))
+		{
+			return;
+		}
+		if (reset)
+		{
+			value.resets++;
+			value.state = "starting";
+			value.start = 0;
+			value.ready = false;
+			Log.Info("versus: " + value.name + " starts their shop again (reset " + value.resets + ")");
+		}
+		else
+		{
+			value.retired = true;
+			value.state = "over";
+			value.ready = false;
+			Log.Info("versus: " + value.name + " is out of the run; their score stays at " + value.Worth);
+		}
+		boardDirty = true;
+		WriteRun();
+	}
+
+	/// Host: continues a versus run from its folder. Null when under way.
+	internal static string HostResume(ServerConfig cfg, string folder, string restoreTo)
+	{
+		JObject jObject;
+		try
+		{
+			jObject = JObject.Parse(File.ReadAllText(folder + "/run.json"));
+		}
+		catch (Exception ex)
+		{
+			return "the run's record is unreadable: " + ex.Message;
+		}
+		Reset();
+		Rules = jObject.ToObject<VsRules>(Wire.Serializer) ?? new VsRules();
+		if (Rules.ended)
+		{
+			return "that run is over";
+		}
+		string fullName = System.IO.Directory.GetParent(System.IO.Directory.GetParent(folder).FullName).FullName.Replace('\\', '/');
+		if (!UseRunFolder(fullName, restoreTo))
+		{
+			return "the run's folder could not be used";
+		}
+		foreach (JToken item in (jObject["players"] as JArray) ?? new JArray())
+		{
+			ulong.TryParse(((string)item["steam"]) ?? "", out var result);
+			VsRow vsRow = new VsRow
+			{
+				player = ((int?)item["player"]) ?? 0,
+				name = ((string)item["name"]) ?? "",
+				steam = result,
+				spec = ((string)item["spec"]) ?? "",
+				day = ((int?)item["day"]) ?? 0,
+				cash = ((int?)item["cash"]) ?? 0,
+				debt = ((int?)item["debt"]) ?? 0,
+				stock = ((int?)item["stock"]) ?? 0,
+				contraband = ((int?)item["contraband"]) ?? 0,
+				start = ((int?)item["start"]) ?? 0,
+				owned = ((bool?)item["owned"]) ?? false,
+				retired = ((bool?)item["retired"]) ?? false,
+				resets = ((int?)item["resets"]) ?? 0,
+				state = (((bool?)item["retired"]) ?? false) ? "over" : "offline"
+			};
+			// Ids of the last session are not reused: a negative key until the player is back.
+			vsRow.player = -1 - rows.Count;
+			ReadCopyRecord(vsRow);
+			rows[vsRow.player] = vsRow;
+		}
+		Net.Versus = true;
+		Net.Role = Role.Host;
+		Net.LocalPlayer = 0;
+		if (!Server.Start(cfg))
+		{
+			Leave("could not listen");
+			return "port " + cfg.port + " is not usable";
+		}
+		Server.ShopReady = true;
+		PlayerInfo host = Server.AddHost(ServerMode.HostName(), ServerMode.HostSteamId()).Info;
+		OnJoined(host);
+		KeyValuePair<int, string> keyValuePair = LocalSave();
+		if (keyValuePair.Key < 0)
+		{
+			return "the host's own save of the run is missing";
+		}
+		continueSlot = keyValuePair.Key;
+		WriteRun();
+		Log.Info("versus: run " + Rules.run + " '" + Rules.name + "' continues on port " + cfg.port + " at lobby day " + Rules.lobbyDay + " of " + Rules.days + " with " + rows.Count + " shop(s) on the board");
+		return null;
+	}
+
+	/// The newest unfinished versus run under baseFolder/versus, or null.
+	internal static string LatestRun(string baseFolder)
+	{
+		try
+		{
+			DirectoryInfo directoryInfo = new DirectoryInfo(baseFolder + "/versus");
+			if (!directoryInfo.Exists)
+			{
+				return null;
+			}
+			foreach (DirectoryInfo item in directoryInfo.GetDirectories().OrderByDescending((DirectoryInfo d) => d.LastWriteTimeUtc))
+			{
+				string path = item.FullName + "/run.json";
+				if (File.Exists(path) && !(((bool?)JObject.Parse(File.ReadAllText(path))["ended"]) ?? false))
+				{
+					return item.FullName.Replace('\\', '/');
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: looking for a run to continue threw: " + ex.Message);
+		}
+		return null;
 	}
 
 	// ---- Frames
@@ -706,6 +1150,15 @@ public static class Versus
 				break;
 			case KSave:
 				ServerSave(player, Wire.To<MsgVsSave>(d));
+				break;
+			case KOut:
+				ServerRunEnd(player, reset: false);
+				break;
+			case KReset:
+				ServerRunEnd(player, reset: true);
+				break;
+			case KRestoreAsk:
+				ServerRestoreAsk(player);
 				break;
 			default:
 				Log.Warn("versus: unexpected " + kind + " from " + Net.PlayerName(player));
@@ -756,6 +1209,9 @@ public static class Versus
 				break;
 			case KSaved:
 				OnSaved(Wire.To<MsgVsSaved>(d));
+				break;
+			case KRestore:
+				OnRestore(Wire.To<MsgVsSave>(d));
 				break;
 			case KEnd:
 				ApplyBoard(Wire.To<MsgVsBoard>(d));
@@ -1027,7 +1483,7 @@ public static class Versus
 
 	private static void ServerStatus(int player, MsgVsStatus m)
 	{
-		if (m == null || !rows.TryGetValue(player, out var value))
+		if (m == null || !rows.TryGetValue(player, out var value) || value.retired)
 		{
 			return;
 		}
@@ -1165,7 +1621,7 @@ public static class Versus
 	/// The shops bedtime waits for: connected, with a shop up and the run not over for them.
 	private static List<VsRow> Awaited()
 	{
-		return rows.Values.Where((VsRow r) => Server.ByPlayer.ContainsKey(r.player) && r.state != "starting" && r.state != "loading" && r.state != "over" && r.state != "offline").ToList();
+		return rows.Values.Where((VsRow r) => Server.ByPlayer.ContainsKey(r.player) && r.state != "starting" && r.state != "loading" && r.state != "over" && r.state != "offline" && !r.retired).ToList();
 	}
 
 	private static void EvaluateBed()
@@ -1546,7 +2002,7 @@ public static class Versus
 		{
 			JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
 			jObject["hires"] = VersusFixer.HiresRecord();
-			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, worth = r.Worth, r.state }), Wire.Serializer);
+			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.owned, r.retired, r.resets, worth = r.Worth, r.state }), Wire.Serializer);
 			File.WriteAllText(runFolder + "/run.json", jObject.ToString());
 		}
 		catch (Exception ex)
@@ -1600,13 +2056,29 @@ public static class Versus
 					AutoStart();
 				}
 			}
+			if (continueSlot >= 0 && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
+			{
+				if (menuSince < 0f)
+				{
+					menuSince = Time.realtimeSinceStartup;
+				}
+				else if (Time.realtimeSinceStartup - menuSince > 3f)
+				{
+					menuSince = -1f;
+					int num0 = continueSlot;
+					continueSlot = -1;
+					LoadSave(num0);
+				}
+			}
 			PickTick();
+			RunEndTick();
 			if (!shopUp && loadStarted && Game.ShopLoaded)
 			{
 				shopUp = true;
 				Log.Info("versus: our own shop is up (" + Game.Store.startType.ToString() + ", day " + Game.Day + ", cash " + Game.Store.playerCash + ", slot " + Game.Store.saveSlotId + ")");
 				VersusFixer.LoadJobs();
 				VersusEffects.LoadWaiting();
+				VersusEffects.LoadReplacements();
 				VersusFixerPhone.Ensure();
 				SendStatus(force: true);
 				if (Game.Store.saveSlotId >= 0 && File.Exists(Paths.Under(SaveFiles.Slot(Game.Store.saveSlotId))))

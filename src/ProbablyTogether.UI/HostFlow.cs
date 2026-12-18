@@ -326,6 +326,12 @@ internal static class HostFlow
 				float num2 = ((Object)(object)panel2 != (Object)null) ? panel2.rect.width : 1110f;
 				NewGameCommonButton.Build(loadGameFrame, ((Object)(object)panel2 != (Object)null) ? panel2 : (RectTransform)customUIWindow.root.transform, "bellun_probably_together_new_versus", num2 - 700f, 28f, 260f, 48f, Lang.Tr("New versus run"), NewVersus);
 			}
+			if (Systems.Versus.LatestRun(HostMenu.HostFolder) != null && customUIWindow.root.transform.Find("bellun_probably_together_continue_versus") == null && loadGameFrame.panel.Find("bellun_probably_together_continue_versus") == null)
+			{
+				RectTransform panel3 = loadGameFrame.panel;
+				float num3 = ((Object)(object)panel3 != (Object)null) ? panel3.rect.width : 1110f;
+				NewGameCommonButton.Build(loadGameFrame, ((Object)(object)panel3 != (Object)null) ? panel3 : (RectTransform)customUIWindow.root.transform, "bellun_probably_together_continue_versus", num3 - 980f, 28f, 260f, 48f, Lang.Tr("Continue versus run"), ContinueVersus);
+			}
 		}
 		catch (Exception ex)
 		{
@@ -438,6 +444,61 @@ internal static class HostFlow
 		{
 			moving = false;
 		}
+	}
+
+	/// Continues the newest unfinished versus run of the hosted shops' folder: the host's own shop loads from its save.
+	internal static void ContinueVersus()
+	{
+		if (!Active)
+		{
+			return;
+		}
+		string text = Systems.Versus.LatestRun(HostMenu.HostFolder);
+		JObject jObject = Config();
+		int port = ((int?)jObject["port"]) ?? 27700;
+		string text2 = null;
+		if (text == null)
+		{
+			text2 = Lang.Tr("There is no unfinished versus run to continue.");
+		}
+		else if (!HostPanels.PortFree(port))
+		{
+			text2 = Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
+		}
+		if (text2 == null)
+		{
+			ServerConfig serverConfig = ServerConfig.Load();
+			serverConfig.versus = true;
+			string text3 = Args.Data;
+			string restoreTo = null;
+			if (!string.IsNullOrEmpty(text3))
+			{
+				try
+				{
+					restoreTo = Path.GetFullPath(text3).Replace('\\', '/');
+				}
+				catch
+				{
+				}
+			}
+			text2 = Systems.Versus.HostResume(serverConfig, text, restoreTo);
+		}
+		if (text2 != null)
+		{
+			Log.Warn("host: the versus run did not continue: " + text2);
+			Notices.Show(text2, "host");
+			return;
+		}
+		Reached++;
+		Active = false;
+		Slot = 0;
+		pending = null;
+		versusPending = null;
+		versusFlow = false;
+		last = "";
+		idleSince = -1f;
+		LoadGameUI.Close();
+		Log.Info("host: continuing the versus run in " + text);
 	}
 
 	/// Null when under way (the game then starts the host's own shop); else the reason it failed.
