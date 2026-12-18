@@ -413,7 +413,7 @@ internal static class HostFlow
 				Players = Mathf.Clamp(((int?)jObject["maxPlayers"]) ?? 4, 1, 4),
 				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
 				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
-				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 10, 0, 60),
+				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 5, 0, 60),
 				Mode = (((string)jObject["versusMode"]) == "days") ? "days" : "buyout"
 			};
 		}

@@ -512,7 +512,7 @@ internal static partial class HostPanels
 
 		public int BedSeconds = 120;
 
-		public int MinDayMinutes = 10;
+		public int MinDayMinutes = 5;
 
 		/// One of VictoryModes: how the run is won.
 		public string Mode = "buyout";
