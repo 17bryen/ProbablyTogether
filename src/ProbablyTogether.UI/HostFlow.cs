@@ -413,6 +413,7 @@ internal static class HostFlow
 				Players = Mathf.Clamp(((int?)jObject["maxPlayers"]) ?? 4, 1, 4),
 				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
 				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
+				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 10, 0, 60),
 				Mode = (((string)jObject["versusMode"]) == "days") ? "days" : "buyout"
 			};
 		}
@@ -522,6 +523,7 @@ internal static class HostFlow
 		jObject["versusDays"] = new JValue(versusRules.Days);
 		jObject["readyTimeoutSeconds"] = new JValue(versusRules.BedSeconds);
 		jObject["versusMode"] = new JValue(versusRules.Mode);
+		jObject["versusMinDayMinutes"] = new JValue(versusRules.MinDayMinutes);
 		try
 		{
 			WriteConfig(jObject);
@@ -537,6 +539,7 @@ internal static class HostFlow
 		serverConfig.versusDays = versusRules.Days;
 		serverConfig.readyTimeoutSeconds = versusRules.BedSeconds;
 		serverConfig.versusMode = versusRules.Mode;
+		serverConfig.versusMinDayMinutes = versusRules.MinDayMinutes;
 		string text = Args.Data;
 		string text2 = null;
 		if (!string.IsNullOrEmpty(text))

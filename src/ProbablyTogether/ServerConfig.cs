@@ -53,6 +53,9 @@ public sealed class ServerConfig
 	/// buyout: the first shop owned outright wins, settled at a bedtime; days: the best score at the last day's bedtime.
 	public string versusMode = "buyout";
 
+	/// A versus day lasts at least this long from its morning before the bedtime timer can end it (0: no minimum).
+	public int versusMinDayMinutes;
+
 	[JsonIgnore]
 	public string[] adminSteamIds = new string[0];
 

@@ -512,6 +512,8 @@ internal static partial class HostPanels
 
 		public int BedSeconds = 120;
 
+		public int MinDayMinutes = 10;
+
 		/// One of VictoryModes: how the run is won.
 		public string Mode = "buyout";
 	}
@@ -547,9 +549,12 @@ internal static partial class HostPanels
 		Label(p, "dayslabel", 470f, Lang.Tr("Last day"));
 		Input(p, "days", Left, 506f, 120f, r.Days.ToString(CultureInfo.InvariantCulture), 3);
 		Label(p, "dayshint", 506f, Lang.Tr("1 to 365. The run ends at that day's bedtime at the latest."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Label(p, "bedlabel", 578f, Lang.Tr("Bedtime timer (seconds)"));
+		Label(p, "bedlabel", 578f, Lang.Tr("Bedtime timer (seconds)"), 22f, dim: false, 30f, wrap: false, Left, 540f);
 		Input(p, "bed", Left, 614f, 120f, r.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "bedhint", 614f, Lang.Tr("5 to 600. Starts when the first shop is ready for bed; then every shop sleeps."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		Label(p, "bedhint", 614f, Lang.Tr("5 to 600, from the first shop in bed."), 18f, dim: true, 46f, wrap: false, Left + 144f, 396f);
+		Label(p, "mindaylabel", 578f, Lang.Tr("Shortest day (minutes)"), 22f, dim: false, 30f, wrap: false, Left + 560f, 414f);
+		Input(p, "minday", Left + 560f, 614f, 120f, r.MinDayMinutes.ToString(CultureInfo.InvariantCulture), 2);
+		Label(p, "mindayhint", 614f, Lang.Tr("0 to 60, from the morning."), 18f, dim: true, 46f, wrap: false, Left + 704f, 270f);
 		Label(p, "nexthint", 700f, Lang.Tr("Next: your own trade, perks and the difficulty everyone plays on."), 18f, dim: true, 28f, wrap: false);
 		p.Window.Show();
 	}
@@ -583,6 +588,11 @@ internal static partial class HostPanels
 		if (!int.TryParse(Text(versus, "bed").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.BedSeconds) || versusRules.BedSeconds < 5 || versusRules.BedSeconds > 600)
 		{
 			Note(versus, Lang.Tr("The bedtime timer must be a whole number of seconds from 5 to 600."));
+			return;
+		}
+		if (!int.TryParse(Text(versus, "minday").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.MinDayMinutes) || versusRules.MinDayMinutes < 0 || versusRules.MinDayMinutes > 60)
+		{
+			Note(versus, Lang.Tr("The shortest day must be a whole number of minutes from 0 to 60."));
 			return;
 		}
 		Note(versus, "");
