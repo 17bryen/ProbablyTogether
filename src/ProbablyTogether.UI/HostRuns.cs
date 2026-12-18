@@ -53,7 +53,8 @@ internal static class HostRuns
 
 	private static int PlateSlot(object plate)
 	{
-		return Traverse.Create(plate).Field("slotId").GetValue<int>();
+		object value = Traverse.Create(plate).Field("slotId").GetValue();
+		return (value is int) ? ((int)value) : (-1);
 	}
 
 	private static readonly MethodInfo showDialog = AccessTools.Method(typeof(LoadGameUI), "ShowDialog");
