@@ -334,7 +334,7 @@ public static class VersusWalkOuts
 			return;
 		}
 		string text = Who(vsRow.name);
-		LastLine = refund ? Lang.Trf("Credits back or not, I won't be coming back. I'm taking my business to {0}'s shop, and I'll tell everyone I know to do the same. They don't cheat their customers.", text) : Lang.Trf("Fine, keep your credits. I won't be coming back, and neither will my friends. {0} runs an honest counter down the way; they'll be getting our business from now on.", text);
+		LastLine = refund ? Lang.Trf("Some people think they can cheat the Lower Levels and get away with it. Credits back or not, I won't be coming back. I'm taking my business to {0}'s shop, and I'll tell everyone I know to do the same. They don't cheat their customers.", text) : Lang.Trf("Fine, keep your credits. I won't be coming back, and neither will my friends. {0} runs an honest counter down the way; they'll be getting our business from now on.", text);
 		line.SetText(line.title, LastLine);
 		int lobbyDay = LobbyDay;
 		VsWalkOut vsWalkOut = new VsWalkOut

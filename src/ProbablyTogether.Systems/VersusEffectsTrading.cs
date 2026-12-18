@@ -134,12 +134,12 @@ public static class VersusEffectsTrading
 
 	private static string Surge(TradeCategory c)
 	{
-		return Lang.Trf("Someone in the Upper Levels is buying up {0}. From tomorrow, prices of {0} go up {1}% in every shop, for {2} days. Hold on to what you have.", Lang.Tr(c.noun), Pct(SurgePercent), SurgeDays.ToString(CultureInfo.InvariantCulture));
+		return Lang.Trf("Word from upstairs: someone in the Upper Levels has a sudden taste for {0} and is buying every crate in sight. From tomorrow, prices of {0} go up {1}% in every shop, for {2} days. Hold on to what you have.", Lang.Tr(c.noun), Pct(SurgePercent), SurgeDays.ToString(CultureInfo.InvariantCulture));
 	}
 
 	private static string Drought(TradeCategory c)
 	{
-		return Lang.Trf("The Lower Levels are boycotting {0}. From tomorrow, prices of {0} go down {1}% in every shop, for {2} days. Sell what you have today.", Lang.Tr(c.noun), Pct(DroughtPercent), DroughtDays.ToString(CultureInfo.InvariantCulture));
+		return Lang.Trf("The Lower Levels have had it with {0}. Somebody got burned, and now half the district won't touch the stuff. From tomorrow, prices of {0} go down {1}% in every shop, for {2} days. Sell what you have today.", Lang.Tr(c.noun), Pct(DroughtPercent), DroughtDays.ToString(CultureInfo.InvariantCulture));
 	}
 
 	// ---- Host

@@ -746,11 +746,11 @@ public static class VersusGossip
 		case "wild":
 			return Lang.Trf("Word is {0} has been doing business with Joe Wild. Paid for {1}, I hear. They must be doing well. Anyway...", text, string.IsNullOrEmpty(g.item) ? Lang.Tr("something big") : g.item);
 		case "owned":
-			return Pick(Lang.Trf("Did you hear? {0} owns their shop outright now. No more rent for them. Anyway...", text), Lang.Trf("That shopkeeper {0} paid off their whole shop, I hear. Must be nice. Anyway...", text));
+			return Pick(Lang.Trf("Did you hear? {0} owns their shop outright now. No more debt collectors knocking on their shutter. Anyway...", text), Lang.Trf("That shopkeeper {0} paid off their whole shop, I hear. Must be nice. Anyway...", text));
 		case "sale":
 			return Lang.Trf("I heard {0} sold {1} for {2} credits. Business must be good over there. Anyway...", text, string.IsNullOrEmpty(g.item) ? Lang.Tr("something") : text2, g.value.ToString(CultureInfo.InvariantCulture));
 		default:
-			return Lang.Trf("I heard {0} has been busy lately. Anyway...", text);
+			return Lang.Trf("I heard {0} has been busy lately. Lights on at all hours over there. Anyway...", text);
 		}
 	}
 
@@ -776,7 +776,7 @@ public static class VersusGossip
 		case "bm_vandal":
 			return Lang.Trf("That mess they made of your shop? I heard that shopkeeper {0} paid someone to do it. You didn't hear it from me. Anyway...", text);
 		case "rev_power":
-			return Lang.Trf("Your lights went out, didn't they? Word is {0} has friends in the Revolution who owed them a favour. Anyway...", text);
+			return Lang.Trf("Your lights went out, didn't they? Word is {0} has friends in the Revolution who owed them a favor. Anyway...", text);
 		case "rev_raid":
 			return Lang.Trf("The state of your shop after that raid... I heard it was {0} who set the Revolution on you. Anyway...", text);
 		case "sec_tip":
@@ -785,7 +785,7 @@ public static class VersusGossip
 		case "sec_watchlist":
 			return Lang.Trf("Security has an eye on you lately. I heard {0} is the one who got you on their list. Anyway...", text);
 		case "ll_discount":
-			return Lang.Trf("That cheapskate the other day? I heard {0} sent them your way. Anyway...", text);
+			return Lang.Trf("That penny-pincher the other day? I heard {0} sent them your way. Anyway...", text);
 		case "ll_timewasters":
 			return Lang.Trf("Those hagglers wasting your time? I heard {0} paid them to come and bother you. Anyway...", text);
 		case "ll_poach":

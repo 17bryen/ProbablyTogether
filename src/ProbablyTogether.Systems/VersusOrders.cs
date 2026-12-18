@@ -302,7 +302,7 @@ public static class VersusOrders
 				faction = "FACTION_UPPER_LEVEL",
 				requester = "The launch committee",
 				title = "Product launch party",
-				desc = "The Upper Levels throw a launch party for a new line and want fine things for the guests.",
+				desc = "An Upper Levels brand unveils its new line tonight. The guests expect fine skincare, premium water and wine.",
 				items = new List<VsOrderItem>
 				{
 					I("skincare_cream", 3, G),
@@ -311,14 +311,14 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Shift("Launch party glow", 2, "Launch party a glittering success", "{0} kept the Upper Levels' launch party stocked. The guests are spending: fine goods and treats sell dear for a while.", N("LUXURY_ITEM", 30), N("TREAT", 20))
+				win = Shift("Launch party glow", 2, "Launch party a glittering success", "Thanks to {0}, not a glass ran dry at the Upper Levels launch. By morning every guest who mattered was showing off the new line, and anyone who could afford it was rushing to keep up.", N("LUXURY_ITEM", 30), N("TREAT", 20))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_REVOLUTION",
 				requester = "A cell of the Revolution",
 				title = "Crash the party",
-				desc = "The Revolution means to crash the Upper Levels' launch party and needs tools and rounds.",
+				desc = "The Upper Levels toast a new product while the Lower Levels ration water. The Revolution means to spoil the evening and needs crowbars and rounds.",
 				items = new List<VsOrderItem>
 				{
 					I("crowbar", 3, With(G, "junker")),
@@ -326,10 +326,10 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("lower_level_mob_justice", 2, "Launch party crashed", "With tools from {0}, the Revolution broke up the Upper Levels' launch party. Panic follows: weapons, rounds and armour are in demand.")
+				win = Event("lower_level_mob_justice", 2, "Launch party crashed", "Revolutionaries carrying crowbars from {0} stormed the Upper Levels launch last night, and guests fled in their finery. By morning the Lower Levels were braced for reprisals, and nobody who could find a weapon was going without one.")
 			},
 			lapseHeadline = "Launch party passes quietly",
-			lapseBody = "Neither the launch committee nor the Revolution found a supplier, and the party came and went."
+			lapseBody = "The Upper Levels launch went ahead with a thin guest list and thinner refreshments. The Revolution, it seems, could not find the tools to object."
 		},
 		new VsOrderPair
 		{
@@ -339,7 +339,7 @@ public static class VersusOrders
 				faction = "FACTION_LOWER_LEVEL",
 				requester = "The free water drive",
 				title = "Free water drive",
-				desc = "The Lower Levels hand out water to the dry blocks and need bottles to fill.",
+				desc = "Whole corridors of the Lower Levels have run dry. Volunteers are handing out water and need bottles and rations to give.",
 				items = new List<VsOrderItem>
 				{
 					I("bottled_water", 5, "water"),
@@ -347,24 +347,24 @@ public static class VersusOrders
 				},
 				pay = 170,
 				rep = 7,
-				win = Shift("Free water", 2, "The dry blocks drink", "{0} supplied the Lower Levels' free water drive. With water flowing free, its price falls for a while.", N("WATER", -20), N("WATER_RATION", -20))
+				win = Shift("Free water", 2, "The dry corridors drink", "Supplied by {0}, volunteers went door to door through the driest corridors of the Lower Levels. With free bottles in every kitchen, few residents are in a hurry to pay for more.", N("WATER", -20), N("WATER_RATION", -20))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_UPPER_LEVEL",
 				requester = "A bottling company",
 				title = "Premium bottling contract",
-				desc = "An Upper Levels bottler wants premium water to sell as its own, and the dry blocks be hanged.",
+				desc = "An Upper Levels bottler wants premium water to relabel as its own. The dry corridors below are not its concern.",
 				items = new List<VsOrderItem>
 				{
 					I("bottled_water_premium", 3, With(G, "water"))
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("water_treatment_breakdown", 2, "Bottler corners the water", "{0} filled the bottler's contract. The treatment plant falls behind and water runs short across the station.")
+				win = Event("water_treatment_breakdown", 2, "Bottler corners the water", "{0} filled the bottler's contract, and the bottler came back for more. Its pumps have drawn so hard on the central Water Treatment Plant that engineers fear the plant will not keep up.")
 			},
 			lapseHeadline = "The water stays where it is",
-			lapseBody = "Neither the free water drive nor the bottler found a shop to supply them."
+			lapseBody = "The free water drive packed up its tables early, and the bottler's crates went back up empty. Neither found a shop to supply them."
 		},
 		new VsOrderPair
 		{
@@ -374,7 +374,7 @@ public static class VersusOrders
 				faction = "FACTION_LOWER_LEVEL",
 				requester = "The soup kitchen",
 				title = "Soup kitchen",
-				desc = "The Lower Levels' soup kitchen feeds the out-of-work and needs food for the pots.",
+				desc = "The Lower Levels soup kitchen feeds the out-of-work, and its pots are nearly empty. It needs meat, Nutrifruit and water.",
 				items = new List<VsOrderItem>
 				{
 					I("raw_meat", 4, "rancher"),
@@ -383,14 +383,14 @@ public static class VersusOrders
 				},
 				pay = 170,
 				rep = 7,
-				win = Shift("Full bellies", 2, "The soup kitchen feeds the blocks", "{0} filled the soup kitchen's pots. Fed for free, the blocks buy less food for a while.", N("FOOD", -15))
+				win = Shift("Full bellies", 2, "The soup kitchen feeds the Lower Levels", "With supplies from {0}, the soup kitchen served a hot meal to anyone who joined the queue. Plenty of families went home full, and their grocery credits stayed in their pockets.", N("FOOD", -15))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_BLACK_MARKET",
 				requester = "A dealer's table",
 				title = "Smugglers' banquet",
-				desc = "The black market's bosses hold a banquet and want the best fish and wine on the table.",
+				desc = "The Black Market's bosses are holding a banquet to settle old scores. Only the best fish and wine will do.",
 				items = new List<VsOrderItem>
 				{
 					I("fish_fillet", 3, "aquaculture"),
@@ -398,10 +398,10 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("seedShortage", 2, "Bosses feast, the blocks go short", "{0} supplied the smugglers' banquet. The bosses bought up the stores: food and seed are short for a while.")
+				win = Event("seedShortage", 2, "Bosses feast, the Lower Levels go short", "Supplied by {0}, the Black Market's banquet ran late into the night. Its guests left with more than dinner: the same night, a hydroponic farm's seed store was emptied, and nobody believes that was a coincidence.")
 			},
 			lapseHeadline = "No feast, no soup",
-			lapseBody = "Neither the soup kitchen nor the smugglers' banquet found a supplier."
+			lapseBody = "The soup kitchen served thin broth, and the bosses settled their scores over cold rations. Neither found a supplier in time."
 		},
 		new VsOrderPair
 		{
@@ -409,9 +409,9 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
-				requester = "The block clinic",
-				title = "Block clinic",
-				desc = "The Lower Levels' clinic runs low and needs supplies for the sick.",
+				requester = "The Lower Levels Clinic",
+				title = "Clinic supplies",
+				desc = "The Lower Levels Clinic is turning the sick away. It needs medicine, bandages and clean water.",
 				items = new List<VsOrderItem>
 				{
 					I("common_medical", 4, G),
@@ -420,14 +420,14 @@ public static class VersusOrders
 				},
 				pay = 170,
 				rep = 7,
-				win = Shift("Clinic stocked", 2, "The clinic opens its doors", "{0} stocked the block clinic. With care for free, medical goods sell for less for a while.", N("MEDICAL", -20))
+				win = Shift("Clinic stocked", 2, "The clinic opens its doors", "Restocked by {0}, the Lower Levels Clinic treated a queue that wound around the corner, free of charge. For once, the sick have somewhere to go besides the pharmacy counter.", N("MEDICAL", -20))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_REVOLUTION",
 				requester = "A cell of the Revolution",
 				title = "Injector stash",
-				desc = "The Revolution keeps its fighters on their feet with injectors and wants a stash.",
+				desc = "The Revolution keeps its fighters on their feet with injectors and Dream Dust, and wants a stash.",
 				items = new List<VsOrderItem>
 				{
 					I("pink_injector", 3, "chemist"),
@@ -435,10 +435,10 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("oxymoreWave", 2, "Injectors flood the blocks", "{0} filled the Revolution's injector stash, and the surplus reached the street. Medical goods are wanted.")
+				win = Event("oxymoreWave", 2, "Injectors flood the streets", "{0} filled the Revolution's stash, and not all of it reached the fighters. Clinics report a wave of overdoses, and families are scrambling for anything that might help.")
 			},
 			lapseHeadline = "The clinic and the cell go without",
-			lapseBody = "Neither the block clinic nor the Revolution found a supplier."
+			lapseBody = "The clinic kept turning the sick away, and the Revolution's fighters went without. Neither found a supplier."
 		},
 		new VsOrderPair
 		{
@@ -448,7 +448,7 @@ public static class VersusOrders
 				faction = "FACTION_SECURITY",
 				requester = "The precinct",
 				title = "Crackdown",
-				desc = "Security plans a crackdown on the dealers and needs batons and shells.",
+				desc = "Station Security plans a sweep of the dealers' corners and needs batons and shells.",
 				items = new List<VsOrderItem>
 				{
 					I("stun_baton", 2, G),
@@ -457,14 +457,14 @@ public static class VersusOrders
 				},
 				pay = 175,
 				rep = 6,
-				win = Shift("Crackdown", 2, "Security cracks down", "Armed by {0}, Security swept the dealers' corners. Narcotics are dumped cheap for a while.", N("NARCOTIC", -30))
+				win = Shift("Crackdown", 2, "Dealers' corners swept", "Equipped by {0}, Station Security swept the dealers' corners overnight. The dealers who slipped the net are said to be getting rid of their stock at any price before the next raid.", N("NARCOTIC", -30))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_BLACK_MARKET",
 				requester = "A smuggler",
 				title = "Smuggling run",
-				desc = "The black market wants a load to move before Security strikes.",
+				desc = "Word is that Security is about to strike. The Black Market wants one last load moved before it does.",
 				items = new List<VsOrderItem>
 				{
 					I("dream_dust", 3, "chemist"),
@@ -472,10 +472,10 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Shift("The run got through", 2, "The smugglers got through", "{0} loaded the smugglers' run before the crackdown. The street wants more: narcotics sell dear for a while.", N("NARCOTIC", 30))
+				win = Shift("The run got through", 2, "The smugglers got through", "{0} loaded the run, and it slipped past every checkpoint before the sweep. The Black Market is pleased with itself, and its dealers are charging like it.", N("NARCOTIC", 30))
 			},
 			lapseHeadline = "No crackdown, no run",
-			lapseBody = "Neither Security nor the smugglers found a shop to supply them."
+			lapseBody = "Security postponed its sweep for want of equipment, and the smugglers never loaded their run. The dealers' corners carry on as before."
 		},
 		new VsOrderPair
 		{
@@ -485,7 +485,7 @@ public static class VersusOrders
 				faction = "FACTION_UPPER_LEVEL",
 				requester = "A developer",
 				title = "New tower",
-				desc = "An Upper Levels developer raises a new tower and wants metal and fine fabric for it.",
+				desc = "An Upper Levels developer is raising a new tower and needs metal and fine fabric to break ground.",
 				items = new List<VsOrderItem>
 				{
 					I("metal_ingot", 3, "junker"),
@@ -493,14 +493,14 @@ public static class VersusOrders
 				},
 				pay = 175,
 				rep = 6,
-				win = Event("construction_project", 3, "The tower goes up", "{0} supplied the Upper Levels' new tower. Building materials are wanted across the station.")
+				win = Event("construction_project", 3, "The tower goes up", "With metal from {0}, the developer broke ground on the new Upper Levels tower. Every crew and every sheet of metal on the station seems to be spoken for, and smaller builders are left waiting.")
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
 				requester = "The repair crews",
-				title = "Block repairs",
-				desc = "The Lower Levels' crews patch the blocks themselves and need scrap and parts.",
+				title = "Corridor repairs",
+				desc = "The Lower Levels crews are patching their own corridors and need scrap and parts.",
 				items = new List<VsOrderItem>
 				{
 					I("scrap_metal", 6, With(G, "junker")),
@@ -508,10 +508,10 @@ public static class VersusOrders
 				},
 				pay = 170,
 				rep = 7,
-				win = Event("miningExpeditionReturn", 2, "The blocks fix themselves", "{0} kept the repair crews supplied, and the tower lost its labour. Materials go cheap for a while.")
+				win = Event("miningExpeditionReturn", 2, "The Lower Levels fix themselves", "Kept in scrap and parts by {0}, the repair crews patched their own corridors instead of signing on with the developer. With the tower stalled, the latest mining haul has lost its buyer.")
 			},
 			lapseHeadline = "No tower, no repairs",
-			lapseBody = "Neither the developer nor the repair crews found a supplier."
+			lapseBody = "The developer's plot stands empty, and the corridors are still patched with tape. Neither the developer nor the repair crews found a supplier."
 		},
 		new VsOrderPair
 		{
@@ -521,7 +521,7 @@ public static class VersusOrders
 				faction = "FACTION_UPPER_LEVEL",
 				requester = "The gala committee",
 				title = "Charity gala",
-				desc = "The Upper Levels hold a gala while the crews strike and want caviar and wine.",
+				desc = "The Upper Levels hold a charity gala while the crews strike below. Caviar and wine are expected.",
 				items = new List<VsOrderItem>
 				{
 					I("caviar", 2, "aquaculture"),
@@ -529,14 +529,14 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Shift("Gala season", 2, "The gala dazzles", "{0} supplied the Upper Levels' gala. Fine goods are in fashion for a while.", N("LUXURY_ITEM", 30))
+				win = Shift("Gala season", 2, "The gala dazzles", "Catered by {0}, the Upper Levels gala raised a modest sum for charity and an immodest amount of envy. Everyone who missed it now wants whatever the guests were seen with.", N("LUXURY_ITEM", 30))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
 				requester = "The strike fund",
 				title = "Strike fund",
-				desc = "The striking crews keep the picket awake and need drinks and pills.",
+				desc = "The striking crews hold the picket line around the clock and need energy drinks and pills.",
 				items = new List<VsOrderItem>
 				{
 					I("energy_drink", 5, G),
@@ -544,10 +544,10 @@ public static class VersusOrders
 				},
 				pay = 170,
 				rep = 7,
-				win = Shift("The strike holds", 2, "The strike holds", "{0} kept the picket awake. With the crews out, food and drink run short for a while.", N("FOOD", 15), N("BREVAGE", 25))
+				win = Shift("The strike holds", 2, "The strike holds", "Kept awake by {0}, the picket held for another night. With the crews out, deliveries have stalled, and the kitchens and drink stalls of the Lower Levels are running low.", N("FOOD", 15), N("BREVAGE", 25))
 			},
 			lapseHeadline = "Gala and strike fizzle",
-			lapseBody = "Neither the gala committee nor the strike fund found a supplier."
+			lapseBody = "The gala was called off for want of caterers, and the picket went home to sleep. Neither the gala committee nor the strike fund found a supplier."
 		},
 		new VsOrderPair
 		{
@@ -557,7 +557,7 @@ public static class VersusOrders
 				faction = "FACTION_REVOLUTION",
 				requester = "A cell of the Revolution",
 				title = "Arm the militia",
-				desc = "The Revolution arms a block militia and wants guns and anything that swings.",
+				desc = "The Revolution is arming a neighborhood militia and wants guns and anything that swings.",
 				items = new List<VsOrderItem>
 				{
 					I("handmade_pistol", 1, "gunsmith"),
@@ -565,14 +565,14 @@ public static class VersusOrders
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("lower_level_mob_justice", 2, "A militia walks the blocks", "Armed by {0}, a Revolution militia patrols the Lower Levels. Weapons, rounds and armour are in demand.")
+				win = Event("lower_level_mob_justice", 2, "A militia walks the Lower Levels", "Armed by {0}, a Revolution militia now patrols the Lower Levels and settles disputes its own way. Residents who do not trust it are arming themselves.")
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_SECURITY",
 				requester = "The precinct",
 				title = "Garrison rations",
-				desc = "Security moves a garrison into the blocks to keep order and needs it fed and watered.",
+				desc = "Station Security is moving a garrison into the Lower Levels and needs it fed and watered.",
 				items = new List<VsOrderItem>
 				{
 					I("raw_meat", 4, "rancher"),
@@ -581,10 +581,10 @@ public static class VersusOrders
 				},
 				pay = 170,
 				rep = 6,
-				win = Shift("Weapons seized", 2, "The garrison holds the blocks", "Fed by {0}, the garrison seized the blocks' weapons and sold them off. Weapons and rounds go cheap for a while.", N("WEAPON", -20), N("AMMUNITION", -20))
+				win = Shift("Weapons seized", 2, "The garrison holds the Lower Levels", "Fed by {0}, the garrison went door to door and seized every weapon it found. Plenty of the confiscated guns have since turned up for sale, and nobody at the precinct will say how.", N("WEAPON", -20), N("AMMUNITION", -20))
 			},
 			lapseHeadline = "Neither militia nor garrison",
-			lapseBody = "The Revolution and Security both went without, and the blocks stay as they were."
+			lapseBody = "The Revolution and Security both went without, and the Lower Levels stay as they were."
 		}
 	};
 
