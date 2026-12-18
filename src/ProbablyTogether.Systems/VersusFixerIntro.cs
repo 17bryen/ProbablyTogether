@@ -61,7 +61,7 @@ public static class VersusFixerIntro
 				return true;
 			}
 			StoreStation station = Game.Station;
-			return station != null && station.dayCounter > 1;
+			return station != null && Versus.ShopDay > 1;
 		}
 	}
 
@@ -94,7 +94,7 @@ public static class VersusFixerIntro
 			return false;
 		}
 		StoreStation station = Game.Station;
-		if (station == null || station.dayCounter != 1 || Introduced)
+		if (station == null || Versus.ShopDay != 1 || Introduced)
 		{
 			return false;
 		}

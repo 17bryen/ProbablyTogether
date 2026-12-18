@@ -622,8 +622,7 @@ public static class Versus
 		autoScenario = null;
 		picking = true;
 		OnStartGame();
-		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+		LoadShopScene();
 	}
 
 	// ---- Joins and leaves (host)
@@ -760,6 +759,8 @@ public static class Versus
 		restoreParts = null;
 		AwaitingChoice = false;
 		choiceMade = false;
+		resetDay = 0;
+		resetSlot = -1;
 	}
 
 	// ---- A run that ends early, a rejoin, a resumed run
@@ -835,6 +836,23 @@ public static class Versus
 		return new KeyValuePair<int, string>(-1, "");
 	}
 
+	/// The shop scene, behind the menu's own fade to black when the menu is up, as the game's own start does.
+	private static void LoadShopScene()
+	{
+		MainMenuUIController instance = MainMenuUIController.Instance;
+		if (ProbablyTogether.UI.Ui.AtMenu && (Object)(object)instance != (Object)null)
+		{
+			instance.StartBlackscreenSequence(playFullSequence: false, delegate
+			{
+				EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
+				SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+			});
+			return;
+		}
+		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
+		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+	}
+
 	/// Loads this copy's shop from its save in the run's folder.
 	private static void LoadSave(int slot)
 	{
@@ -846,8 +864,7 @@ public static class Versus
 		picking = false;
 		Continues++;
 		Log.Info("versus: our shop continues from slot " + slot);
-		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+		LoadShopScene();
 	}
 
 	private static void ServerRestoreAsk(int player)
@@ -958,7 +975,75 @@ public static class Versus
 		Log.Info("versus: we are out of the run; our score stays");
 	}
 
-	/// Start again: a fresh shop with the same trade and perks, from the lobby's next day on.
+	/// A reset's new game: the lobby day it starts on (0: none pending), and the slot it replaces (-1: a new slot).
+	private static int resetDay;
+
+	private static int resetSlot = -1;
+
+	private const string StartDayKey = "bellun.vs.startDay";
+
+	/// The game day this shop started on: 1, or the lobby's day when a reset started it.
+	internal static int StartDayOf(PlayerStore store)
+	{
+		if (store?.modData != null && store.modData.TryGetValue(StartDayKey, out var value) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) && result > 1)
+		{
+			return result;
+		}
+		return 1;
+	}
+
+	/// This shop's own day count: day 1 is the day it started on.
+	internal static int ShopDay
+	{
+		get
+		{
+			StoreStation station = Game.Station;
+			return (station == null) ? 0 : (station.dayCounter - StartDayOf(Game.Store) + 1);
+		}
+	}
+
+	/// PlayerStore.StartNewGame, before: a reset's new game counts its days from the lobby's day.
+	internal static void BeforeNewGame(PlayerStore store)
+	{
+		store.startingDay = (Net.Versus && resetDay > 1) ? resetDay : 1;
+	}
+
+	/// PlayerStore.StartNewGame, after: the start day is kept in the save; the rent countdown follows the calendar.
+	internal static void AfterNewGame(PlayerStore store)
+	{
+		if (!Net.Versus || resetDay <= 1)
+		{
+			resetDay = 0;
+			return;
+		}
+		store.ModData()[StartDayKey] = resetDay.ToString(CultureInfo.InvariantCulture);
+		store.dayUntilRent = store.GetRentDayCounter();
+		Log.Info("versus: our new shop starts on day " + StoreStation.Instance.dayCounter + ", the lobby's day; rent in " + store.dayUntilRent + " day(s)");
+		resetDay = 0;
+	}
+
+	/// PlayerStore.LoadGame, after: the start day does not travel in the game's own fields.
+	internal static void AfterLoadGame(PlayerStore store)
+	{
+		if (Net.Versus)
+		{
+			store.startingDay = StartDayOf(store);
+		}
+	}
+
+	/// SaveFiles.NextFreeSlotId: a reset's first save takes the old shop's slot. -1 lets the game pick.
+	internal static int TakeResetSlot()
+	{
+		int num = Net.Versus ? resetSlot : (-1);
+		resetSlot = -1;
+		if (num >= 0)
+		{
+			Log.Info("versus: the new shop saves in slot " + num + "; the old shop's save goes to the game's history for that slot");
+		}
+		return num;
+	}
+
+	/// Start again: a fresh shop with the same trade and perks, on the lobby's day, so the days stay in step.
 	internal static void ChooseReset()
 	{
 		if (!AwaitingChoice)
@@ -1001,6 +1086,8 @@ public static class Versus
 		}
 		startValue = -1;
 		stockAt = -10f;
+		cashDay = -1;
+		pnlYesterday = 0;
 		shopUp = false;
 		loadStarted = true;
 		lastSaveHash = "";
@@ -1008,15 +1095,18 @@ public static class Versus
 		lastStatus = "";
 		localReady = false;
 		nightPending = false;
+		// The new game starts on the lobby's day and writes over the old shop's slot (the game keeps the old file in its history).
+		resetDay = Math.Max(1, Rules.lobbyDay);
+		PlayerStore store = Game.Store;
+		resetSlot = (store != null && store.saveSlotId >= 0) ? store.saveSlotId : LocalSave().Key;
 		VersusFixer.TakeJobs();
 		Resets++;
 		ToHost(KReset, new MsgVsBed
 		{
 			ready = true
 		});
-		Log.Info("versus: our shop starts again (" + instance.startType.ToString() + ", " + instance.startingPerks.Count + " perk(s)); the days played are lost");
-		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+		Log.Info("versus: our shop starts again (" + instance.startType.ToString() + ", " + instance.startingPerks.Count + " perk(s)) on lobby day " + resetDay + (resetSlot >= 0 ? (", in slot " + resetSlot) : "") + "; the days played are lost");
+		LoadShopScene();
 	}
 
 	private static void ServerRunEnd(int player, bool reset)
@@ -1027,11 +1117,21 @@ public static class Versus
 		}
 		if (reset)
 		{
+			// The row keeps the player and counts the reset; the numbers are the new shop's from its first status on.
 			value.resets++;
 			value.state = "starting";
 			value.start = 0;
+			value.cash = 0;
+			value.debt = 0;
+			value.stock = 0;
+			value.contraband = 0;
+			value.owned = false;
+			value.pnlToday = 0;
+			value.pnlYesterday = 0;
+			value.saveDay = 0;
+			value.saveHash = "";
 			value.ready = false;
-			Log.Info("versus: " + value.name + " starts their shop again (reset " + value.resets + ")");
+			Log.Info("versus: " + value.name + " starts their shop again on lobby day " + Rules.lobbyDay + " (reset " + value.resets + ")");
 		}
 		else
 		{

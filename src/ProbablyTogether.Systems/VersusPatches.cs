@@ -99,3 +99,98 @@ internal static class VersusNoEndlessPatch
 	}
 }
 
+
+/// Versus: a reset's new game starts on the lobby's day (the game's own starting day).
+[HarmonyPatch(typeof(PlayerStore), "StartNewGame")]
+internal static class VersusStartDayPatch
+{
+	private static void Prefix(PlayerStore __instance)
+	{
+		Versus.BeforeNewGame(__instance);
+	}
+
+	private static void Postfix(PlayerStore __instance)
+	{
+		Versus.AfterNewGame(__instance);
+	}
+}
+
+/// Versus: a loaded shop gets back the day it started on.
+[HarmonyPatch(typeof(PlayerStore), "LoadGame")]
+internal static class VersusStartDayLoadPatch
+{
+	private static void Postfix(PlayerStore __instance)
+	{
+		Versus.AfterLoadGame(__instance);
+	}
+}
+
+/// Versus: a reset's first save takes the old shop's slot, so the run folder keeps one live save.
+[HarmonyPatch(typeof(SaveFiles), "NextFreeSlotId")]
+internal static class VersusResetSlotPatch
+{
+	private static bool Prefix(ref int __result)
+	{
+		int num = Versus.TakeResetSlot();
+		if (num < 0)
+		{
+			return true;
+		}
+		__result = num;
+		return false;
+	}
+}
+
+/// Versus: a shop that started after day 1 gets its trade's opening visits on its own days 1, 2, 3...
+/// The game's day counter is set to the shop's own day while these run.
+[HarmonyPatch]
+internal static class VersusShopDayVisitsPatch
+{
+	private static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
+	{
+		foreach (string name in new string[3] { "HandleSkipClient", "HandleCartelClient", "HandleContentUnlockClient" })
+		{
+			System.Reflection.MethodInfo methodInfo = AccessTools.Method(typeof(StoreClientManager), name, System.Type.EmptyTypes, (System.Type[])null);
+			if (methodInfo != null)
+			{
+				yield return methodInfo;
+			}
+		}
+	}
+
+	private static void Prefix(out int __state)
+	{
+		__state = -1;
+		StoreStation instance = StoreStation.Instance;
+		if (!Net.Versus || instance == null)
+		{
+			return;
+		}
+		int num = Versus.StartDayOf(PlayerStore.Instance);
+		if (num > 1)
+		{
+			__state = instance.dayCounter;
+			instance.dayCounter = __state - num + 1;
+		}
+	}
+
+	[HarmonyPriority(Priority.First)]
+	private static void Postfix(ref int __state)
+	{
+		Restore(ref __state);
+	}
+
+	private static void Finalizer(ref int __state)
+	{
+		Restore(ref __state);
+	}
+
+	private static void Restore(ref int day)
+	{
+		if (day >= 0 && StoreStation.Instance != null)
+		{
+			StoreStation.Instance.dayCounter = day;
+		}
+		day = -1;
+	}
+}

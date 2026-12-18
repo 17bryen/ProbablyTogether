@@ -36,7 +36,7 @@ internal static class VersusRunEndPanel
 		TextMeshProUGUI t = Kit.Label((Transform)(object)content, "title", 22f, Kit.Text, 0f, (TextAlignmentOptions)4097);
 		Kit.SetText(t, Lang.Tr("Your run is over, but the race goes on."));
 		TextMeshProUGUI t2 = Kit.Label((Transform)(object)content, "text", 16f, Kit.Dim, 520f, (TextAlignmentOptions)4097);
-		Kit.SetText(t2, Lang.Tr("Stop here and your score stays on the board as it is. Or start your shop again tomorrow with the same trade and perks: the days you played are lost and your rivals keep their lead."));
+		Kit.SetText(t2, Lang.Tr("Stop here and your score stays on the board as it is. Or start a new shop with the same trade and perks on the day the race is on: the days you played are lost and your rivals keep their lead."));
 		Kit.TextButton((Transform)(object)content, "out", Lang.Tr("Stop here"), 18f, delegate
 		{
 			Versus.ChooseOut();
