@@ -42,8 +42,8 @@ Protocol 23. Every player needs it.
   one customer of that faction a day goes there instead.
 - A Scoreboard tab on the calendar screen in versus lists each shop's cash, starting trade, perks, yesterday's profit
   and score.
-- A district mood in versus: feuds between shops push the district toward turmoil, good trade toward prosperity. Once a
-  week the district is judged, and a week of turmoil or prosperity moves prices for every shop by 10 to 25%; many thefts bring a crackdown, a run of raids makes the Revolution bolder. The
+- A district mood in versus: feuds between shops push the district toward turmoil, good trade toward prosperity. While in turmoil
+  or prosperity, prices for every shop move each day by 10 to 25%, more the further the mood has gone; many thefts bring a crackdown, a run of raids makes the Revolution bolder. The
   city news in the morning report and the newspaper tells of it, never naming who hired the fixer.
 - Competing faction orders in versus: two opposed orders on every shop's request board; the first filled wins, the other
   is called off, a market event follows and the news reports it.
