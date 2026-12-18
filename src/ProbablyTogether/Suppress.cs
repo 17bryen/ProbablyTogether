@@ -16,6 +16,32 @@ internal static class Suppress
 
 	internal static int BlockedAchievements;
 
+	private static int testCopy = -1;
+
+	/// A rig copy (a bot, or a rig data folder): it shares the player's Steam account, so it never writes achievements.
+	internal static bool TestCopy
+	{
+		get
+		{
+			if (testCopy < 0)
+			{
+				bool flag = !string.IsNullOrEmpty(Args.BotArg);
+				try
+				{
+					flag = flag || (!string.IsNullOrEmpty(Args.Data) && System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetFullPath(Args.Data), "probably-together-lab.txt")));
+				}
+				catch
+				{
+				}
+				testCopy = flag ? 1 : 0;
+			}
+			return testCopy == 1;
+		}
+	}
+
+	/// No achievement or stat is written by a server's world or by a rig copy.
+	internal static bool BlockAchievements => Net.IsServer || TestCopy;
+
 	internal static int BlockedDevTools;
 
 	internal static bool DevToolAllowed(string what)
