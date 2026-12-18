@@ -13,6 +13,24 @@ public abstract class DayNightBotBase : BotScript
 
 	protected static PlayerStore Ps => PlayerStore.Instance;
 
+	/// The night's report lines: the game moves them from nightLogs into the morning report when it opens.
+	protected static List<string> NightReport()
+	{
+		List<string> list = new List<string>(Ps?.nightLogs ?? new List<string>());
+		GameObject content = StartOfDayUIManager.Instance?.contentGroupObject;
+		if ((UnityEngine.Object)(object)content != (UnityEngine.Object)null)
+		{
+			foreach (TMPro.TextMeshProUGUI text in content.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true))
+			{
+				if (!string.IsNullOrEmpty(text.text))
+				{
+					list.Add(text.text);
+				}
+			}
+		}
+		return list;
+	}
+
 	protected static string State
 	{
 		get

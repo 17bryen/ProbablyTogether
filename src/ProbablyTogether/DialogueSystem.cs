@@ -1144,6 +1144,29 @@ internal static class DialogueSystem
 		}
 	}
 
+	/// A player's copy loading a snapshot: step numbers count from the snapshot's morning, as on the server,
+	/// and the day log's replay brings them up to date. A morning taken in place keeps the phone window, so the
+	/// leftovers the server cleared before its capture (ServerFreshPhone) are cleared here the same way.
+	internal static void ResetStepsForSnapshot(string reason)
+	{
+		Counter.Seq = 0;
+		Phone.Seq = 0;
+		Counter.History.Clear();
+		Phone.History.Clear();
+		PhoneUIManager phone = PhoneUIManager.Instance;
+		DialoguePhoneUIManager lines = DialoguePhoneUIManager.Instance;
+		if ((Object)(object)phone == (Object)null || (Object)(object)lines == (Object)null || PhoneChannel.Talking)
+		{
+			return;
+		}
+		if (Locks.Holder(Phone.LockName) < 0 || reason == "night")
+		{
+			lines.currentDialog = null;
+			Phone.Uncompleted = null;
+			phone.currentPhoneClient = null;
+		}
+	}
+
 	private static void ResetClient()
 	{
 		inbox.Clear();

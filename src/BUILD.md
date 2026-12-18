@@ -17,3 +17,5 @@ Output: `bin\<Release|Ship>\netstandard2.1\ProbablyTogether.dll` and `manifest.x
 copying both into `<game>\Mods\ProbablyTogether\`. Close the game first: it locks the file.
 
 Target: netstandard2.1, C# 12 syntax, unsafe allowed (Unity 2021.3 Mono runtime). Nullable off.
+
+Tests: the bots in ProbablyTogether.Bots.Scripts run in the test rig; see `rig/README.md`.

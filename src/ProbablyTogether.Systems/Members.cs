@@ -38,6 +38,8 @@ public sealed class MembersState
 	public double cust = 2.0;
 
 	public List<Member> list = new List<Member>();
+
+	public Dictionary<int, int> p = new Dictionary<int, int>();
 }
 
 public sealed class MsgMembers
@@ -105,11 +107,11 @@ public static class Members
 	/// The seat of a connected player (0: a guest, or unknown).
 	public static int SeatOf(int player)
 	{
-		if (!Net.Players.TryGetValue(player, out var value))
+		if (Net.Players.TryGetValue(player, out var value))
 		{
-			return 0;
+			return value.Seat;
 		}
-		return value.Seat;
+		return State.p.TryGetValue(player, out var seat) ? seat : 0;
 	}
 
 	public static int LocalSeat => SeatOf(Net.LocalPlayer);
@@ -170,6 +172,10 @@ public static class Members
 			if (membersState.list == null)
 			{
 				membersState.list = new List<Member>();
+			}
+			if (membersState.p == null)
+			{
+				membersState.p = new Dictionary<int, int>();
 			}
 			foreach (Member item in membersState.list)
 			{
@@ -409,6 +415,21 @@ public static class Members
 		return value;
 	}
 
+	internal static void Bind(int player, int seat)
+	{
+		if (seat <= 0 || !Game.ShopLoaded)
+		{
+			return;
+		}
+		MembersState state = Parse(Read());
+		if (state.p.TryGetValue(player, out var old) && old == seat)
+		{
+			return;
+		}
+		state.p[player] = seat;
+		Publish(state, 0);
+	}
+
 	private static void Publish(MembersState state, int joined)
 	{
 		string json = JsonConvert.SerializeObject((object)state, (Formatting)0);
@@ -463,6 +484,7 @@ public static class Members
 				if (Admit(value.Info.SteamId, value.Info.Name, out var seat, out var why))
 				{
 					value.Info.Seat = seat;
+					Bind(value.Info.Id, seat);
 				}
 				else
 				{

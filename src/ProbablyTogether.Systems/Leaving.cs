@@ -29,7 +29,7 @@ public static class Leaving
 	private static readonly Dictionary<string, string[]> kitEntries = new Dictionary<string, string[]>(StringComparer.Ordinal)
 	{
 		{ "WATER_MERCHANT", new string[1] { "WATER_TRADER" } },
-		{ "SCAV", new string[1] { "RUINED_MACHINE_UNLOCK" } },
+		{ "SCAV", new string[1] { "RUINED_MACHINE1" } },
 		{ "FARMER", new string[1] { "RETIRED_FARMER" } },
 		{ "GUNSMITH", new string[2] { "RETIRED_GUNSMITH", "GUN_PERMIT_I" } },
 		{ "DRUG_DEALER", new string[1] { "RETIRED_CHEMIST" } },
@@ -551,8 +551,9 @@ public static class Leaving
 		else if (trade == "GUNSMITH" && store.startType != NewGameData.StartType.GUNSMITH && store.ActivePermits != null)
 		{
 			int num2 = 0;
-			// A gun permit covers firearms and ammunition (PreBuiltItemHelper.GunPermit1..3).
-			string[] array = new string[2] { "FIREARM", "AMMUNITION" };
+			// A gun permit covers firearms and ammunition (PreBuiltItemHelper.GunPermit1..3); an ammunition permit brings
+			// a security supply permit of the same level (PermitHelper.CoverSecuritySupply).
+			string[] array = new string[3] { "FIREARM", "AMMUNITION", "SECURITY_SUPPLY" };
 			for (int num3 = 3; num3 >= 1; num3--)
 			{
 				int level = num3;

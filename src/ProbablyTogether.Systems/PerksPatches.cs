@@ -586,3 +586,58 @@ internal static class PerksRunSummaryPatch
 		return __exception;
 	}
 }
+
+/// Night eating runs once per holder, on their own calorie balance.
+[HarmonyPatch(typeof(StartingPerkContent), "HandleNightEating")]
+internal static class PerksNightEatingPatch
+{
+	private static bool Prefix()
+	{
+		try
+		{
+			return Perks.NightEating();
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("perks: night eating threw: " + ex.Message);
+			return true;
+		}
+	}
+}
+
+/// The game's Specialist rules read the shop's trade: the holder's trade stands in while they run.
+[HarmonyPatch]
+internal static class PerksSpecialistTradePatch
+{
+	private static IEnumerable<MethodBase> TargetMethods()
+	{
+		foreach (MethodInfo m in typeof(SpecialistHelper).GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+		{
+			if (m.Name != "IsActive" && !m.IsGenericMethodDefinition)
+			{
+				yield return m;
+			}
+		}
+	}
+
+	private static void Prefix(out NewGameData.StartType? __state)
+	{
+		__state = null;
+		PlayerStore store = Game.Store;
+		NewGameData.StartType? trade = Perks.SpecialistTrade();
+		if (store != null && trade.HasValue && store.startType != trade.Value)
+		{
+			__state = store.startType;
+			store.startType = trade.Value;
+		}
+	}
+
+	private static Exception Finalizer(Exception __exception, NewGameData.StartType? __state)
+	{
+		if (__state.HasValue && Game.Store != null)
+		{
+			Game.Store.startType = __state.Value;
+		}
+		return __exception;
+	}
+}

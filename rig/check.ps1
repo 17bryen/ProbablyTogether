@@ -1,0 +1,176 @@
+﻿# One runner for every rig test, so a change can be checked with just the tests it touches.
+#
+#   check.ps1 -List                              what exists, with tags
+#   check.ps1 -Only bays,specs                   exactly these
+#   check.ps1 -Tag ownership                     everything carrying a tag (several tags = any of them)
+#   check.ps1 -Tag 0.4 -Skip members             a tag minus some tests
+#   check.ps1 -All                               everything except tests tagged 'later' or 'known' (add -IncludeKnown for those)
+#   add -InstallBuild to copy the current build from src\bin into the rig first
+#
+# Results go to the console and to rig\results-check.txt. A test counts as failed when a bot reports FAIL, gives no
+# verdict, times out, or the game refuses the mod. "known" marks tests whose bots fail the same way on the upstream
+# mod 0.2.8 (their checks were written for an older version).
+param([string[]]$Only = @(), [string[]]$Tag = @(), [string[]]$Skip = @(), [switch]$All, [switch]$IncludeKnown, [switch]$List, [switch]$InstallBuild, [int]$Parallel = 8, [switch]$Worker)
+$rig = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+# (the closure only keeps what is local to this function, so the rig folder is copied into a local first)
+function Old($name, $server, $a, $b) { $r = $rig; return { & "$r\suite.ps1" -Name $name -Server $server -A $a -B $b -TimeoutSec 480 }.GetNewClosure() }
+
+$tests = @(
+  @{ name = 'members';     tags = 'new','0.4','members';             about = 'seats, seat cap, rent and customer scaling, restart from save'; run = { & "$rig\memberssuite.ps1" } }
+  @{ name = 'bays';        tags = 'new','0.4','ownership','bays';    about = 'a storage bay each, closed to others, takes any item, restart from save'; run = { & "$rig\bayssuite.ps1" } }
+  @{ name = 'specs';       tags = 'new','0.4','ownership','specs';   about = 'one trade each, kit from the game, machines closed to others, restart from save'; run = { & "$rig\specssuite.ps1" } }
+  @{ name = 'newrun';      tags = 'new','0.4','ownership','members'; about = 'start a new run with everyone connected: seats kept, new bays and packs, trades picked afresh'; run = { & "$rig\newrunsuite.ps1" } }
+  @{ name = 'hold';        tags = 'new','0.4','items','ui';         about = 'two players holding items at once: the held item stays in hand, and cannot be grabbed by the other'; run = (Old 'hold' 'server-ready' 'hold-a' 'hold-b') }
+  @{ name = 'kits';        tags = 'new','0.4','ownership','specs','probe'; about = 'lists what every trade locks (writes rig\kits-by-scenario.txt)'; run = {
+        [void](& "$rig\suite.ps1" -Name kits -Server server-ready -Setup "kits" -TimeoutSec 120)
+        $lines = Select-String -Path "$rig\logs\kits-server.log" -Pattern 'lab: kit ' | ForEach-Object { $_.Line -replace '^\[ProbablyTogether\] lab: kit ', '' }
+        $lines | Set-Content "$rig\kits-by-scenario.txt"
+        "== kits ($(@($lines).Count) trades listed)"; if (@($lines).Count -eq 0) { "  FAIL no kit lines in the server log" }
+        $lines | ForEach-Object { "  " + ($_ -replace ' \| open to all:.*$', '') }
+      } }
+  @{ name = 'pick-window'; tags = 'new','0.4','ownership','specs','ui'; about = 'two players choosing a trade at once; a reload while choosing'; run = { & "$rig\pickwinsuite.ps1" } }
+  @{ name = 'trade-visits'; tags = 'new','0.4','ownership','specs','customers','host'; about = 'a player becomes the chemist late: the cartel comes for them at the next opening'; run = { & "$rig\hostsuite.ps1" -Name trade-visits -HostBot tv-h -B tv-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'open-save';   tags = 'new','0.4','customers','host';     about = 'day 5 of a play save: a look at the Clientele panel before the opening must not change the queue'; run = {
+        # A save from real play: rig\saves-from-play\save_5.es3, and steam-ids.txt beside it with its two players' Steam ids, one per line.
+        $save = "$rig\saves-from-play\save_5.es3"; $ids = "$rig\saves-from-play\steam-ids.txt"
+        if (-not (Test-Path $save) -or -not (Test-Path $ids)) { "== open-save: skipped (needs $save and $ids)"; return }
+        $sid = @(Get-Content $ids | Where-Object { $_ -match '^\d+$' })
+        & "$rig\hostsuite.ps1" -Name open5 -HostBot open-h -B open-b -Individual -Scaling -Save $save -HostSteam $sid[0] -BSteam $sid[1] -TimeoutSec 300 } }
+  @{ name = 'desync-report'; tags = 'new','0.4','core';                about = 'a player that differs sends its side; the server files both and names the difference'; run = (Old 'desync-report' 'server-ready' 'dr-b' '') }
+  @{ name = 'wild-trade';  tags = 'new','0.5','ownership','specs','economy','host'; about = 'Joe Wild: a trade entry belongs to its holder; buying a free one makes the buyer its holder'; run = { & "$rig\hostsuite.ps1" -Name wild-trade -HostBot wt-h -B wt-b -Individual -Scaling -Setup "set playerCash 5000" -TimeoutSec 420 } }
+  @{ name = 'wild-while-out'; tags = 'new','0.5','outings','host','economy'; about = 'a player at home calls Joe Wild while the host is at Dr. Jackson: the window opens for them, not for the host'; run = { & "$rig\hostsuite.ps1" -Name wild-out -HostBot wo-h -B wo-b -Individual -Scaling -Setup "set playerCash 5000" -TimeoutSec 480 } }
+  @{ name = 'wounds';      tags = 'new','0.6','outings','host';       about = 'a wound of ones own: hurt on a trip, the door, a bandage and the night apply to that player only'; run = { & "$rig\hostsuite.ps1" -Name wounds -HostBot wd-h -B wd-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'phone-night'; tags = 'new','0.6','dialogue','host';      about = 'a call left on: the night, a timed-out hold and a leaver end it for everyone; the hosts own dial holds the line'; run = { & "$rig\hostsuite.ps1" -Name phone-night -HostBot phone-night-host -B phone-night-player -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'commissary-trip'; tags = 'new','0.6','outings','economy','host'; about = 'the commissary on a trip of ones own: credit, shelves and stamps at home count for the whole shop, for a player and for the host'; run = { & "$rig\hostsuite.ps1" -Name commissary-trip -HostBot cm-h -B cm-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'leaving';     tags = 'new','0.7','specs','ownership','host'; about = 'the founder lets a trade, then a whole player, leave the shop: machines, Joe Wild entry, cartel service, bay and seat'; run = { & "$rig\hostsuite.ps1" -Name leaving -HostBot lv-h -B lv-b -Individual -Scaling -TimeoutSec 900 } }
+  @{ name = 'leaving-all'; tags = 'new','0.7','specs','ownership','host'; about = 'every trade picked and given up in turn leaves the shop exactly as before; a gunsmiths visitors stop coming'; run = { & "$rig\hostsuite.ps1" -Name leaving-all -HostBot lc-h -B lc-b -Individual -Scaling -TimeoutSec 900 } }
+  @{ name = 'standing';    tags = 'new','0.7','counter','economy','host','realtime'; about = 'a deal counts for the player who put the item on the counter, whoever presses Sell; both games keep the same ledger'; run = { & "$rig\hostsuite.ps1" -Name standing -HostBot st-h -B st-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'perks';       tags = 'new','0.8','perks','perksuite','host'; about = 'every player picks perks of their own: unique ones go to the first, stacking ones count per holder, personal ones act on their holder only; the games setup screens ask a new player'; run = { & "$rig\hostsuite.ps1" -Name perks -HostBot pk-h -B pk-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'perks-night'; tags = 'new','0.8','perks','perksuite','host'; about = 'what a pick hands out and to whom, stacking, a clock per player through the night (a cure for one, the sentinels death for the other: that player starts over, the run goes on)'; run = { & "$rig\hostsuite.ps1" -Name perks-night -HostBot perks-night-host -B perks-night-player -Individual -Scaling -TimeoutSec 700 } }
+  @{ name = 'hostflow';    tags = 'new','0.8','ui','host';           about = 'hosting from the menu on the games own screens: the list of shops, a new shop through new game, continue from the list'; run = { & "$rig\hostflowsuite.ps1" } }
+  @{ name = 'perk-reprogram'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 7: the Mind Reprogrammer in a shop of two: an added perk is its users, a removed one comes off its user or off the holder of a unique one'; run = { & "$rig\hostsuite.ps1" -Name perk-reprogram -HostBot pc7-h -B pc7-b -Individual -Scaling -Setup "give mind_reprogrammer 3; give hypertech_electronic 6" -TimeoutSec 600 } }
+  @{ name = 'perk-new';    tags = 'new','0.10','perks','perksuite','host'; about = 'perk suite 8: the game''s 1.0.1 perks: Supplier Connection and Specialist for the shop (the holder''s trade sets the prices), Secret Stash into its taker''s bay, Night Eating on each holder''s own balance'; run = { & "$rig\hostsuite.ps1" -Name perk-new -HostBot pc8-h -B pc8-b -Individual -Scaling -Setup "give nutrifruit 3" -TimeoutSec 700 } }
+  @{ name = 'join-panel';  tags = 'new','0.8','ui','host';           about = 'joining through the Join panel itself: a wrong password is refused on the panel, the right one gets the player back into their seat'; run = { & "$rig\hostsuite.ps1" -Name join-panel -HostBot jp-h -B jp-b -Individual -Scaling -TimeoutSec 500 } }
+  @{ name = 'repick';      tags = 'new','0.8','perks','specs','host'; about = 'a trade and perks chosen again on the games screens: an offer changes nothing, going back keeps everything, confirming swaps in one go'; run = { & "$rig\hostsuite.ps1" -Name repick -HostBot rp-h -B rp-b -Individual -Scaling -TimeoutSec 700 } }
+  @{ name = 'perk-stack'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 1: the stacking perks held by both players (savings, bad lease, prime real estate, awful negotiator, lucky, handy, the three addictions)'; run = { & "$rig\hostsuite.ps1" -Name perk-stack -HostBot pc1-h -B pc1-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'perk-stack-neg'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 2: side street and unlucky held by both players, and what they lock'; run = { & "$rig\hostsuite.ps1" -Name perk-stack-neg -HostBot pc2-h -B pc2-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'perk-unique-a'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 3: unique perks of the shop, first half (convict, well connected, sycophant, vigilant, sawyers crew, diplomatic, intimidating, minimalist, reactor, tapehead, wilds favorite, vending, pipes)'; run = { & "$rig\hostsuite.ps1" -Name perk-unique-a -HostBot pc3-h -B pc3-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'perk-unique-b'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 4: unique perks, second half (model citizen, public enemy, blackmail, blabbermouth, ascetic, hoarder, revolution sympathizer, wilds bad side, aug menace, known snitch)'; run = { & "$rig\hostsuite.ps1" -Name perk-unique-b -HostBot pc4-h -B pc4-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'perk-personal'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 5: personal perks on their holder only, with a real trip to the dump and a night (illiterate, tinkerer, the scavengers, short sleeper, agoraphobia, welfare, banned, gambling, secret admirer, colorful, osteoarthritis)'; run = { & "$rig\hostsuite.ps1" -Name perk-personal -HostBot pc5-h -B pc5-b -Individual -Scaling -TimeoutSec 900 } }
+  @{ name = 'perk-death'; tags = 'new','0.8','perks','perksuite','host'; about = 'perk suite 6: maimed, and the aug menace that kills only its holder'; run = { & "$rig\hostsuite.ps1" -Name perk-death -HostBot pc6-h -B pc6-b -Individual -Scaling -TimeoutSec 700 } }
+  @{ name = 'bay-nest';    tags = 'new','0.7','items','bays','host'; about = 'a storage inside a players bay and a move inside it replay when another player loads the shop (the silencer in the gun storage, 11-13)'; run = { & "$rig\hostsuite.ps1" -Name bay-nest -HostBot bn-h -B bn-b -Individual -Scaling -Scenario GUNSMITH -TimeoutSec 480 } }
+  @{ name = 'regulars';    tags = 'new','0.7','counter','host';       about = 'a customer brings an offer for one player: says so, nobody else can close the deal, the label says why'; run = { & "$rig\hostsuite.ps1" -Name regulars -HostBot rg-h -B rg-b -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'versus';      tags = 'new','0.10','versus','host';    about = 'separate shops: a host and two players each run their own shop; the shared bedtime and its timer, the host''s checked save copies, the board, the end after the last day'; run = { & "$rig\versussuite.ps1" } }
+  @{ name = 'versus-random'; tags = 'new','0.10','versus','random','host'; about = 'versus with random trades and perks forced for every player: each copy deals its own and starts with it'; run = { & "$rig\versusrandomsuite.ps1" } }
+  @{ name = 'versus-buyout'; tags = 'new','0.10','versus','host'; about = 'versus buyout race: the shop owned outright wins at that bedtime over a richer one; the price follows the lobby''s day'; run = { & "$rig\versusbuyoutsuite.ps1" } }
+  @{ name = 'host-chem';   tags = 'new','0.4','host','machines','realtime';      about = 'a batch on the heating plate in a hosted shop: heats in real time at home, the other player sees it, cools'; run = { & "$rig\hostsuite.ps1" -Name host-chem -HostBot chem-h -B chem-b -Individual -TimeoutSec 420 } }
+  @{ name = 'host-trip-04'; tags = 'new','0.4','ownership','outings','host'; about = 'host goes out alone in a shop WITH scaling, bays and trades'; run = { & "$rig\hostsuite.ps1" -Name outing-host-04 -HostBot outing-h -B outing-hb -Individual -Scaling -TimeoutSec 600 } }
+  @{ name = 'host-trip';   tags = 'new','0.3','outings','host';      about = 'host goes out alone (dump, Dr. Jackson, clear-counter at home)'; run = { & "$rig\hostsuite.ps1" -Name outing-host -HostBot outing-h -B outing-hb -Individual -TimeoutSec 600 } }
+  @{ name = 'client-jackson'; tags = 'new','0.4','outings';          about = 'a remote player deals at Dr. Jackson: shop live meanwhile, no reload, the deal becomes the shop one'; run = { & "$rig\suite.ps1" -Name outing-j -Server daynight-server -A outing-aj -B outing-b -Individual -TimeoutSec 480 } }
+  @{ name = 'client-trip'; tags = 'new','0.3','outings';             about = 'a remote player goes out alone'; run = { & "$rig\suite.ps1" -Name outing -Server daynight-server -A outing-a -B outing-b -Individual -TimeoutSec 480 } }
+  @{ name = 'lab';         tags = 'new','rig';                       about = 'live state edits reach a joining client'; run = { & "$rig\suite.ps1" -Name lab-live -Server server-ready -A lab-check -Setup "set playerCash 5000; give fanny_pack 2; set health.woundState 2" -TimeoutSec 300 } }
+  @{ name = 'machines';    tags = 'old','machines';                  about = 'dedicated server: machine widgets, heating, vending (upstream suite)'; run = (Old 'machines' 'machines-server' 'machines' '') }
+  @{ name = 'machines-x';  tags = 'old','machines';                  about = 'dedicated server: fridge, reactions, water labels (upstream suite)'; run = (Old 'machines-x' 'machines-x-server' 'machines-x' 'machines-x') }
+  @{ name = 'counter';     tags = 'old','counter';                   about = 'counter lock and customers'; run = (Old 'counter' 'counter-server' 'counter-a' 'counter-b') }
+  @{ name = 'items-move';  tags = 'old','items';                     about = 'every kind of item move'; run = (Old 'items-move' 'items-move-server' 'items-move-a' 'items-move-b') }
+  @{ name = 'econ';        tags = 'old','economy';                   about = 'Wild services, rent, commissary'; run = (Old 'econ' 'econ-server' 'econ-a' 'econ-b') }
+  @{ name = 'nego3';       tags = 'old','negotiation','realtime';             about = 'negotiation with a customer'; run = (Old 'nego3' 'nego3-server' 'nego3-a' 'nego3-b') }
+  @{ name = 'security';    tags = 'old','security','realtime';                about = 'inspections and arrests'; run = (Old 'security' 'security-server' 'security-a' 'security-b') }
+  @{ name = 'ping';        tags = 'old','ui';                        about = 'pointing'; run = (Old 'ping' 'ping-server' 'ping-a' 'ping-b') }
+  @{ name = 'core-state';  tags = 'old','core';                      about = 'snapshots and resyncs'; run = (Old 'core-state' 'core-state-server' 'core-state-a' 'core-state-b') }
+  @{ name = 'counterhelp'; tags = 'old','counter';                   about = 'helping at the counter'; run = (Old 'counterhelp' 'counterhelp-server' 'counterhelp-a' 'counterhelp-b') }
+  @{ name = 'daynight';    tags = 'old','outings','known','later';   about = 'group trip and the night. PARKED: to be rebuilt for every night model (group, individual, several trips a night); see design/04'; run = (Old 'daynight' 'daynight-server' 'daynight-a' 'daynight-b') }
+  @{ name = 'fullday';     tags = 'old','known';                     about = 'a whole day (known: one step, buy-2)'; run = (Old 'fullday' 'fullday-server' 'fullday-a' 'fullday-b') }
+  @{ name = 'crew';        tags = 'old','known';                     about = 'crew tally (known: bot names)'; run = (Old 'crew' 'crew-server' 'crew-a' 'crew-b') }
+  @{ name = 'carry';       tags = 'old','ui','known';                about = 'dragged items (known: written for the old icon box)'; run = (Old 'carry' 'carry-server' 'carry-a' 'carry-b') }
+  @{ name = 'coreops';     tags = 'old','core','known';              about = 'server status and chat (known: two steps)'; run = (Old 'coreops' 'coreops-server' 'coreops-a' 'coreops-b') }
+  @{ name = 'dnui';        tags = 'old','ui','known';                about = 'day/night screens (known: one step)'; run = (Old 'dnui' 'dnui-server' 'dnui-a' 'dnui-b') }
+  @{ name = 'dialogue-live'; tags = 'old','dialogue','known';        about = 'dialogue sync (known: one step)'; run = (Old 'dialogue-live' 'dialogue-live-server' 'dialogue-live-a' 'dialogue-live-b') }
+)
+
+if ($List -or (-not $All -and $Only.Count -eq 0 -and $Tag.Count -eq 0)) {
+  "Tests (run with -Only name,name  or  -Tag tag  or  -All; -Skip name removes some):"
+  $tests | ForEach-Object { "  {0,-14} [{1}]  {2}" -f $_.name, ($_.tags -join ' '), $_.about }
+  return
+}
+$unknown = @($Only + $Skip | Where-Object { $_ -and ($tests.name -notcontains $_) })
+if ($unknown.Count) { "No such test: " + ($unknown -join ', ') + ". See check.ps1 -List."; return }
+$chosen = $tests | Where-Object {
+  $t = $_
+  (($All -and ($t.tags -notcontains 'later') -and ($IncludeKnown -or $t.tags -notcontains 'known')) -or ($Only -contains $t.name) -or (@($Tag | Where-Object { $t.tags -contains $_ }).Count -gt 0)) -and ($Skip -notcontains $t.name)
+}
+if (@($chosen).Count -eq 0) { "Nothing selected."; return }
+
+# A worker runs one test and prints its raw output for the check.ps1 that started it.
+if ($Worker) {
+  $t = @($chosen)[0]
+  if ($t.tags -contains 'realtime') { $env:RIG_TIMESCALE = '1' }
+  & $t.run
+  return
+}
+& "$rig\rig.ps1" stop | Out-Null
+$build = Join-Path (Split-Path -Parent $rig) "src\bin\Release\netstandard2.1"
+if ($InstallBuild) {
+  Copy-Item "$build\ProbablyTogether.dll" "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll" -Force
+  Copy-Item "$build\manifest.xml" "$rig\game\Mods\ProbablyTogether\manifest.xml" -Force
+}
+$hash = (Get-FileHash "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll").Hash.Substring(0,12).ToLower()
+$out = "$rig\results-check.txt"
+Set-Content $out ("check started " + (Get-Date).ToString("yyyy-MM-dd HH:mm") + ", rig build $hash, tests: " + (@($chosen).name -join ', '))
+$summary = @()
+function Grade($t, $raw, [int]$secs) {
+  $lines = @($raw | Where-Object { $_ -notmatch 'crew customers: day|is live on' } | ForEach-Object { "$_".Substring(0, [Math]::Min(330, "$_".Length)) })
+  $bad = @($lines | Where-Object { $_ -match '\bFAIL\b|no verdict line|TIMED OUT|DID NOT LOAD|: no log' -and $_ -notmatch 'pass \d+ fail 0 ::' })
+  # a helper that is cut off when the others finish ("no verdict" with passes and no failures) is not a failure
+  $bad = @($bad | Where-Object { $_ -notmatch 'pass [1-9]\d* fail 0 :: no verdict line' })
+  if ($lines.Count -eq 0) { $bad = @('  FAIL the test printed nothing (did it run?)'); $lines = $bad }
+  $state = if ($bad.Count -eq 0 -and ($lines -match ': skipped \(')) { 'skipped' } elseif ($bad.Count -eq 0) { 'PASS' } elseif ($t.tags -contains 'known') { 'known' } else { 'FAIL' }
+  Add-Content $out ("`n##### " + $t.name + ": " + $state)
+  Add-Content $out ($lines -join "`n")
+  return ("{0,-14} {1,-5} {2,4}s  {3}" -f $t.name, $state, $secs, $t.about)
+}
+$results = @{}
+$checkStarted = Get-Date
+if ($Parallel -le 1 -or @($chosen).Count -le 1) {
+  foreach ($t in $chosen) {
+    $started = Get-Date
+    # Tests tagged realtime have bots that act on the game's own timers: they run at normal game speed.
+    $scaleBefore = $env:RIG_TIMESCALE; if ($t.tags -contains 'realtime') { $env:RIG_TIMESCALE = '1' }
+    try { $raw = @(& $t.run) } finally { $env:RIG_TIMESCALE = $scaleBefore }
+    $results[$t.name] = Grade $t $raw ([int]((Get-Date) - $started).TotalSeconds)
+  }
+} else {
+  # Longest first (by each test's last run), so no long test is left running alone at the end.
+  $last = @{}; if (Test-Path "$rig\durations.json") { (Get-Content "$rig\durations.json" -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $last[$_.Name] = [int]$_.Value } }
+  $queue = New-Object System.Collections.Queue; foreach ($t in @($chosen | Sort-Object { if ($last.ContainsKey($_.name)) { -$last[$_.name] } else { -120 } })) { $queue.Enqueue($t) }
+  $ports = New-Object System.Collections.Queue; for ($i = 0; $i -lt $Parallel; $i++) { $ports.Enqueue(27800 + $i) }
+  $running = @{}
+  while ($queue.Count -gt 0 -or $running.Count -gt 0) {
+    while ($queue.Count -gt 0 -and $running.Count -lt $Parallel) {
+      $t = $queue.Dequeue(); $port = $ports.Dequeue()
+      $ts = if ($t.tags -contains 'realtime') { '1' } else { $env:RIG_TIMESCALE }
+      $job = Start-Job -ScriptBlock { param($chk, $name, $port, $ts) $env:RIG_GROUP = $name; $env:RIG_PORT = "$port"; if ($ts) { $env:RIG_TIMESCALE = $ts }; & $chk -Only $name -Worker } -ArgumentList "$rig\check.ps1", $t.name, $port, $ts
+      $running[$job.Id] = @{ job = $job; t = $t; port = $port; started = Get-Date }
+    }
+    Start-Sleep -Milliseconds 500
+    foreach ($id in @($running.Keys)) {
+      $r = $running[$id]
+      if ($r.job.State -eq 'Running') { continue }
+      $raw = @(Receive-Job $r.job 2>&1 | ForEach-Object { "$_" }); Remove-Job $r.job -Force
+      $ports.Enqueue($r.port); $running.Remove($id)
+      $results[$r.t.name] = Grade $r.t $raw ([int]((Get-Date) - $r.started).TotalSeconds)
+      "  " + $results[$r.t.name].Substring(0, [Math]::Min(60, $results[$r.t.name].Length)) + ("  ({0:N0} min in)" -f ((Get-Date) - $checkStarted).TotalMinutes)
+    }
+  }
+}
+$summary = @($chosen | ForEach-Object { $results[$_.name] })
+# Each test's time, for the next run's order.
+$times = @{}; if (Test-Path "$rig\durations.json") { (Get-Content "$rig\durations.json" -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $times[$_.Name] = $_.Value } }
+foreach ($line in $summary) { if ($line -match '^(\S+)\s+\S+\s+(\d+)s') { $times[$Matches[1]] = [int]$Matches[2] } }
+($times | ConvertTo-Json) | Set-Content "$rig\durations.json" -Encoding utf8
+Add-Content $out ("`ncheck finished " + (Get-Date).ToString("HH:mm"))
+"rig build $hash, {0:N1} min" -f ((Get-Date) - $checkStarted).TotalMinutes
+$summary
+$failed = @($summary | Where-Object { $_ -match '^\S+\s+FAIL' })
+if ($failed.Count) { ""; "Details of what failed (full output in rig\results-check.txt):"; Get-Content $out | Where-Object { $_ -match '^#####|FAIL|no verdict|TIMED OUT|DID NOT LOAD' } | ForEach-Object { "  " + $_.Substring(0, [Math]::Min(300, $_.Length)) } }

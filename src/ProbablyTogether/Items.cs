@@ -657,18 +657,24 @@ public static class Items
 		}
 		using (Suspend())
 		{
+			// DecodeSaveItem destroys what it decoded unless it places it: decode the nodes directly.
+			GameItem decoded;
 			try
 			{
-				store.DecodeSaveItem(s.json, (GameInventory)null);
+				decoded = SaveManager.DecodeNodes(JsonUtility.FromJson<SaveState>(s.json).saveItems);
 			}
 			catch (Exception ex)
 			{
 				Log.Warn("items: subtree did not decode: " + ex.Message);
 				return null;
 			}
-			if (!(dictField?.GetValue(null) is Dictionary<long, GameItem> dictionary) || !dictionary.TryGetValue(0L, out var value) || value == null)
+			if (decoded == null || !(dictField?.GetValue(null) is Dictionary<long, GameItem> dictionary) || !dictionary.TryGetValue(0L, out var value) || value == null)
 			{
 				return null;
+			}
+			foreach (GameItem child in GraphUtils.FindAllChildrenType<GameItem>((GraphNodeStorage)(object)decoded, (Func<GameItem, bool>)null, (Func<GameItem, bool>)null))
+			{
+				RunChildLoadHooks(child);
 			}
 			RunLoadHooks(value);
 			if (s.ids != null)
@@ -722,6 +728,43 @@ public static class Items
 				}
 			}
 			return value;
+		}
+	}
+
+	private static readonly MethodInfo loadDisposableSprite = AccessTools.Method(typeof(PowerHelper), "LoadDisposableSprite", new Type[1] { typeof(GameItem) }, (Type[])null);
+
+	/// The game's per-item load steps from DecodeSaveItem, each on its own.
+	private static void RunChildLoadHooks(GameItem it)
+	{
+		Action[] steps = new Action[]
+		{
+			() => MachineHelper.LoadUpgrade(it),
+			() => SpriteHelper.UpdateWaterContainerSprite(it),
+			() => GeneralHelper.LoadLockItem(it),
+			() => PlantTraitList.LoadEdibleProduce(it),
+			() => PlantTraitList.LoadTasteFeature(it),
+			() => GeneralHelper.LoadNonOwnedToolTag(it),
+			() => GeneralHelper.LoadImportantStoryItemTag(it),
+			() => GeneralHelper.LoadHazardousWasteTag(it),
+			() => ScavHelper.LoadScavTokenTag(it),
+			() => LockHelper.LoadLockedContainer(it),
+			() => MachineBrokenHelper.LoadBrokenMachine(it),
+			() => MachineHelper.OnLoad(it),
+			() => MachineTurboBoosterAdv.LoadTurboBoostEligibleTag(it),
+			() => CurrentConverterHelper.OnLoad(it),
+			() => loadDisposableSprite?.Invoke(null, new object[1] { it }),
+			() => ((GameItemFunc)it).onLoaded?.Invoke(it)
+		};
+		foreach (Action step in steps)
+		{
+			try
+			{
+				step();
+			}
+			catch (Exception ex)
+			{
+				Log.Warn("items: a load step for " + it.identifier + " threw: " + (ex.InnerException ?? ex).Message);
+			}
 		}
 	}
 

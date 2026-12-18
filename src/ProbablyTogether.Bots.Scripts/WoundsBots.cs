@@ -110,7 +110,7 @@ public sealed class WoundsH : WoundsBotBase
 		Ready("ready");
 		WaitFor("night", 200f, () => DayNightBotBase.Live && DayNightBotBase.Day == day0 + 1 && DayNightBotBase.State == "MORNING", () => "day " + DayNightBotBase.Day + ", " + DayNightBotBase.State);
 		Check("the-night-healed-theirs-and-left-me-alone", () => Wounds.Of(OtherSeat).State == Math.Max(0, hurt - 4) && Wounds.Of(Members.LocalSeat).State == 0 && H.woundState == 0 && Wounds.Nights >= 1, () => Where + "; it was " + hurt + " before the night; nights run " + Wounds.Nights);
-		Check("the-morning-report-names-them", () => DayNightBotBase.Ps.nightLogs != null && DayNightBotBase.Ps.nightLogs.Any((string l) => l.Contains(Members.NameOf(OtherSeat) + ": ")), () => "night log: " + string.Join(" | ", (DayNightBotBase.Ps.nightLogs ?? new List<string>()).Take(8)));
+		Check("the-morning-report-names-them", () => DayNightBotBase.NightReport().Any((string l) => l.Contains(Members.NameOf(OtherSeat) + ": ")), () => "night log: " + string.Join(" | ", DayNightBotBase.NightReport().Take(8)));
 		Delay("b-checks", 25f);
 	}
 }
