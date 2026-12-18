@@ -384,6 +384,13 @@ internal static class VersusScoreboard
 	}
 
 	/// A section on the Status section's own rect, hidden until the tab is clicked.
+	/// The section covers the whole tablet; the table sits on its paper, below the tab buttons.
+	private const float PaperLeft = 100f;
+
+	private const float PaperRight = 100f;
+
+	private const float PaperTop = 190f;
+
 	private static RectTransform Section(AdvCalendarUIManager m)
 	{
 		RectTransform src = (RectTransform)m.statusSection.transform;
@@ -400,6 +407,7 @@ internal static class VersusScoreboard
 		{
 			avail = FallbackWidth;
 		}
+		avail -= PaperLeft + PaperRight;
 		float fixedWidth = Cols.Where((Col c) => c != Col.Perks).Sum((Col c) => Width(c)) + CellSpacing * (Cols.Length - 1);
 		perksWidth = Mathf.Max(ColPerksMin, avail - 2f * SectionPad - fixedWidth);
 		float needed = fixedWidth + perksWidth + 2f * SectionPad;
@@ -407,7 +415,7 @@ internal static class VersusScoreboard
 		content.anchorMin = new Vector2(0f, 1f);
 		content.anchorMax = new Vector2(0f, 1f);
 		content.pivot = new Vector2(0f, 1f);
-		content.anchoredPosition = Vector2.zero;
+		content.anchoredPosition = new Vector2(PaperLeft, 0f - PaperTop);
 		content.sizeDelta = new Vector2(needed, 0f);
 		float scale = Mathf.Min(1f, avail / needed);
 		((Transform)content).localScale = new Vector3(scale, scale, 1f);
