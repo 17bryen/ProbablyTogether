@@ -7,12 +7,12 @@ internal static class SupAchievementUnlock
 {
 	private static bool Prefix(string apiName)
 	{
-		if (!Net.IsServer)
+		if (!Suppress.BlockAchievements)
 		{
 			return true;
 		}
 		Suppress.BlockedAchievements++;
-		Log.Info("server: Steam achievement " + apiName + " not written (dedicated server)");
+		Log.Info("server: Steam achievement " + apiName + " not written (" + (Suppress.TestCopy ? "test copy" : "dedicated server") + ")");
 		return false;
 	}
 }
