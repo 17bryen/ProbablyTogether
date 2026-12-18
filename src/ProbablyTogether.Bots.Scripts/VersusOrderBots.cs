@@ -6,24 +6,26 @@ using ProbablyTogether.Systems;
 
 namespace ProbablyTogether.Bots.Scripts;
 
-/// Versus faction orders: both shops have Joe Wild's Marketplace Requests and report their trade groups. The host forces
-/// the launch pair (the Upper Levels' party against the Revolution crashing it); both sides show on both PC boards as
-/// the factions' own StoreRequests. The host holds its board, so the pair stays on it. The player fills the
-/// Revolution's crowbars with the game's card and is paid the game's reward; the host calls the party off, starts the
-/// mob-justice event for every shop from lobby day 2 and posts the news. The host then fills the called-off party's
-/// skincare cream late from its held board: refused, the reward taken back, the cream back on its counter. Let go,
-/// the host's board is clear too. After night 1 the event runs on both copies.
+/// Versus faction orders: both shops have Joe Wild's Marketplace Requests and report their trade groups. The host (the
+/// water merchant) checks that its picker only chooses pairs that set the water merchant against the gunsmith, then
+/// forces the launch pair (the Upper Levels' party wanting water against the Revolution wanting rounds to crash it);
+/// both sides show on both PC boards as the factions' own StoreRequests. The host holds its board, so the pair stays on
+/// it. The player (the gunsmith) fills the Revolution's pistol rounds with the game's card and is paid the game's
+/// reward; the host calls the party off, starts the mob-justice event for every shop from lobby day 2 and posts the
+/// news. The host then fills the called-off party's premium water late from its held board: refused, the reward taken
+/// back, the water back on its counter. Let go, the host's board is clear too. After night 1 the event runs on both
+/// copies.
 public abstract class VersusOrderBase : VersusRequestBase
 {
 	protected const int PairIndex = 0;
 
-	protected const string PlayerItem = "crowbar";
+	protected const string PlayerItem = "small_pistol_ammo";
 
-	protected const int PlayerCount = 3;
+	protected const int PlayerCount = 4;
 
-	protected const string LateItem = "skincare_cream";
+	protected const string LateItem = "bottled_water_premium";
 
-	protected const int LateCount = 3;
+	protected const int LateCount = 2;
 
 	protected const string PlayerFaction = "FACTION_REVOLUTION";
 
@@ -76,6 +78,26 @@ public abstract class VersusOrderBase : VersusRequestBase
 	{
 		StoreEvent activeEvent = Events.GetActiveEvent(id);
 		return activeEvent != null && Versus.Rules.lobbyDay == lobbyDay && VersusMarket.LobbyDayOf(activeEvent.startDay) == lobbyDay && activeEvent.totalDuration == duration && activeEvent.IsKnown;
+	}
+
+	/// A pair matched to two different shops, side a's having its trade group and side b's its own, the two groups
+	/// being the water merchant's and the gunsmith's.
+	protected static bool WaterAgainstGuns(int index)
+	{
+		if (index < 0 || index >= VersusOrders.Pairs.Count)
+		{
+			return false;
+		}
+		string[] array = VersusOrders.MatchNames(index);
+		if (array == null || array[0] == array[1])
+		{
+			return false;
+		}
+		List<KeyValuePair<string, HashSet<string>>> list = VersusOrders.ShopGroups();
+		VsOrderPair vsOrderPair = VersusOrders.Pairs[index];
+		HashSet<string> hashSet = list.FirstOrDefault((KeyValuePair<string, HashSet<string>> g) => g.Key == array[0]).Value;
+		HashSet<string> hashSet2 = list.FirstOrDefault((KeyValuePair<string, HashSet<string>> g) => g.Key == array[1]).Value;
+		return hashSet != null && hashSet2 != null && hashSet.Contains(vsOrderPair.a.group) && hashSet2.Contains(vsOrderPair.b.group) && new HashSet<string> { vsOrderPair.a.group, vsOrderPair.b.group }.SetEquals(new string[2] { "water", "gunsmith" });
 	}
 
 	protected static string OrdersFile => Versus.RunFolder + "/orders.json";
@@ -154,7 +176,8 @@ public sealed class VersusOrderHost : VersusOrderBase
 		Opening();
 		WaitFor("both-shops-told-us-their-trades", 120f, () => VersusOrders.TradesHeard >= 2 && VersusOrders.ShopGroups().Count == 2 && VersusOrders.ShopGroups().All((KeyValuePair<string, HashSet<string>> g) => g.Value.Count > 0), () => string.Join("; ", VersusOrders.ShopGroups().Select((KeyValuePair<string, HashSet<string>> g) => g.Key + ": " + string.Join(",", g.Value))) + "; " + Ox);
 		Check("water-merchant-and-gunsmith", () => VersusOrders.ShopGroups().Any((KeyValuePair<string, HashSet<string>> g) => g.Value.Contains("water")) && VersusOrders.ShopGroups().Any((KeyValuePair<string, HashSet<string>> g) => g.Value.Contains("gunsmith")), () => Ox);
-		Check("the-host-picks-a-pair-every-shop-can-supply", () => Enumerable.Range(0, 6).All((int i) => VersusOrders.Covers(VersusOrders.Pick(), VersusOrders.ShopGroups()) == 2), () => Ox);
+		Check("the-launch-pair-sets-the-water-merchant-against-the-gunsmith", () => WaterAgainstGuns(PairIndex) && VersusOrders.Pairs[PairIndex].key == "launch", () => Ox);
+		Check("the-host-picks-a-pair-that-sets-the-two-shops-against-each-other", () => Enumerable.Range(0, 6).All((int i) => WaterAgainstGuns(VersusOrders.Pick())), () => Ox);
 		Check("no-pair-on-day-1", () => VersusOrders.PairsPosted == 0 && OrderCards.Count == 0, () => Ox);
 		Spawn(LateItem, LateCount);
 		Do("force-the-launch-pair-and-hold-our-board", delegate
@@ -164,6 +187,7 @@ public sealed class VersusOrderHost : VersusOrderBase
 			return (text ?? "posted") + "; " + Ox;
 		});
 		Check("one-pair-posted", () => VersusOrders.PairsPosted == 1 && VersusOrders.LastPair == "launch" && VersusOrders.Records.Count == 1, () => Ox);
+		Check("matched-to-us-and-the-gunsmith", () => Mine != null && Rival != null && VersusOrders.Records[0].shopA == Mine.name && VersusOrders.Records[0].shopB == Rival.name, () => Ox);
 		Check("both-sides-on-our-own-board", delegate
 		{
 			StoreRequest storeRequest = Card(LateItem, LateFaction);
@@ -191,7 +215,7 @@ public sealed class VersusOrderHost : VersusOrderBase
 		});
 		WaitFor("refused-by-the-host", 30f, () => VersusOrders.OrdersRefused == 1, () => Ox);
 		Check("the-reward-is-taken-back", () => DayNightBotBase.Ps.playerCash == cashBefore && Math.Abs(Rep(LateFaction) - repBefore) < 0.001, () => "cash " + DayNightBotBase.Ps.playerCash + " (before " + cashBefore + ", reward " + reward + "), reputation " + Rep(LateFaction) + " (before " + repBefore + "); " + Ox);
-		Check("the-cream-is-back", () => Owned(LateItem) == ownedBefore, () => "owned " + Owned(LateItem) + " (before " + ownedBefore + ")");
+		Check("the-water-is-back", () => Owned(LateItem) == ownedBefore, () => "owned " + Owned(LateItem) + " (before " + ownedBefore + ")");
 		Check("still-one-winner", () => VersusOrders.OrdersFilled == 1 && VersusOrders.MarketEvents == 1 && VersusOrders.NewsPosted == 1, () => Ox);
 		Do("let-our-board-go", delegate
 		{

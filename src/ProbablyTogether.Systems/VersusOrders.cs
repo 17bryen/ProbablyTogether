@@ -8,15 +8,12 @@ using Lang = ProbablyTogether.UI.Lang;
 
 namespace ProbablyTogether.Systems;
 
-/// One kind of goods a side of an order pair asks for, and the trade groups (the game's SpecialistHelper groups) that
-/// can supply it.
+/// One kind of goods a side of an order pair asks for.
 public sealed class VsOrderItem
 {
 	public string id = "";
 
 	public int count = 1;
-
-	public string[] groups = new string[0];
 }
 
 /// What the city's market does when a side wins: one of the game's events, or a price shift.
@@ -36,10 +33,13 @@ public sealed class VsOrderOutcome
 	public string body = "";
 }
 
-/// One side of a pair: a faction's order, one card on the board per kind of goods (filling any one fills the side).
+/// One side of a pair: a faction's order, one card on the board per kind of goods (filling any one fills the side). All
+/// its goods come from one trade group (the game's SpecialistHelper groups), never a generalist one.
 public sealed class VsOrderSide
 {
 	public string faction = "";
+
+	public string group = "";
 
 	public string requester = "";
 
@@ -94,6 +94,11 @@ public sealed class VsOrderRecord
 	public string winner = "";
 
 	public int winnerPlayer = -1;
+
+	/// The shops the pair was matched to when posted: one for each side.
+	public string shopA = "";
+
+	public string shopB = "";
 }
 
 public sealed class VsOrderShop
@@ -135,7 +140,8 @@ public sealed class MsgVsOrderResult
 /// Versus: competing faction orders. Every few lobby days the host posts a pair of opposed faction orders on every
 /// shop's PC board, as the game's own StoreRequests (through VersusRequests). The first shop to fill either side gets
 /// the game's reward; the other side is called off everywhere, a matching market event follows for every shop, and
-/// the paper reports it. A pair nobody fills lapses.
+/// the paper reports it. A pair nobody fills lapses. The two sides ask for different trades' goods, and a pair is only
+/// posted when two different shops can supply one side each.
 public static class VersusOrders
 {
 	internal const string KTrades = "vs.order.trades";
@@ -153,8 +159,8 @@ public static class VersusOrders
 
 	internal const int MinReward = 40;
 
-	/// Groups of the generalist trades (apprentice, rock bottom, fence): goods any shop can buy in.
-	private static readonly string[] G = new string[3] { "marketplace", "inspection", "underground_exchange" };
+	/// Posted pairs whose shops count as recent when matching the next one.
+	internal const int RecentPairs = 2;
 
 	private static readonly Random rng = new Random();
 
@@ -244,19 +250,13 @@ public static class VersusOrders
 
 	// ---- The pairs
 
-	private static VsOrderItem I(string id, int count, params string[] groups)
+	private static VsOrderItem I(string id, int count)
 	{
 		return new VsOrderItem
 		{
 			id = id,
-			count = count,
-			groups = groups
+			count = count
 		};
-	}
-
-	private static string[] With(string[] a, params string[] more)
-	{
-		return a.Concat(more).ToArray();
 	}
 
 	private static VsOrderOutcome Event(string id, int duration, string headline, string body)
@@ -291,7 +291,8 @@ public static class VersusOrders
 		};
 	}
 
-	/// The table of opposed orders. Text is English here and translated where it is shown.
+	/// The table of opposed orders. Each side's goods come from one trade group, and the two sides' groups differ. Text is
+	/// English here and translated where it is shown.
 	internal static readonly List<VsOrderPair> Pairs = new List<VsOrderPair>
 	{
 		new VsOrderPair
@@ -300,14 +301,14 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_UPPER_LEVEL",
+				group = "water",
 				requester = "The launch committee",
 				title = "Product launch party",
-				desc = "An Upper Levels brand unveils its new line tonight. The guests expect fine skincare, premium water and wine.",
+				desc = "An Upper Levels brand unveils its new line tonight, and its guests will drink nothing that came out of a station tap. The committee wants sealed premium water, and bottled water for every table.",
 				items = new List<VsOrderItem>
 				{
-					I("skincare_cream", 3, G),
-					I("bottled_water_premium", 3, With(G, "water")),
-					I("wine_bottle", 2, "winemaker")
+					I("bottled_water_premium", 2),
+					I("bottled_water", 8)
 				},
 				pay = 180,
 				rep = 6,
@@ -316,20 +317,21 @@ public static class VersusOrders
 			b = new VsOrderSide
 			{
 				faction = "FACTION_REVOLUTION",
+				group = "gunsmith",
 				requester = "A cell of the Revolution",
 				title = "Crash the party",
-				desc = "The Upper Levels toast a new product while the Lower Levels ration water. The Revolution means to spoil the evening and needs crowbars and rounds.",
+				desc = "The Upper Levels pour water like wine at a party while the Lower Levels ration theirs. The Revolution means to spoil the evening, and its cell wants pistol rounds and shells.",
 				items = new List<VsOrderItem>
 				{
-					I("crowbar", 3, With(G, "junker")),
-					I("small_pistol_ammo", 4, "gunsmith")
+					I("small_pistol_ammo", 4),
+					I("shotgun_ammo", 3)
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("lower_level_mob_justice", 2, "Launch party crashed", "Revolutionaries carrying crowbars from {0} stormed the Upper Levels launch last night, and guests fled in their finery. By morning the Lower Levels were braced for reprisals, and nobody who could find a weapon was going without one.")
+				win = Event("lower_level_mob_justice", 2, "Launch party crashed", "Revolutionaries armed by {0} stormed the Upper Levels launch last night, and guests fled in their finery. By morning the Lower Levels were braced for reprisals, and nobody who could find a weapon was going without one.")
 			},
 			lapseHeadline = "Launch party passes quietly",
-			lapseBody = "The Upper Levels launch went ahead with a thin guest list and thinner refreshments. The Revolution, it seems, could not find the tools to object."
+			lapseBody = "The Upper Levels launch went ahead with a thin guest list and thinner refreshments. The Revolution, it seems, could not find the rounds to object."
 		},
 		new VsOrderPair
 		{
@@ -337,13 +339,13 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
+				group = "water",
 				requester = "The free water drive",
 				title = "Free water drive",
-				desc = "Whole corridors of the Lower Levels have run dry. Volunteers are handing out water and need bottles and rations to give.",
+				desc = "Whole corridors of the Lower Levels have run dry. Volunteers are handing out water door to door and need bottles to give.",
 				items = new List<VsOrderItem>
 				{
-					I("bottled_water", 5, "water"),
-					I("water_ration", 5, With(G, "water"))
+					I("bottled_water", 6)
 				},
 				pay = 170,
 				rep = 7,
@@ -352,19 +354,21 @@ public static class VersusOrders
 			b = new VsOrderSide
 			{
 				faction = "FACTION_UPPER_LEVEL",
+				group = "junker",
 				requester = "A bottling company",
-				title = "Premium bottling contract",
-				desc = "An Upper Levels bottler wants premium water to relabel as its own. The dry corridors below are not its concern.",
+				title = "Private pumping line",
+				desc = "An Upper Levels bottler means to sink its own pumps into the Lower Levels main and sell the dry corridors their own water back. It needs metal ingots and scrap for the pump housings.",
 				items = new List<VsOrderItem>
 				{
-					I("bottled_water_premium", 3, With(G, "water"))
+					I("metal_ingot", 3),
+					I("scrap_metal", 6)
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("water_treatment_breakdown", 2, "Bottler corners the water", "{0} filled the bottler's contract, and the bottler came back for more. Its pumps have drawn so hard on the central Water Treatment Plant that engineers fear the plant will not keep up.")
+				win = Event("water_treatment_breakdown", 2, "Bottler taps the main", "Its pumps built with metal from {0}, the bottler has been drawing on the Lower Levels main day and night. Engineers at the central Water Treatment Plant say their own pumps cannot keep up, and something is bound to give.")
 			},
 			lapseHeadline = "The water stays where it is",
-			lapseBody = "The free water drive packed up its tables early, and the bottler's crates went back up empty. Neither found a shop to supply them."
+			lapseBody = "The free water drive packed up its tables early, and the bottler's pump plans went back in the drawer. Neither found a shop to supply them."
 		},
 		new VsOrderPair
 		{
@@ -372,36 +376,35 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
+				group = "farmer",
 				requester = "The soup kitchen",
 				title = "Soup kitchen",
-				desc = "The Lower Levels soup kitchen feeds the out-of-work, and its pots are nearly empty. It needs meat, Nutrifruit and water.",
+				desc = "The Lower Levels soup kitchen feeds the out-of-work, and its pots are nearly empty. It needs Nutrifruit, and plenty of it.",
 				items = new List<VsOrderItem>
 				{
-					I("raw_meat", 4, "rancher"),
-					I("nutrifruit", 6, "farmer"),
-					I("bottled_water", 4, "water")
+					I("nutrifruit", 8)
 				},
 				pay = 170,
 				rep = 7,
-				win = Shift("Full bellies", 2, "The soup kitchen feeds the Lower Levels", "With supplies from {0}, the soup kitchen served a hot meal to anyone who joined the queue. Plenty of families went home full, and their grocery credits stayed in their pockets.", N("FOOD", -15))
+				win = Shift("Full bellies", 2, "The soup kitchen feeds the Lower Levels", "With Nutrifruit from {0}, the soup kitchen served a hot meal to anyone who joined the queue. Plenty of families went home full, and their grocery credits stayed in their pockets.", N("FOOD", -15))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_BLACK_MARKET",
+				group = "rancher",
 				requester = "A dealer's table",
 				title = "Smugglers' banquet",
-				desc = "The Black Market's bosses are holding a banquet to settle old scores. Only the best fish and wine will do.",
+				desc = "The Black Market's bosses are holding a banquet to settle old scores. Nobody at that table will touch PEAT: they want fresh meat, butchered this week.",
 				items = new List<VsOrderItem>
 				{
-					I("fish_fillet", 3, "aquaculture"),
-					I("wine_bottle", 2, "winemaker")
+					I("raw_meat", 4)
 				},
 				pay = 180,
 				rep = 6,
 				win = Event("seedShortage", 2, "Bosses feast, the Lower Levels go short", "Supplied by {0}, the Black Market's banquet ran late into the night. Its guests left with more than dinner: the same night, a hydroponic farm's seed store was emptied, and nobody believes that was a coincidence.")
 			},
 			lapseHeadline = "No feast, no soup",
-			lapseBody = "The soup kitchen served thin broth, and the bosses settled their scores over cold rations. Neither found a supplier in time."
+			lapseBody = "The soup kitchen served thin broth, and the bosses settled their scores over cold PEAT. Neither found a supplier in time."
 		},
 		new VsOrderPair
 		{
@@ -409,36 +412,35 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
+				group = "water",
 				requester = "The Lower Levels Clinic",
-				title = "Clinic supplies",
-				desc = "The Lower Levels Clinic is turning the sick away. It needs medicine, bandages and clean water.",
+				title = "Clinic water",
+				desc = "A fever is going round the Lower Levels, and the Clinic is turning the sick away. It needs clean bottled water to keep its patients alive.",
 				items = new List<VsOrderItem>
 				{
-					I("common_medical", 4, G),
-					I("bandage_item", 4, G),
-					I("bottled_water", 4, "water")
+					I("bottled_water", 8)
 				},
 				pay = 170,
 				rep = 7,
-				win = Shift("Clinic stocked", 2, "The clinic opens its doors", "Restocked by {0}, the Lower Levels Clinic treated a queue that wound around the corner, free of charge. For once, the sick have somewhere to go besides the pharmacy counter.", N("MEDICAL", -20))
+				win = Shift("Clinic stocked", 2, "The clinic opens its doors", "With clean water from {0}, the Lower Levels Clinic treated a queue that wound around the corner, free of charge. For once, the sick have somewhere to go besides the pharmacy counter.", N("MEDICAL", -20))
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_REVOLUTION",
+				group = "chemist",
 				requester = "A cell of the Revolution",
-				title = "Injector stash",
-				desc = "The Revolution keeps its fighters on their feet with injectors and Dream Dust, and wants a stash.",
+				title = "Dream Dust stash",
+				desc = "The Revolution pays its fighters in Dream Dust when it has nothing else to pay them with, and wants a fresh stash cooked.",
 				items = new List<VsOrderItem>
 				{
-					I("pink_injector", 3, "chemist"),
-					I("dream_dust", 2, "chemist")
+					I("dream_dust", 4)
 				},
 				pay = 180,
 				rep = 6,
-				win = Event("oxymoreWave", 2, "Injectors flood the streets", "{0} filled the Revolution's stash, and not all of it reached the fighters. Clinics report a wave of overdoses, and families are scrambling for anything that might help.")
+				win = Event("oxymoreWave", 2, "The stash goes missing", "{0} cooked the Revolution's stash, and not all of it reached the fighters. What went missing was sold on alongside Oxymore, and the clinics report a wave of overdoses.")
 			},
 			lapseHeadline = "The clinic and the cell go without",
-			lapseBody = "The clinic kept turning the sick away, and the Revolution's fighters went without. Neither found a supplier."
+			lapseBody = "The clinic kept turning the sick away, and the Revolution's fighters went unpaid. Neither found a supplier."
 		},
 		new VsOrderPair
 		{
@@ -446,14 +448,13 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_SECURITY",
+				group = "gunsmith",
 				requester = "The precinct",
 				title = "Crackdown",
-				desc = "Station Security plans a sweep of the dealers' corners and needs batons and shells.",
+				desc = "Station Security plans a sweep of the dealers' corners and needs shotgun shells for its raiding parties.",
 				items = new List<VsOrderItem>
 				{
-					I("stun_baton", 2, G),
-					I("crowbar", 2, With(G, "junker")),
-					I("shotgun_ammo", 4, "gunsmith")
+					I("shotgun_ammo", 6)
 				},
 				pay = 175,
 				rep = 6,
@@ -462,20 +463,20 @@ public static class VersusOrders
 			b = new VsOrderSide
 			{
 				faction = "FACTION_BLACK_MARKET",
+				group = "farmer",
 				requester = "A smuggler",
 				title = "Smuggling run",
-				desc = "Word is that Security is about to strike. The Black Market wants one last load moved before it does.",
+				desc = "Word is that Security is about to strike. The Black Market wants one last load of Dream Caps moved off the grow-racks before it does.",
 				items = new List<VsOrderItem>
 				{
-					I("dream_dust", 3, "chemist"),
-					I("dream_cap", 4, "farmer")
+					I("dream_cap", 5)
 				},
 				pay = 180,
 				rep = 6,
 				win = Shift("The run got through", 2, "The smugglers got through", "{0} loaded the run, and it slipped past every checkpoint before the sweep. The Black Market is pleased with itself, and its dealers are charging like it.", N("NARCOTIC", 30))
 			},
 			lapseHeadline = "No crackdown, no run",
-			lapseBody = "Security postponed its sweep for want of equipment, and the smugglers never loaded their run. The dealers' corners carry on as before."
+			lapseBody = "Security postponed its sweep for want of shells, and the smugglers never loaded their run. The dealers' corners carry on as before."
 		},
 		new VsOrderPair
 		{
@@ -483,35 +484,37 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_UPPER_LEVEL",
+				group = "gunsmith",
 				requester = "A developer",
-				title = "New tower",
-				desc = "An Upper Levels developer is raising a new tower and needs metal and fine fabric to break ground.",
+				title = "Clear the block",
+				desc = "An Upper Levels developer means to raise a new tower on a Lower Levels block, and the families living there will not move. Its hired guards want pistols and rounds to move them.",
 				items = new List<VsOrderItem>
 				{
-					I("metal_ingot", 3, "junker"),
-					I("kotton_fabric", 3, "farmer")
+					I("printed_gun", 2),
+					I("small_pistol_ammo", 6)
 				},
 				pay = 175,
 				rep = 6,
-				win = Event("construction_project", 3, "The tower goes up", "With metal from {0}, the developer broke ground on the new Upper Levels tower. Every crew and every sheet of metal on the station seems to be spoken for, and smaller builders are left waiting.")
+				win = Event("construction_project", 3, "The tower goes up", "With the block cleared by guards armed by {0}, the developer broke ground on the new tower. Every crew and every sheet of metal on the station seems to be spoken for, and smaller builders are left waiting.")
 			},
 			b = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
+				group = "junker",
 				requester = "The repair crews",
-				title = "Corridor repairs",
-				desc = "The Lower Levels crews are patching their own corridors and need scrap and parts.",
+				title = "Hold the block",
+				desc = "The Lower Levels repair crews mean to patch up the block the developer wants and bar it against the developer's guards. They need scrap metal and ingots.",
 				items = new List<VsOrderItem>
 				{
-					I("scrap_metal", 6, With(G, "junker")),
-					I("common_electronic", 3, With(G, "junker"))
+					I("scrap_metal", 8),
+					I("metal_ingot", 2)
 				},
 				pay = 170,
 				rep = 7,
-				win = Event("miningExpeditionReturn", 2, "The Lower Levels fix themselves", "Kept in scrap and parts by {0}, the repair crews patched their own corridors instead of signing on with the developer. With the tower stalled, the latest mining haul has lost its buyer.")
+				win = Event("miningExpeditionReturn", 2, "The block holds", "Kept in scrap by {0}, the repair crews patched and barred the block before the developer's guards arrived. With the tower stalled, the mining haul ordered for it has lost its buyer.")
 			},
 			lapseHeadline = "No tower, no repairs",
-			lapseBody = "The developer's plot stands empty, and the corridors are still patched with tape. Neither the developer nor the repair crews found a supplier."
+			lapseBody = "The developer's guards never came, and the block is still patched with tape. Neither the developer nor the repair crews found a supplier."
 		},
 		new VsOrderPair
 		{
@@ -519,13 +522,14 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_UPPER_LEVEL",
+				group = "aquaculture",
 				requester = "The gala committee",
 				title = "Charity gala",
-				desc = "The Upper Levels hold a charity gala while the crews strike below. Caviar and wine are expected.",
+				desc = "The Upper Levels hold a charity gala while the crews strike below. Caviar and fresh fish are expected.",
 				items = new List<VsOrderItem>
 				{
-					I("caviar", 2, "aquaculture"),
-					I("wine_bottle", 2, "winemaker")
+					I("caviar", 2),
+					I("fish_fillet", 4)
 				},
 				pay = 180,
 				rep = 6,
@@ -534,13 +538,13 @@ public static class VersusOrders
 			b = new VsOrderSide
 			{
 				faction = "FACTION_LOWER_LEVEL",
+				group = "chemist",
 				requester = "The strike fund",
 				title = "Strike fund",
-				desc = "The striking crews hold the picket line around the clock and need energy drinks and pills.",
+				desc = "The striking crews hold the picket line around the clock and need caffeine pills to stay awake on it.",
 				items = new List<VsOrderItem>
 				{
-					I("energy_drink", 5, G),
-					I("caffeine_pill", 5, With(G, "chemist"))
+					I("caffeine_pill", 6)
 				},
 				pay = 170,
 				rep = 7,
@@ -555,13 +559,14 @@ public static class VersusOrders
 			a = new VsOrderSide
 			{
 				faction = "FACTION_REVOLUTION",
+				group = "gunsmith",
 				requester = "A cell of the Revolution",
 				title = "Arm the militia",
-				desc = "The Revolution is arming a neighborhood militia and wants guns and anything that swings.",
+				desc = "The Revolution is arming a neighborhood militia and wants pistols and rounds to hand out.",
 				items = new List<VsOrderItem>
 				{
-					I("handmade_pistol", 1, "gunsmith"),
-					I("pipe_weapon", 2, With(G, "junker"))
+					I("handmade_pistol", 2),
+					I("small_pistol_ammo", 6)
 				},
 				pay = 180,
 				rep = 6,
@@ -570,18 +575,17 @@ public static class VersusOrders
 			b = new VsOrderSide
 			{
 				faction = "FACTION_SECURITY",
+				group = "water",
 				requester = "The precinct",
-				title = "Garrison rations",
-				desc = "Station Security is moving a garrison into the Lower Levels and needs it fed and watered.",
+				title = "Garrison water",
+				desc = "Station Security is moving a garrison into the Lower Levels and will not have its men drinking from the corridor taps. It needs bottled water to hold the blocks.",
 				items = new List<VsOrderItem>
 				{
-					I("raw_meat", 4, "rancher"),
-					I("processed_meat", 4, G),
-					I("water_ration", 5, With(G, "water"))
+					I("bottled_water", 8)
 				},
 				pay = 170,
 				rep = 6,
-				win = Shift("Weapons seized", 2, "The garrison holds the Lower Levels", "Fed by {0}, the garrison went door to door and seized every weapon it found. Plenty of the confiscated guns have since turned up for sale, and nobody at the precinct will say how.", N("WEAPON", -20), N("AMMUNITION", -20))
+				win = Shift("Weapons seized", 2, "The garrison holds the Lower Levels", "Watered by {0}, the garrison went door to door and seized every weapon it found. Plenty of the confiscated guns have since turned up for sale, and nobody at the precinct will say how.", N("WEAPON", -20), N("AMMUNITION", -20))
 			},
 			lapseHeadline = "Neither militia nor garrison",
 			lapseBody = "The Revolution and Security both went without, and the Lower Levels stay as they were."
@@ -724,36 +728,104 @@ public static class VersusOrders
 		return list;
 	}
 
-	private static HashSet<string> GroupsOf(VsOrderPair p)
+	/// The shops that can supply a side: those with its trade group.
+	internal static List<int> Suppliers(VsOrderSide s, List<KeyValuePair<string, HashSet<string>>> groups)
+	{
+		List<int> list = new List<int>();
+		for (int i = 0; i < groups.Count; i++)
+		{
+			if (groups[i].Value.Contains(s.group))
+			{
+				list.Add(i);
+			}
+		}
+		return list;
+	}
+
+	/// The shops of the last few posted pairs.
+	private static HashSet<string> RecentShops()
 	{
 		HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal);
-		foreach (VsOrderItem item in p.a.items.Concat(p.b.items))
+		foreach (VsOrderRecord item in records.Skip(Math.Max(0, records.Count - RecentPairs)))
 		{
-			hashSet.UnionWith(item.groups);
+			hashSet.Add(item.shopA ?? "");
+			hashSet.Add(item.shopB ?? "");
 		}
+		hashSet.Remove("");
 		return hashSet;
 	}
 
-	/// The shops that can supply at least one side of a pair.
-	internal static int Covers(int index, List<KeyValuePair<string, HashSet<string>>> groups)
+	/// Two different shops for a pair, side a's and side b's (indexes into groups), the fewest of them from a recent
+	/// pair; null if no two different shops can supply one side each.
+	internal static int[] Match(int index, List<KeyValuePair<string, HashSet<string>>> groups)
 	{
-		HashSet<string> hashSet = GroupsOf(Pairs[index]);
-		return groups.Count((KeyValuePair<string, HashSet<string>> g) => g.Value.Overlaps(hashSet));
+		VsOrderPair vsOrderPair = Pairs[index];
+		HashSet<string> hashSet = RecentShops();
+		int[] result = null;
+		int num = int.MaxValue;
+		foreach (int item in Suppliers(vsOrderPair.a, groups))
+		{
+			foreach (int item2 in Suppliers(vsOrderPair.b, groups))
+			{
+				if (item == item2)
+				{
+					continue;
+				}
+				int num2 = (hashSet.Contains(groups[item].Key) ? 1 : 0) + (hashSet.Contains(groups[item2].Key) ? 1 : 0);
+				if (num2 < num)
+				{
+					result = new int[2] { item, item2 };
+					num = num2;
+				}
+			}
+		}
+		return result;
 	}
 
-	/// The pair to post: one every shop can supply if there is one (else the most shops), not the last one posted.
+	/// The names of the shops a pair would be matched to now, side a's then side b's; null if it cannot be matched.
+	internal static string[] MatchNames(int index)
+	{
+		List<KeyValuePair<string, HashSet<string>>> groups = ShopGroups();
+		int[] array = Match(index, groups);
+		return (array == null) ? null : new string[2]
+		{
+			groups[array[0]].Key,
+			groups[array[1]].Key
+		};
+	}
+
+	/// Lower is better: pairs whose sides each have a single supplier first, then pairs with fewer recent shops.
+	private static int Rank(int index, List<KeyValuePair<string, HashSet<string>>> groups, HashSet<string> recent)
+	{
+		VsOrderPair vsOrderPair = Pairs[index];
+		int[] array = Match(index, groups);
+		int num = (Suppliers(vsOrderPair.a, groups).Count == 1 && Suppliers(vsOrderPair.b, groups).Count == 1) ? 0 : 10;
+		return num + (recent.Contains(groups[array[0]].Key) ? 1 : 0) + (recent.Contains(groups[array[1]].Key) ? 1 : 0);
+	}
+
+	/// The pair to post: one that sets two different shops against each other, never the last one posted; -1 if none.
 	internal static int Pick()
 	{
 		List<KeyValuePair<string, HashSet<string>>> groups = ShopGroups();
-		List<int> list = Enumerable.Range(0, Pairs.Count).ToList();
-		if (list.Count > 1)
+		HashSet<string> recent = RecentShops();
+		string text = string.Join("; ", groups.Select((KeyValuePair<string, HashSet<string>> g) => g.Key + ": " + string.Join(",", g.Value)));
+		List<int> list = Enumerable.Range(0, Pairs.Count).Where((int i) => Pairs[i].key != lastKey && Match(i, groups) != null).ToList();
+		// The last pair again only when it is the one pair these shops can take.
+		if (list.Count == 0)
 		{
-			list = list.Where((int i) => Pairs[i].key != lastKey).ToList();
+			list = Enumerable.Range(0, Pairs.Count).Where((int i) => Match(i, groups) != null).ToList();
 		}
-		int best = list.Max((int i) => Covers(i, groups));
-		List<int> list2 = list.Where((int i) => Covers(i, groups) == best).ToList();
+		if (list.Count == 0)
+		{
+			Log.Info("versus: no order pair sets two different shops against each other among " + groups.Count + " shop(s) [" + text + "]; trying again tomorrow");
+			return -1;
+		}
+		int best = list.Min((int i) => Rank(i, groups, recent));
+		List<int> list2 = list.Where((int i) => Rank(i, groups, recent) == best).ToList();
 		int num = list2[rng.Next(list2.Count)];
-		Log.Info("versus: picking an order pair for " + groups.Count + " shop(s) [" + string.Join("; ", groups.Select((KeyValuePair<string, HashSet<string>> g) => g.Key + ": " + string.Join(",", g.Value))) + "]: " + Pairs[num].key + " covers " + best);
+		int[] array = Match(num, groups);
+		VsOrderPair vsOrderPair = Pairs[num];
+		Log.Info("versus: picking an order pair for " + groups.Count + " shop(s) [" + text + "]: " + vsOrderPair.key + " of " + list.Count + " eligible, " + groups[array[0]].Key + " (" + vsOrderPair.a.group + ") against " + groups[array[1]].Key + " (" + vsOrderPair.b.group + "), rank " + best + ", recent [" + string.Join(",", recent) + "]");
 		return num;
 	}
 
@@ -778,12 +850,15 @@ public static class VersusOrders
 	{
 		VsOrderPair vsOrderPair = Pairs[index];
 		int lobbyDay = LobbyDay;
+		string[] array = MatchNames(index);
 		VsOrderRecord vsOrderRecord = new VsOrderRecord
 		{
 			id = Versus.Rules.run + "-o" + records.Count.ToString(CultureInfo.InvariantCulture),
 			key = vsOrderPair.key,
 			lobbyDay = lobbyDay,
-			expires = lobbyDay + Days
+			expires = lobbyDay + Days,
+			shopA = (array != null) ? array[0] : "",
+			shopB = (array != null) ? array[1] : ""
 		};
 		int num = PostSide(vsOrderRecord, "a", vsOrderPair.a);
 		int num2 = PostSide(vsOrderRecord, "b", vsOrderPair.b);
@@ -798,7 +873,7 @@ public static class VersusOrders
 		LastPair = vsOrderPair.key;
 		PairsPosted++;
 		Save();
-		Log.Info("versus: posted order pair " + vsOrderRecord.id + " (" + vsOrderPair.key + "): " + vsOrderPair.a.faction + " against " + vsOrderPair.b.faction + " until lobby day " + vsOrderRecord.expires);
+		Log.Info("versus: posted order pair " + vsOrderRecord.id + " (" + vsOrderPair.key + "): " + vsOrderPair.a.faction + " (" + vsOrderPair.a.group + ", for " + ((array != null) ? array[0] : "no shop") + ") against " + vsOrderPair.b.faction + " (" + vsOrderPair.b.group + ", for " + ((array != null) ? array[1] : "no shop") + ") until lobby day " + vsOrderRecord.expires);
 		VersusRequests.Publish();
 		return null;
 	}
@@ -968,8 +1043,15 @@ public static class VersusOrders
 		{
 			return;
 		}
+		int num = Pick();
+		if (num < 0)
+		{
+			nextPost = lobbyDay + 1;
+			Save();
+			return;
+		}
 		nextPost = lobbyDay + rng.Next(MinGap, MaxGap + 1);
-		string text = Post(Pick());
+		string text = Post(num);
 		if (text != null)
 		{
 			Save();
