@@ -46,10 +46,13 @@ public abstract class VersusBotBase : DayNightBotBase
 		WaitFor("the-board-shows-it", 30f, () => Mine?.cash == cash, () => Where);
 	}
 
+	private int nightsBefore;
+
 	protected void CloseAndGoToBed(string day)
 	{
 		Do("open-" + day, delegate
 		{
+			nightsBefore = Versus.NightsRun;
 			if ((int)DayNightBotBase.Ps.storeState == 2)
 			{
 				StoreShutterButton.Instance.OpenShutter();
@@ -76,7 +79,7 @@ public abstract class VersusBotBase : DayNightBotBase
 			return "pressed";
 		});
 		// The last shop to ask ends the wait at once: the night or the run's end follows.
-		WaitFor("asked-for-bed-" + day, 15f, () => (Versus.LocalReady && (Mine?.ready ?? false)) || Versus.Ended || Versus.NightsRun > ((day == "day1") ? 0 : 1), () => Where);
+		WaitFor("asked-for-bed-" + day, 15f, () => (Versus.LocalReady && (Mine?.ready ?? false)) || Versus.Ended || Versus.NightsRun > nightsBefore, () => Where);
 	}
 
 	protected void FinalChecks()
@@ -377,5 +380,109 @@ public sealed class VersusFixerB : VersusFixerBase
 		WaitFor("the-host-refuses-and-pays-back", 30f, () => VersusFixer.HiresRefused >= 1 && DayNightBotBase.Ps.playerCash == 4800, () => Fx);
 		Do("a-burglar-without-the-standing", () => VersusFixer.Hire("bm_burglar", Host.player) ?? "sent (wrong)");
 		Check("refused-for-standing", () => (VersusFixer.LastAnswer ?? "").Contains("standing") && DayNightBotBase.Ps.playerCash == 4800, () => Fx);
+	}
+}
+
+/// Versus effects: a host is the target and a player the buyer, one job a night. A burglar's item reaches the buyer's
+/// counter at the next opening, marked stolen; vandals leave the target's shop vandalised; a power cut takes its grid
+/// power for the night.
+public abstract class VersusEffectsBase : VersusBotBase
+{
+	protected static string Fx => "effects: thefts " + VersusEffects.Thefts + ", stopped " + VersusEffects.Stopped + ", vandalised " + VersusEffects.Vandalised + ", power cuts " + VersusEffects.PowerCuts + ", waiting " + VersusEffects.Waiting + ", delivered " + VersusEffects.Delivered + ", last '" + VersusEffects.LastOutcome + "'; jobs " + VersusFixer.JobsReceived + ", hires ok " + VersusFixer.HiresOk + " ('" + VersusFixer.LastAnswer + "'); " + Where;
+
+	protected static VsRow Rival => Versus.Board.FirstOrDefault((VsRow r) => r.player != Net.LocalPlayer);
+
+	protected static int StolenOnCounter()
+	{
+		try
+		{
+			return EmporiumEntry.Instance.GetAllOwnedItems().Count((GameItem i) => i != null && StolenHelper.IsStolenItem(i) && StolenHelper.GetFoundChance(i) >= 50);
+		}
+		catch
+		{
+			return -1;
+		}
+	}
+}
+
+public sealed class VersusEffectsHost : VersusEffectsBase
+{
+	public override string Name => "vs-eh";
+
+	public override float TimeoutSeconds => 900f;
+
+	protected override void Build()
+	{
+		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
+		SoloChecks();
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
+		Do("past-our-first-days-no-defences", delegate
+		{
+			StoreStation.Instance.dayCounter = 4;
+			DayNightBotBase.Ps.isSecurityAlarmActive = false;
+			StoreService insuranceService = StoreService.GetInsuranceService();
+			if (insuranceService != null)
+			{
+				insuranceService.isUsing = false;
+			}
+			StoreService cartelProtectionService = StoreService.GetCartelProtectionService();
+			if (cartelProtectionService != null)
+			{
+				cartelProtectionService.isUsing = false;
+			}
+			return "day " + StoreStation.Instance.dayCounter + ", items " + DayNightBotBase.Ps.GetAllRepoEligibleItems().Count;
+		});
+		WaitFor("a-burglar-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 1, () => Fx);
+		CloseAndGoToBed("night1");
+		WaitFor("the-burglar-took-something", 120f, () => VersusEffects.Thefts == 1, () => Fx);
+		WaitFor("vandals-are-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 2, () => Fx);
+		CloseAndGoToBed("night2");
+		WaitFor("our-shop-was-vandalised", 120f, () => VersusEffects.Vandalised == 1 && DayNightBotBase.Ps.isVandalized, () => Fx);
+		WaitFor("a-power-cut-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 3, () => Fx);
+		CloseAndGoToBed("night3");
+		WaitFor("our-grid-power-was-cut", 120f, () => VersusEffects.PowerCuts == 1, () => Fx);
+		Check("the-run-records-each-outcome", () => System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"outcome\": \"stolen\"") && System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"outcome\": \"done\""), () => Versus.RunFolder + "/run.json");
+	}
+}
+
+public sealed class VersusEffectsB : VersusEffectsBase
+{
+	public override string Name => "vs-eb";
+
+	public override float TimeoutSeconds => 900f;
+
+	private int stolenBefore;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		SoloChecks();
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
+		Do("cash-and-standing", delegate
+		{
+			DayNightBotBase.Ps.playerCash = 20000;
+			foreach (StoreReputation storeReputation in DayNightBotBase.Ps.storeReputations)
+			{
+				if (storeReputation.factionId == VersusFixer.BlackMarket || storeReputation.factionId == VersusFixer.Revolution)
+				{
+					storeReputation.influence = 60;
+				}
+			}
+			stolenBefore = StolenOnCounter();
+			return Fx;
+		});
+		WaitFor("the-rival-is-past-its-first-days", 120f, () => (Rival?.day ?? 0) >= 4, () => Fx);
+		Do("hire-a-burglar", () => VersusFixer.Hire("bm_burglar", Rival.player) ?? "sent");
+		WaitFor("the-fixer-took-the-burglary", 30f, () => VersusFixer.HiresOk == 1, () => Fx);
+		CloseAndGoToBed("night1");
+		WaitFor("the-loot-is-on-its-way", 120f, () => VersusEffects.Waiting >= 1, () => Fx);
+		Do("hire-vandals", () => VersusFixer.Hire("bm_vandal", Rival.player) ?? "sent");
+		WaitFor("the-fixer-took-the-vandals", 30f, () => VersusFixer.HiresOk == 2, () => Fx);
+		CloseAndGoToBed("night2");
+		Check("the-loot-is-on-our-counter-hot", () => VersusEffects.Delivered >= 1 && VersusEffects.Waiting == 0 && StolenOnCounter() > stolenBefore, () => Fx + "; hot stolen items " + StolenOnCounter() + " (before " + stolenBefore + ")");
+		Do("hire-a-power-cut", () => VersusFixer.Hire("rev_power", Rival.player) ?? "sent");
+		WaitFor("the-fixer-took-the-power-cut", 30f, () => VersusFixer.HiresOk == 3, () => Fx);
+		CloseAndGoToBed("night3");
+		WaitFor("told-the-power-cut-is-done", 120f, () => VersusEffects.LastOutcome == "buyer: done", () => Fx);
 	}
 }
