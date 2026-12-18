@@ -94,7 +94,7 @@ internal static class VersusPanel
 		{
 			return;
 		}
-		bool flag = Net.Versus && Versus.Rules != null && Versus.ShopUp && Game.ShopLoaded;
+		bool flag = Net.Versus && Versus.Rules != null && Versus.ShopUp && Game.ShopLoaded && !VersusFixerWindow.IsOpen && !VersusRequestWindow.IsOpen;
 		if (!flag)
 		{
 			if ((Object)(object)root != (Object)null && ((Component)root).gameObject.activeSelf)
