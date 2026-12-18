@@ -1,0 +1,114 @@
+using System;
+using HarmonyLib;
+using Lang = ProbablyTogether.UI.Lang;
+
+namespace ProbablyTogether.Systems;
+
+/// Versus: the fixer as a contact in the game's own phone book, already known on day 1. The call is a dialogue in the
+/// game's own table; it ends by opening the fixer's window.
+internal static class VersusFixerPhone
+{
+	/// F-I-X-E-R on a phone keypad.
+	internal const long Number = 34937L;
+
+	internal const string DialogId = "BellunVsFixer";
+
+	internal static string Name => Lang.Tr("The Fixer");
+
+	internal static int Calls;
+
+	/// Puts the contact in this save's phone book once its shop is up in a versus run.
+	internal static void Ensure()
+	{
+		try
+		{
+			if (!PhoneClientList.DialogFuncs.ContainsKey(DialogId))
+			{
+				PhoneClientList.DialogFuncs[DialogId] = (StorePhoneClient _) => CallDialog();
+			}
+			PlayerStore store = Game.Store;
+			if (store == null || store.PhoneClientDict == null)
+			{
+				return;
+			}
+			if (!store.PhoneClientDict.TryGetValue(Number, out var value) || value == null)
+			{
+				value = new StorePhoneClient
+				{
+					displayName = "The Fixer",
+					dialogFuncId = DialogId,
+					locID = "",
+					cooldownDuration = 0
+				};
+				store.PhoneClientDict[Number] = value;
+				Log.Info("versus: the fixer is in our phone book (" + Number + ")");
+			}
+			value.dialogFuncId = DialogId;
+			value.phoneState = StorePhoneClient.PhoneState.Regular;
+			value.dialedBefore = true;
+		}
+		catch (Exception ex)
+		{
+			Log.Error("versus: the fixer could not be put in the phone book: " + ex);
+		}
+	}
+
+	internal static bool InBook
+	{
+		get
+		{
+			PlayerStore store = Game.Store;
+			StorePhoneClient value = null;
+			return store?.PhoneClientDict != null && store.PhoneClientDict.TryGetValue(Number, out value) && value != null && value.ShownInPhoneBook();
+		}
+	}
+
+	private static Dialogue CallDialog()
+	{
+		Calls++;
+		string name = Name;
+		Dialogue dialogue = new Dialogue();
+		if (!Net.Versus || Versus.Rules == null)
+		{
+			dialogue.SetText(name, Lang.Tr("Wrong number, friend.")).SetEndAction(delegate
+			{
+				PhoneUIManager.Instance.OnPhoneDialogEnd();
+				PhoneUIManager.Instance.CloseUI();
+			});
+			return dialogue;
+		}
+		Dialogue dialogueBrowse = new Dialogue();
+		dialogueBrowse.SetText("PLAYER", Lang.Tr("Show me who you've got."));
+		Dialogue dialogueStop = new Dialogue();
+		dialogueStop.SetText("PLAYER", Lang.Tr("Not tonight."));
+		dialogue.SetText(name, Lang.Tr("Another shop giving you trouble? I know people who can help with that, for a price.")).AddChoice(DirectoryMaster.Item("$"), "", "", dialogueBrowse, delegate
+		{
+			dialogueBrowse.NextDialogue().SetText(name, Lang.Tr("Here's the list. Pick a name and a job.")).SetStartAction(delegate
+			{
+				ProbablyTogether.UI.VersusFixerWindow.Open();
+				PhoneUIManager.Instance.CloseUI();
+				PhoneUIManager.Instance.OnPhoneDialogEnd(playEndSound: false);
+			});
+		}).AddChoice(DirectoryMaster.Item("$"), "", "", dialogueStop, delegate
+		{
+			dialogueStop.NextDialogue().SetText(name, Lang.Tr("You know where to find me.")).SetEndAction(delegate
+			{
+				PhoneUIManager.Instance.OnPhoneDialogEnd();
+			});
+		});
+		return dialogue;
+	}
+}
+
+/// The fixer's contact shows its own name; the game would look it up in its tables.
+[HarmonyPatch(typeof(StorePhoneClient), "GetLocalizedDisplayName")]
+internal static class VersusFixerNamePatch
+{
+	private static void Postfix(StorePhoneClient __instance, ref string __result)
+	{
+		if (__instance != null && __instance.dialogFuncId == VersusFixerPhone.DialogId)
+		{
+			__result = VersusFixerPhone.Name;
+		}
+	}
+}
