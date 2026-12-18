@@ -417,7 +417,6 @@ public static class VersusMood
 	{
 		MsgVsMood now = kept.now;
 		int num = LobbyToday + startIn;
-		string state = now.state;
 		if (now.state == "turmoil" && now.mood > TurmoilEndsAt)
 		{
 			now.state = "neutral";
@@ -458,10 +457,10 @@ public static class VersusMood
 			Log.Info("versus: the district booms (" + now.mood + ") from lobby day " + num);
 			VersusNews.Post(Lang.Tr("Good times in the district"), Lang.Tr("Trade between the shops is booming. Customers have a little more to spend, and household goods, food, water and treats are in demand."));
 		}
-		// One shift a day: set at the night before, or when the district has just changed.
-		if (startIn == 0 || now.state != state)
+		// One shift a day, from the mood as the day starts.
+		if (startIn == 0)
 		{
-			Shift(startIn);
+			Shift(0);
 		}
 		int oldest = LobbyToday - (WeekDays - 1);
 		kept.thefts.RemoveAll((int d) => d < oldest);

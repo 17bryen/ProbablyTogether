@@ -68,11 +68,11 @@ public abstract class VersusMoodBase : VersusBotBase
 	{
 		WaitFor("the-feuds-push-the-district-into-turmoil", 120f, () => VersusMood.MoodState == "turmoil" && VersusMood.TurmoilEvents == 1 && VersusMood.Mood == 3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight, () => Mx);
 		Check("a-crackdown-and-unrest-from-lobby-day-2", () => VersusMood.Crackdowns == 1 && VersusMood.Unrests == 1 && VersusMood.View.crackdownFrom == 2 && VersusMood.View.unrestFrom == 2 && VersusMood.View.turmoilFrom == 2, () => Mx);
-		WaitFor("the-turmoil-shift-is-on-our-calendar-for-lobby-day-2", 60f, () => Queued(VersusMood.TurmoilEventId(2), 2, VersusMood.EventDays), () => Mx);
 		WaitFor("the-news-waits-for-our-morning", 60f, () => VersusNews.NewsReceived >= 4 && VersusMood.NewsShown == 0, () => Mx);
+		Check("no-price-shift-until-the-day-starts", () => !Events.futurEvents.Any((StoreEvent e) => e != null && e.identifier == VersusMood.TurmoilEventId(2)) && Events.GetActiveEvent(VersusMood.TurmoilEventId(2)) == null, () => Mx);
 		CloseAndGoToBed("night1");
 		WaitFor("lobby-day-2", 150f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2 && Versus.Rules.lobbyDay == 2, () => Mx);
-		Check("the-turmoil-shift-runs-from-lobby-day-2", () => Runs(VersusMood.TurmoilEventId(2), 2, VersusMood.EventDays) && VersusMood.TurmoilActive, () => Mx);
+		WaitFor("the-turmoil-shift-runs-from-lobby-day-2", 60f, () => Runs(VersusMood.TurmoilEventId(2), 2, VersusMood.EventDays) && VersusMood.TurmoilActive, () => Mx);
 		Check("the-night-settles-the-mood", () => VersusMood.Mood == 3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight + VersusMood.Decay && VersusMood.MoodState == "turmoil", () => Mx);
 		WaitFor("the-morning-news", 30f, () => InToday("District in turmoil") && InToday("Security cracks down") && InToday("The Revolution grows bolder") && InToday(TestHeadline), () => Mx);
 		Check("the-news-never-names-the-buyer", NoBuyerNamed, () => "buyer " + Buyer + "; " + string.Join(" | ", VersusNews.Today.Select((MsgVsNews n) => n.headline + ": " + n.body)));
@@ -92,10 +92,9 @@ public abstract class VersusMoodBase : VersusBotBase
 	protected void Prosperity()
 	{
 		WaitFor("the-district-booms-from-lobby-day-3", 120f, () => VersusMood.MoodState == "prosperity" && VersusMood.ProsperityEvents == 1 && VersusMood.View.prosperityFrom == 3 && VersusMood.View.turmoilUntil == 2, () => Mx);
-		WaitFor("the-boom-is-on-our-calendar-for-lobby-day-3", 60f, () => Queued(VersusMood.ProsperityEventId(3), 3, VersusMood.EventDays), () => Mx);
 		CloseAndGoToBed("night2");
 		WaitFor("lobby-day-3", 150f, () => Versus.NightsRun == 2 && DayNightBotBase.Day == 3 && Versus.Rules.lobbyDay == 3, () => Mx);
-		Check("the-boom-shift-runs-from-lobby-day-3", () => Runs(VersusMood.ProsperityEventId(3), 3, VersusMood.EventDays) && VersusMood.ProsperityActive && !VersusMood.TurmoilActive, () => Mx);
+		WaitFor("the-boom-shift-runs-from-lobby-day-3", 60f, () => Runs(VersusMood.ProsperityEventId(3), 3, VersusMood.EventDays) && VersusMood.ProsperityActive && !VersusMood.TurmoilActive, () => Mx);
 		WaitFor("the-boom-is-in-the-news", 30f, () => InToday("Good times in the district") && InToday("The district calms down"), () => Mx);
 		Check("the-news-still-never-names-the-buyer", NoBuyerNamed, () => "buyer " + Buyer + "; " + string.Join(" | ", VersusNews.Today.Select((MsgVsNews n) => n.headline + ": " + n.body)));
 		Check("customers-have-more-to-spend", delegate
@@ -124,7 +123,7 @@ public sealed class VersusMoodHost : VersusMoodBase
 		});
 		Check("posted-once", () => VersusMood.NewsPosted == 1, () => Mx);
 		Turmoil();
-		Check("the-turmoil's-prices-are-graded-by-the-mood", () => VersusMood.LastPercent == VersusMood.Percent(4 * VersusMood.TheftWeight) && VersusMood.LastPercent > VersusMood.WeakestPercent && VersusMood.LastPercent < VersusMood.StrongestPercent && VersusMood.Percent(VersusMood.TurmoilAt) == VersusMood.WeakestPercent && VersusMood.Percent(VersusMood.Min) == VersusMood.StrongestPercent, () => "percent " + VersusMood.LastPercent + "; " + Mx);
+		Check("the-turmoil's-prices-are-graded-by-the-mood", () => VersusMood.LastPercent == VersusMood.Percent(3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight + VersusMood.Decay) && VersusMood.LastPercent > VersusMood.WeakestPercent && VersusMood.LastPercent < VersusMood.StrongestPercent && VersusMood.Percent(VersusMood.TurmoilAt) == VersusMood.WeakestPercent && VersusMood.Percent(VersusMood.Min) == VersusMood.StrongestPercent, () => "percent " + VersusMood.LastPercent + "; " + Mx);
 		Check("kept-in-the-run's-folder", () => System.IO.File.Exists(Versus.RunFolder + "/mood.json") && System.IO.File.ReadAllText(Versus.RunFolder + "/mood.json").Contains("\"state\": \"turmoil\""), () => Versus.RunFolder);
 		Do("a-run-of-profitable-days", delegate
 		{
