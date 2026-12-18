@@ -240,6 +240,7 @@ public abstract class VersusBuyoutBase : VersusBotBase
 				return "owned " + DayNightBotBase.Ps.IsPropertyPaid + ", cash " + DayNightBotBase.Ps.playerCash;
 			});
 			WaitFor("the-board-shows-it-owned", 30f, () => Mine?.owned ?? false, () => Where);
+			Check("no-achievement-written-on-a-test-copy", () => Suppress.TestCopy && Suppress.BlockedAchievements >= 1, () => "test copy " + Suppress.TestCopy + ", blocked " + Suppress.BlockedAchievements);
 		}
 		else
 		{
