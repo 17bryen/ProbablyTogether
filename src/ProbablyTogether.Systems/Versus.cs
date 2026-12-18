@@ -650,12 +650,25 @@ public static class Versus
 		NightAllowed = false;
 		startValue = -1;
 		stockAt = -10f;
+		VersusFixer.Reset();
 	}
 
 	// ---- Frames
 
 	internal static void OnServerFrame(int player, string kind, JToken d)
 	{
+		if (VersusFixer.Owns(kind))
+		{
+			try
+			{
+				VersusFixer.OnServerFrame(player, kind, d);
+			}
+			catch (Exception ex0)
+			{
+				Log.Error("versus: " + kind + " from " + Net.PlayerName(player) + " threw: " + ex0);
+			}
+			return;
+		}
 		try
 		{
 			switch (kind)
@@ -682,6 +695,18 @@ public static class Versus
 
 	internal static void OnClientFrame(string kind, JToken d)
 	{
+		if (VersusFixer.Owns(kind))
+		{
+			try
+			{
+				VersusFixer.OnClientFrame(kind, d);
+			}
+			catch (Exception ex0)
+			{
+				Log.Error("versus: " + kind + " threw: " + ex0);
+			}
+			return;
+		}
 		try
 		{
 			switch (kind)
@@ -710,7 +735,7 @@ public static class Versus
 		}
 	}
 
-	private static void ToHost(string kind, object msg)
+	internal static void ToHost(string kind, object msg)
 	{
 		if (Net.LinkHost)
 		{
@@ -722,7 +747,7 @@ public static class Versus
 		}
 	}
 
-	private static void ToPlayer(int player, string kind, object msg)
+	internal static void ToPlayer(int player, string kind, object msg)
 	{
 		if (player == Net.LocalPlayer)
 		{
@@ -1455,6 +1480,12 @@ public static class Versus
 		}
 	}
 
+	/// The run's record changed (a hire): written to run.json.
+	internal static void RunChanged()
+	{
+		WriteRun();
+	}
+
 	private static void WriteRun()
 	{
 		if (!Net.LinkServer || runFolder == null)
@@ -1464,6 +1495,7 @@ public static class Versus
 		try
 		{
 			JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
+			jObject["hires"] = VersusFixer.HiresRecord();
 			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, worth = r.Worth, r.state }), Wire.Serializer);
 			File.WriteAllText(runFolder + "/run.json", jObject.ToString());
 		}
@@ -1523,6 +1555,8 @@ public static class Versus
 			{
 				shopUp = true;
 				Log.Info("versus: our own shop is up (" + Game.Store.startType.ToString() + ", day " + Game.Day + ", cash " + Game.Store.playerCash + ", slot " + Game.Store.saveSlotId + ")");
+				VersusFixer.LoadJobs();
+				VersusFixerPhone.Ensure();
 				SendStatus(force: true);
 				if (Game.Store.saveSlotId >= 0 && File.Exists(Paths.Under(SaveFiles.Slot(Game.Store.saveSlotId))))
 				{
