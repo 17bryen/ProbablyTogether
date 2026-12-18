@@ -70,8 +70,6 @@ public static class VersusNews
 
 	internal const string KUpgrade = "vs.news.upgrade";
 
-	private const string Ink = "c9b37e";
-
 	/// Lobby days the host keeps an item for a copy that asks.
 	private const int KeepDays = 2;
 
@@ -188,7 +186,7 @@ public static class VersusNews
 		string text2 = msgVsNewsUpgrade.cost.ToString("N0", CultureInfo.InvariantCulture);
 		UpgradesReported++;
 		Log.Info("versus: " + text + " bought the upgrade " + msgVsNewsUpgrade.id + " for " + msgVsNewsUpgrade.cost + ": in the news");
-		Post(Lang.Trf("{0}'s shop expands", text), string.IsNullOrEmpty(msgVsNewsUpgrade.title) ? Lang.Trf("{0} has put {1} credits into their shop.", text, text2) : Lang.Trf("{0} has put {1} credits into their shop: {2}.", text, text2, Who(msgVsNewsUpgrade.title)));
+		Post(Lang.Trf("Builders busy at {0}'s shop", text), string.IsNullOrEmpty(msgVsNewsUpgrade.title) ? Lang.Trf("Crates went in at {0}'s shop all night, and neighbors put the bill at {1} credits. Rivals down the row are not amused.", text, text2) : Lang.Trf("Crates went in at {0}'s shop all night, and neighbors put the bill at {1} credits. The crates were marked \"{2}\". Rivals down the row are not amused.", text, text2, Who(msgVsNewsUpgrade.title)));
 	}
 
 	private static void PruneHost()
@@ -292,7 +290,7 @@ public static class VersusNews
 		}
 	}
 
-	/// The morning: what came in since goes in the morning report and makes the day's paper.
+	/// The morning: what came in since makes the day's paper.
 	internal static void Morning(PlayerStore ps)
 	{
 		Ask();
@@ -316,7 +314,6 @@ public static class VersusNews
 		{
 			NewsShown++;
 			LastNews = item.headline + ": " + item.body;
-			ps?.AddNightLog(Lang.Trf("In the news: {0}. {1}", item.headline, item.body), Ink);
 		}
 		Log.Info("versus: our morning report has " + view.today.Count + " news item(s): " + string.Join(" | ", view.today.Select((MsgVsNews n) => n.headline)));
 	}
