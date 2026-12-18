@@ -136,6 +136,8 @@ public static class Presence
 
 	private static TextMeshProUGUI rosterHeader;
 
+	private static TextMeshProUGUI rosterCollapseLabel;
+
 	private static readonly Dictionary<int, TextMeshProUGUI> rosterRows = new Dictionary<int, TextMeshProUGUI>();
 
 	private static readonly Dictionary<int, string> rosterTexts = new Dictionary<int, string>();
@@ -568,7 +570,14 @@ public static class Presence
 		}
 		rosterPlate = Kit.Plate((Transform)(object)Overlay.Corner, "roster", out var content, 0.88f, 9, 1f);
 		Kit.Pin(rosterPlate, new Vector2(1f, 1f), Vector2.zero);
-		rosterHeader = Kit.Label((Transform)(object)content, "header", 15f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
+		RosterView.Track(rosterPlate);
+		HorizontalLayoutGroup headerRow = Kit.Row((Transform)(object)content, "header_row");
+		rosterHeader = Kit.Label(((Component)headerRow).transform, "header", 15f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
+		((Component)rosterHeader).gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+		Kit.TextButton(((Component)headerRow).transform, "collapse", "-", 13f, delegate
+		{
+			RosterView.Collapsed = !RosterView.Collapsed;
+		}, out rosterCollapseLabel);
 		rosterDirty = true;
 	}
 
@@ -773,8 +782,9 @@ public static class Presence
 				rosterTexts.Remove(item);
 			}
 		}
-		Transform parent = ((TMP_Text)rosterHeader).transform.parent;
-		int num = ((TMP_Text)rosterHeader).transform.GetSiblingIndex() + 1;
+		Transform parent = ((TMP_Text)rosterHeader).transform.parent.parent;
+		int num = ((TMP_Text)rosterHeader).transform.parent.GetSiblingIndex() + 1;
+		Kit.SetText(rosterCollapseLabel, RosterView.Collapsed ? "+" : "-");
 		foreach (int item2 in list)
 		{
 			if (!rosterRows.TryGetValue(item2, out var value) || (Object)(object)value == (Object)null)
@@ -782,14 +792,14 @@ public static class Presence
 				value = (rosterRows[item2] = Kit.Label(parent, "player_" + item2, 16f, Kit.Text, 340f, (TextAlignmentOptions)4097));
 			}
 			((TMP_Text)value).transform.SetSiblingIndex(num++);
+			((Component)value).gameObject.SetActive(!RosterView.Collapsed);
 			PlayerInfo playerInfo = Net.Players[item2];
 			string text = Where(item2);
-			string text2 = (ReadyBar.IsReady(item2) ? ("  <color=#" + Kit.Hex(Kit.Good) + ">ready</color>") : "");
 			string word;
 			string text3 = VoiceMark(item2, out word);
-			string text4 = "<color=#" + Kit.Hex(Kit.PlayerColor(item2)) + ">■</color> " + Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? (" " + Lang.Tr("(you)")) : "") + text3 + "  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr(text) + "</color>" + ((text2.Length > 0) ? ("  <color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("ready") + "</color>") : "");
+			string text4 = "<color=#" + Kit.Hex(Kit.PlayerColor(item2)) + ">■</color> " + Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? (" " + Lang.Tr("(you)")) : "") + text3 + "  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr(text) + "</color>" ;
 			Kit.SetText(value, text4);
-			rosterTexts[item2] = Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? " (you)" : "") + " | " + text + ((text2.Length > 0) ? " | ready" : "") + ((word.Length > 0) ? (" | " + word) : "");
+			rosterTexts[item2] = Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? " (you)" : "") + " | " + text + ((word.Length > 0) ? (" | " + word) : "");
 		}
 	}
 

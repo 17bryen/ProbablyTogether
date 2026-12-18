@@ -132,12 +132,13 @@ public static class ReadyBar
 
 	internal static void OnOverlayBuilt()
 	{
-		plate = Kit.Plate((Transform)(object)Overlay.ReadyArea, "ready", out var content, 0.92f, 10, 3f);
+		plate = Kit.Plate((Transform)(object)Overlay.ReadyArea, "ready", out var content, 0.92f, 7, 2f);
+		RosterView.Track(plate);
 		Kit.Pin(plate, new Vector2(0.5f, 1f), Vector2.zero);
-		title = Kit.Label((Transform)(object)content, "title", 18f, Kit.Text, 0f, (TextAlignmentOptions)4097);
-		names = Kit.Label((Transform)(object)content, "names", 15f, Kit.Dim, 420f, (TextAlignmentOptions)4097);
-		note = Kit.Label((Transform)(object)content, "note", 14f, Kit.Warn, 420f, (TextAlignmentOptions)4097);
-		button = Kit.TextButton((Transform)(object)content, "button", Lang.Tr("I'm ready"), 16f, delegate
+		title = Kit.Label((Transform)(object)content, "title", 15f, Kit.Text, 0f, (TextAlignmentOptions)4097);
+		names = Kit.Label((Transform)(object)content, "names", 14f, Kit.Dim, 420f, (TextAlignmentOptions)4097);
+		note = Kit.Label((Transform)(object)content, "note", 13f, Kit.Warn, 420f, (TextAlignmentOptions)4097);
+		button = Kit.TextButton((Transform)(object)content, "button", Lang.Tr("I'm ready"), 14f, delegate
 		{
 			Press(!(current?.LocalReady ?? false));
 		}, out buttonLabel);
@@ -175,15 +176,7 @@ public static class ReadyBar
 			int num2 = current.Ready?.Count ?? 0;
 			string text = ((current.SecondsLeft >= 0f) ? ("  " + Countdown(current.SecondsLeft)) : "");
 			Kit.SetText(title, Lang.Trf("Ready for the night: {0}/{1}", num2.ToString(CultureInfo.InvariantCulture), num.ToString(CultureInfo.InvariantCulture)) + text);
-			List<string> list = new List<string>();
-			List<int> list2 = new List<int>(Net.Players.Keys);
-			list2.Sort();
-			foreach (int item in list2)
-			{
-				bool flag = current.Ready != null && current.Ready.Contains(item);
-				list.Add("<color=#" + Kit.Hex(Kit.PlayerColor(item)) + ">" + Kit.Name(Net.PlayerName(item)) + "</color> " + (flag ? ("<color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("ready") + "</color>") : ("<color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr("not yet") + "</color>")));
-			}
-			Kit.SetText(names, string.Join("   ", list));
+			Kit.SetText(names, "<color=#" + Kit.Hex(Kit.Good) + ">" + new string('■', num2) + "</color><color=#" + Kit.Hex(Kit.Dim) + ">" + new string('■', Mathf.Max(0, num - num2)) + "</color>");
 			Kit.SetText(note, Kit.Safe(Lang.Tr(current.Note ?? "")));
 			((Component)note).gameObject.SetActive(!string.IsNullOrEmpty(current.Note));
 			Kit.SetText(buttonLabel, Lang.Tr(current.LocalReady ? "Not ready" : "I'm ready"));
