@@ -42,6 +42,13 @@ Protocol 23. Every player needs it.
   one customer of that faction a day goes there instead.
 - A Scoreboard tab on the calendar screen in versus lists each shop's cash, starting trade, perks, yesterday's profit
   and score.
+- A district mood in versus: feuds between shops push the district toward turmoil, good trade toward prosperity. Each
+  brings market events for every shop; many thefts bring a crackdown, a run of raids makes the Revolution bolder. The
+  city news in the morning report and the newspaper tells of it, never naming who hired the fixer.
+- Competing faction orders in versus: two opposed orders on every shop's request board; the first filled wins, the other
+  is called off, a market event follows and the news reports it.
+- Insider Trading (Upper Levels) and Outsider Trading (Lower Levels) at the fixer: a price surge or a boycott on goods
+  chosen on the phone, starting two days later; the day before, a dealer offers the other shops the tip.
 - Random trade and Random perks work in versus runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
