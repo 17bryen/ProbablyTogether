@@ -328,6 +328,14 @@ public static class Versus
 		return board.FirstOrDefault((VsRow r) => r.player == player);
 	}
 
+	private static readonly Dictionary<string, KeyValuePair<Action<int, JToken>, Action<JToken>>> kinds = new Dictionary<string, KeyValuePair<Action<int, JToken>, Action<JToken>>>(StringComparer.Ordinal);
+
+	/// A versus message kind of another system ("vs.<name>.*"): its host side and its player side (either may be null).
+	internal static void RegisterKind(string kind, Action<int, JToken> onServer, Action<JToken> onClient)
+	{
+		kinds[kind] = new KeyValuePair<Action<int, JToken>, Action<JToken>>(onServer, onClient);
+	}
+
 	internal static bool Owns(string kind)
 	{
 		return kind != null && kind.StartsWith("vs.", StringComparison.Ordinal);
@@ -662,6 +670,18 @@ public static class Versus
 
 	internal static void OnServerFrame(int player, string kind, JToken d)
 	{
+		if (kinds.TryGetValue(kind, out var value0))
+		{
+			try
+			{
+				value0.Key?.Invoke(player, d);
+			}
+			catch (Exception ex1)
+			{
+				Log.Error("versus: " + kind + " from " + Net.PlayerName(player) + " threw: " + ex1);
+			}
+			return;
+		}
 		if (VersusFixer.Owns(kind))
 		{
 			try
@@ -700,6 +720,18 @@ public static class Versus
 
 	internal static void OnClientFrame(string kind, JToken d)
 	{
+		if (kinds.TryGetValue(kind, out var value0))
+		{
+			try
+			{
+				value0.Value?.Invoke(d);
+			}
+			catch (Exception ex1)
+			{
+				Log.Error("versus: " + kind + " threw: " + ex1);
+			}
+			return;
+		}
 		if (VersusFixer.Owns(kind))
 		{
 			try
@@ -750,6 +782,12 @@ public static class Versus
 		{
 			Client.Send(Wire.Encode(kind, msg));
 		}
+	}
+
+	/// Host: to every player and this copy.
+	internal static void Broadcast(string kind, object msg)
+	{
+		ToAll(kind, msg);
 	}
 
 	internal static void ToPlayer(int player, string kind, object msg)
