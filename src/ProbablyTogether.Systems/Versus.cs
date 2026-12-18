@@ -73,6 +73,14 @@ public sealed class VsRow
 	/// Times the player started their shop again after a run ended early.
 	public int resets;
 
+	/// The shop's starting perks (ids).
+	public List<string> perks = new List<string>();
+
+	/// Cash change since this game day began, and over the whole previous game day.
+	public int pnlToday;
+
+	public int pnlYesterday;
+
 	public Dictionary<string, int> rep = new Dictionary<string, int>();
 
 	/// starting, morning, open, closed, out, night, over, offline
@@ -121,6 +129,12 @@ public sealed class MsgVsStatus
 	public int start;
 
 	public bool owned;
+
+	public List<string> perks = new List<string>();
+
+	public int pnlToday;
+
+	public int pnlYesterday;
 
 	public Dictionary<string, int> rep = new Dictionary<string, int>();
 
@@ -723,6 +737,8 @@ public static class Versus
 		NightAllowed = false;
 		startValue = -1;
 		stockAt = -10f;
+		cashDay = -1;
+		pnlYesterday = 0;
 		VersusFixer.Reset();
 		VersusEffects.Reset();
 		continueSlot = -1;
@@ -1296,6 +1312,10 @@ public static class Versus
 		ReadStock(msgVsStatus);
 		msgVsStatus.start = StartValue(msgVsStatus);
 		msgVsStatus.owned = store.IsPropertyPaid;
+		msgVsStatus.perks = (store.startingPerks ?? new List<StartingPerk>()).Where((StartingPerk p) => p != null).Select((StartingPerk p) => p.id).ToList();
+		TrackDayCash(store);
+		msgVsStatus.pnlToday = store.playerCash - dayStartCash;
+		msgVsStatus.pnlYesterday = pnlYesterday;
 		msgVsStatus.state = LocalState(store);
 		return msgVsStatus;
 	}
@@ -1417,6 +1437,32 @@ public static class Versus
 
 	internal static bool Buyout => Rules != null && Rules.mode != "days";
 
+	private static int cashDay = -1;
+
+	private static int dayStartCash;
+
+	private static int pnlYesterday;
+
+	/// Cash at the start of each game day, for the day's profit and the previous day's.
+	private static void TrackDayCash(PlayerStore ps)
+	{
+		int day = Game.Day;
+		if (day == cashDay)
+		{
+			return;
+		}
+		if (cashDay >= 0 && day == cashDay + 1)
+		{
+			pnlYesterday = ps.playerCash - dayStartCash;
+		}
+		else
+		{
+			pnlYesterday = 0;
+		}
+		cashDay = day;
+		dayStartCash = ps.playerCash;
+	}
+
 	/// What the shop still owes: the game's own repayment schedule (weeks left times the weekly payment).
 	internal static int Debt(PlayerStore ps)
 	{
@@ -1504,6 +1550,9 @@ public static class Versus
 			Log.Info("versus: " + value.name + " owns their shop outright (day " + m.day + ")");
 		}
 		value.owned = m.owned;
+		value.perks = m.perks ?? new List<string>();
+		value.pnlToday = m.pnlToday;
+		value.pnlYesterday = m.pnlYesterday;
 		if (value.state != "closed" && value.ready && !NightAllowed)
 		{
 			value.ready = false;
