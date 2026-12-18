@@ -231,6 +231,7 @@ public static class VersusMarket
 			storeEvent.newsName = text;
 			storeEvent.displayName = text;
 			storeEvent.newsDescription = PricesOf(m.negs);
+			storeEvent.isHiddenFromNewsPaper = m.id.StartsWith(CustomPrefix + "mood", StringComparison.Ordinal);
 			storeEvent.importance = 4;
 			storeEvent.cooldown = 0;
 			storeEvent.eventType = StoreEvent.EventType.NORMALE;

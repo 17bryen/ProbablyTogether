@@ -385,7 +385,7 @@ internal static class VersusScoreboard
 
 	/// A section on the Status section's own rect, hidden until the tab is clicked.
 	/// The section covers the whole tablet; the table sits on its paper, below the tab buttons.
-	private const float PaperLeft = 100f;
+	private const float PaperLeft = 140f;
 
 	private const float PaperRight = 100f;
 
