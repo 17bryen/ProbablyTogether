@@ -57,3 +57,45 @@ internal static class VersusBuyPricePatch
 		return false;
 	}
 }
+
+/// A player's own versus shop takes the host's difficulty: after the perks the game starts without its difficulty screen.
+[HarmonyPatch(typeof(MainMenuUIController), "OnPerksContinue")]
+internal static class VersusSkipDifficultyPatch
+{
+	private static bool Prefix(MainMenuUIController __instance)
+	{
+		if (!Net.Versus || Net.LinkHost || !Versus.Picking || Versus.Rules == null)
+		{
+			return true;
+		}
+		NewGameData instance = NewGameData.Instance;
+		Difficulty difficulty = Difficulty.Get(Versus.Rules.difficulty);
+		instance.difficultyId = Versus.Rules.difficulty;
+		instance.hardMode = difficulty != null && difficulty.IsAtLeast("hard");
+		instance.endlessMode = false;
+		instance.skipIntro = true;
+		Log.Info("versus: the host's difficulty (" + Versus.Rules.difficulty + "); no difficulty screen");
+		__instance.OnPerkFinishedClick();
+		return false;
+	}
+}
+
+/// A versus run has a set number of days: the difficulty screen shows no endless mode.
+[HarmonyPatch(typeof(NewGameDifficultyUI), "Open")]
+internal static class VersusNoEndlessPatch
+{
+	private static void Postfix()
+	{
+		if (!Net.Versus && !ProbablyTogether.UI.HostFlow.VersusFlow)
+		{
+			return;
+		}
+		NewGameData.Instance.endlessMode = false;
+		NewGameDifficultyFrame newGameDifficultyFrame = Traverse.Create(typeof(NewGameDifficultyUI)).Field("frame").GetValue<NewGameDifficultyFrame>();
+		if (newGameDifficultyFrame?.endless?.root != null)
+		{
+			newGameDifficultyFrame.endless.root.gameObject.SetActive(false);
+		}
+	}
+}
+

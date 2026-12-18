@@ -43,6 +43,9 @@ internal static class HostFlow
 
 	private static bool versusFlow;
 
+	/// The host is setting up a versus run on the game's new-game screens.
+	internal static bool VersusFlow => versusFlow;
+
 	private static bool syncing;
 
 	private static bool moving;
