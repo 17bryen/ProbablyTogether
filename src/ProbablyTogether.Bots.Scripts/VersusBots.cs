@@ -445,6 +445,7 @@ public sealed class VersusEffectsHost : VersusEffectsBase
 		WaitFor("a-crew-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 4, () => Fx);
 		CloseAndGoToBed("night4");
 		WaitFor("the-crew-took-two-or-three-within-1000", 120f, () => VersusEffects.Thefts == 2, () => Fx);
+		Check("no-machine-or-container-taken", () => VersusEffects.TakenMachinesOrContainers == 0, () => "taken " + VersusEffects.TakenMachinesOrContainers);
 		Check("crew-haul", () => VersusEffects.LastTakenCount >= 1 && VersusEffects.LastTakenCount <= 3 && VersusEffects.LastTakenValue <= 1000, () => "took " + VersusEffects.LastTakenCount + " item(s) worth " + VersusEffects.LastTakenValue);
 		WaitFor("power-back-after-the-next-night", 120f, () => DayNightBotBase.Ps.storeState.ToString() == "MORNING" && (DayNightBotBase.Ps.isPowerOn || !(StoreService.GetPowerService()?.isUsing ?? false)), () => "state " + DayNightBotBase.Ps.storeState.ToString() + ", power " + DayNightBotBase.Ps.isPowerOn);
 		Check("the-run-records-each-outcome", () => System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"outcome\": \"stolen\"") && System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"outcome\": \"done\""), () => Versus.RunFolder + "/run.json");

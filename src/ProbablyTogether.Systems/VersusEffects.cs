@@ -74,6 +74,9 @@ public static class VersusEffects
 
 	internal static int LastTakenCount;
 
+	/// Never above 0: thieves take what the game's burglars can.
+	internal static int TakenMachinesOrContainers;
+
 	internal static int LastTakenValue;
 
 	/// What an effect passes on to the buyer with its outcome, by job id.
@@ -275,6 +278,10 @@ public static class VersusEffects
 				string identifier = item.identifier;
 				string displayName = item.GetDisplayName();
 				int value = (int)Math.Max(0L, item.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L));
+				if (item.IsGameItemType("MACHINE") || item.IsGameItemType("CONTAINER_TAG"))
+				{
+					TakenMachinesOrContainers++;
+				}
 				Subtree subtree = Items.Encode(item);
 				if (subtree == null)
 				{
@@ -416,49 +423,12 @@ public static class VersusEffects
 		return list2;
 	}
 
-	/// What hired thieves can take: what the game's own burglars can, plus machines and containers (with what is in them).
+	/// What hired thieves can take: exactly what the game's own burglars can (never a machine or a container).
 	private static List<GameItem> Stealable(PlayerStore ps)
 	{
-		List<GameItem> list = new List<GameItem>();
-		foreach (GameItem item in EmporiumEntry.Instance.GetAllOwnedItems(isBurglary: true))
-		{
-			if (item == null)
-			{
-				continue;
-			}
-			bool flag;
-			try
-			{
-				flag = ps.IsEligibleForRepo(item) || ((item.IsGameItemType("MACHINE") || item.IsGameItemType("CONTAINER_TAG")) && FreeToTake(item));
-			}
-			catch
-			{
-				flag = false;
-			}
-			if (flag)
-			{
-				list.Add(item);
-			}
-		}
-		return list;
-	}
-
-	/// The game's burglary checks other than machine and container.
-	private static bool FreeToTake(GameItem item)
-	{
-		if (item.IsGameItemType("DOCUMENT") || item.IsTag("MODULE_STUCK_TAG") || item.IsTag("IMPORTANT_TAG") || item.IsTag("LOCKED_TAG") || item.IsTag("ITEM_BEHIND_LOCK_TAG"))
-		{
-			return false;
-		}
-		if (item.IsRootedInSmugglerBay() || LouToyBoxHelper.IsInsideLouBox(item))
-		{
-			return false;
-		}
-		if (item.parentInventory != null && item.parentInventory.IsInsertLocked() && item.parentInventory.IsRemoveLocked())
-		{
-			return false;
-		}
-		return item.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L) > 0;
+		return (from i in ps.GetAllRepoEligibleItems()
+			where i != null
+			select i).ToList();
 	}
 
 	private static bool IsInside(GameItem item, GameItem container)
