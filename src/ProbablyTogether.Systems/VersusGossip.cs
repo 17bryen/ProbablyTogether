@@ -365,6 +365,10 @@ public static class VersusGossip
 		{
 			Log.Warn("versus: counting what we brought back threw: " + ex.Message);
 		}
+		if (string.IsNullOrEmpty(item))
+		{
+			return;
+		}
 		Report("trip", place, item, machine);
 	}
 
@@ -705,7 +709,7 @@ public static class VersusGossip
 	private static string EventLine()
 	{
 		int lobbyDay = LobbyDay;
-		MsgVsGossip msgVsGossip = heard.Where((MsgVsGossip g) => g.player != Net.LocalPlayer && !spoken.Contains(g.seq) && lobbyDay - g.lobbyDay <= KeepDays).LastOrDefault();
+		MsgVsGossip msgVsGossip = heard.Where((MsgVsGossip g) => g.player != Net.LocalPlayer && !spoken.Contains(g.seq) && lobbyDay - g.lobbyDay <= KeepDays && !(g.kind == "trip" && string.IsNullOrEmpty(g.item))).LastOrDefault();
 		if (msgVsGossip != null)
 		{
 			spoken.Add(msgVsGossip.seq);
@@ -733,10 +737,6 @@ public static class VersusGossip
 		case "trip":
 		{
 			string text4 = Place(g.place);
-			if (string.IsNullOrEmpty(g.item))
-			{
-				return Lang.Trf("I saw that shopkeeper {0} heading off to {1} {2}. Came back with not much, from the look of it. Anyway...", text, text4, text3);
-			}
 			if (g.machine)
 			{
 				return Lang.Trf("You know that shopkeeper {0}? I saw them carrying {1} back from {2} {3}. You think they might be getting into a new line of business? Anyway...", text, text2, text4, text3);
