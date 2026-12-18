@@ -1548,6 +1548,7 @@ public static class Versus
 		if (m.owned && !value.owned)
 		{
 			Log.Info("versus: " + value.name + " owns their shop outright (day " + m.day + ")");
+			VersusMood.Buyout(value.name);
 		}
 		value.owned = m.owned;
 		value.perks = m.perks ?? new List<string>();

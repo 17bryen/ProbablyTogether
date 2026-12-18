@@ -520,6 +520,7 @@ public static class VersusWalkOuts
 		records.Add(m);
 		HostRecords++;
 		SaveHost();
+		VersusMood.WalkOut();
 		Log.Info("versus: a cheated customer walked out of " + m.cheaterName + "'s shop for " + m.rivalName + "'s (" + m.faction + ", lobby day " + m.lobbyDay + " to " + m.until + ")");
 	}
 

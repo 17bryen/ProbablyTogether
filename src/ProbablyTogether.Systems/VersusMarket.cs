@@ -292,8 +292,8 @@ public static class VersusMarket
 		}, startInLobbyDays, duration, known);
 	}
 
-	/// Several kinds of goods at once; the event's id is made from the first.
-	internal static void PriceShiftForAll(List<VsMarketNeg> shifts, int startInLobbyDays, int duration, bool known = false, string name = "")
+	/// Several kinds of goods at once; the event's id is made from the source and the first.
+	internal static void PriceShiftForAll(List<VsMarketNeg> shifts, int startInLobbyDays, int duration, bool known = false, string name = "", string source = "")
 	{
 		List<VsMarketNeg> list = (shifts ?? new List<VsMarketNeg>()).Where((VsMarketNeg n) => n != null && !string.IsNullOrEmpty(n.type) && n.value != 0).ToList();
 		if (list.Count == 0)
@@ -302,7 +302,7 @@ public static class VersusMarket
 		}
 		Request(new MsgVsMarket
 		{
-			id = CustomPrefix + list[0].type.ToLowerInvariant() + ((list[0].value > 0) ? "_up" : "_down"),
+			id = CustomPrefix + (source ?? "") + list[0].type.ToLowerInvariant() + ((list[0].value > 0) ? "_up" : "_down"),
 			start = LobbyToday + Math.Max(0, startInLobbyDays),
 			duration = duration,
 			known = known,

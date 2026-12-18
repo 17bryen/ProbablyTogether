@@ -529,6 +529,7 @@ public static class VersusEffects
 		m.buyer = num;
 		m.target = ((string)jObject["target"]) ?? "";
 		Versus.RunChanged();
+		VersusMood.JobOutcome(m.service, m.outcome);
 		Log.Info("versus: job " + m.job + " (" + m.service + ") against " + m.target + ": " + m.outcome + ((m.items.Count > 0) ? (", " + m.items.Count + " item(s) for " + jObject["buyer"]) : ""));
 		if (Server.ByPlayer.ContainsKey(num))
 		{
