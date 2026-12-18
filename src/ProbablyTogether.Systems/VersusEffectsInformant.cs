@@ -28,6 +28,9 @@ public sealed class VsLie
 
 	public bool landed;
 
+	/// Used up by intel bought from a dealer rather than a forecast; VersusIntel tells the lie and exposes it.
+	public bool intel;
+
 	public bool reported;
 
 	public bool exposed;
@@ -51,7 +54,8 @@ public sealed class VsLie
 
 /// Versus: the False informant. The next forecast the target buys from an information dealer is turned around on the
 /// target's own copy: the calendar (and the dealer's slip) shows a surplus as a shortage and the other way round. On the
-/// morning the event starts it is put right before the game activates it, and the morning report says so.
+/// morning the event starts it is put right before the game activates it, and the morning report says so. Intel about
+/// rivals bought first uses the job up instead: that intel is false (VersusIntel).
 public static class VersusEffectsInformant
 {
 	internal const string Service = "ul_informant";
@@ -75,6 +79,9 @@ public static class VersusEffectsInformant
 	public static int Armed;
 
 	public static int Lies;
+
+	/// Jobs used up by false intel rather than a forecast.
+	public static int IntelLies;
 
 	public static int Exposed;
 
@@ -138,12 +145,35 @@ public static class VersusEffectsInformant
 
 	internal static void Bought(StoreClient client)
 	{
+		if (VersusIntel.IsIntel(client))
+		{
+			return;
+		}
 		Load();
 		if (Waiting != null)
 		{
 			buying = true;
 			Log.Info("versus: we paid " + client.identifier + " for a forecast; the false informant turns it around");
 		}
+	}
+
+	/// Intel is being sold to this copy: an armed job makes it false and is used up (landed); true when it does.
+	internal static bool TakeForIntel(string what)
+	{
+		Load();
+		VsLie waiting = Waiting;
+		if (waiting == null || pending != null)
+		{
+			return false;
+		}
+		waiting.landed = true;
+		waiting.intel = true;
+		waiting.startDay = StoreStation.Instance?.dayCounter ?? 0;
+		waiting.fakeName = what ?? "";
+		Save();
+		IntelLies++;
+		Log.Info("versus: the false informant got to the dealer first: the intel we bought (" + what + ") is false");
+		return true;
 	}
 
 	private static int NetOf(List<NegociationData> negs)
@@ -279,6 +309,13 @@ public static class VersusEffectsInformant
 		bool flag = false;
 		foreach (VsLie item in lies.Where((VsLie l) => l.landed && !l.exposed).ToList())
 		{
+			// False intel is exposed by VersusIntel; its record only waits for the morning report to the buyer.
+			if (item.intel)
+			{
+				item.exposed = true;
+				flag = true;
+				continue;
+			}
 			int num = m.futurEvents.FindIndex((StoreEvent e) => e != null && e.identifier == item.realId && e.startDay == item.startDay);
 			if (num < 0)
 			{

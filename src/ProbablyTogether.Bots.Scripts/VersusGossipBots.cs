@@ -50,6 +50,8 @@ public abstract class VersusGossipBase : VersusEffectsBase
 		{
 			linesBefore = VersusGossip.LinesSpoken;
 			lastPush = -100f;
+			VersusGossip.HitWaitDays = 0;
+			VersusGossip.HitMinStanding = int.MinValue;
 			VersusGossip.ForceNext();
 			Seed();
 			return Gx;

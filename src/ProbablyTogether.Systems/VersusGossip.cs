@@ -47,6 +47,9 @@ public sealed class MsgVsGossipHit
 
 	public string item = "";
 
+	/// What the buyer paid the fixer.
+	public int price;
+
 	public int lobbyDay;
 }
 
@@ -56,7 +59,8 @@ public sealed class MsgVsGossipAsk
 }
 
 /// Versus: now and then a customer opens with a line about a rival's doings, then carries on with their business. A
-/// shop hit by a hired job hears, from its own customers, who ordered it.
+/// shop hit by a hired job hears who ordered it from its own customers, from the second day on and only from those of a
+/// faction that likes the shop well enough.
 public static class VersusGossip
 {
 	internal const string KEvent = "vs.gossip.event";
@@ -76,6 +80,12 @@ public static class VersusGossip
 
 	/// A hint about who hired a job: this chance at neutral standing with the customer's faction, a little more with more.
 	public static int HitChance = 60;
+
+	/// A hint about who hired a job needs this standing with the customer's faction.
+	public static int HitMinStanding = 20;
+
+	/// Lobby days after the outcome before customers hint at the buyer: never the morning right after.
+	public static int HitWaitDays = 1;
 
 	private const int KeepPerPlayer = 6;
 
@@ -166,6 +176,15 @@ public static class VersusGossip
 	}
 
 	private static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
+
+	private static bool Hintable(Hit h)
+	{
+		int num = LobbyDay - h.Msg.lobbyDay;
+		return h.Told < HitTellings && num >= HitWaitDays && num <= KeepDays;
+	}
+
+	/// A hint about a hit could be spoken today (to a customer of a faction that likes this shop enough).
+	internal static bool HintDue => hits.Any(Hintable);
 
 	/// Starts afresh for a new run.
 	private static void EnsureRun()
@@ -457,6 +476,7 @@ public static class VersusGossip
 				service = ((string)jObject["service"]) ?? "",
 				outcome = text3,
 				item = item,
+				price = ((int?)jObject["price"]) ?? 0,
 				lobbyDay = LobbyDay
 			});
 		}
@@ -496,6 +516,7 @@ public static class VersusGossip
 		});
 		HitsKnown++;
 		Log.Info("versus: our customers may hint who hired " + m.service + " against us (" + m.outcome + ")");
+		VersusIntel.OnHit(m);
 	}
 
 	// ---- The counter
@@ -533,15 +554,17 @@ public static class VersusGossip
 		}
 		string text = null;
 		bool flag2 = false;
-		Hit hit = hits.Where((Hit h) => h.Told < HitTellings && LobbyDay - h.Msg.lobbyDay <= KeepDays).LastOrDefault();
-		if (hit != null)
+		Hit hit = hits.Where(Hintable).LastOrDefault();
+		int num0 = VersusFixer.Standing(c.clientFaction);
+		if (hit != null && num0 >= HitMinStanding)
 		{
-			int num = Math.Max(30, Math.Min(90, HitChance + VersusFixer.Standing(c.clientFaction) / 5));
+			int num = Math.Max(30, Math.Min(90, HitChance + num0 / 5));
 			if (flag || rng.Next(100) < num)
 			{
 				text = HitLine(hit.Msg);
 				hit.Told++;
 				flag2 = true;
+				VersusIntel.Revealed(hit.Msg.job);
 			}
 		}
 		if (text == null && (flag || rng.Next(100) < Chance))
@@ -636,7 +659,7 @@ public static class VersusGossip
 		}
 	}
 
-	private static string Trade(string spec)
+	internal static string Trade(string spec)
 	{
 		switch (spec)
 		{
@@ -771,7 +794,7 @@ public static class VersusGossip
 		case "ul_advert":
 			return Lang.Trf("Seen fewer tourists lately? {0} has been paying people to send them elsewhere, I hear. Anyway...", text);
 		case "ul_informant":
-			return Lang.Trf("That market forecast you bought? I wouldn't trust it. I hear {0} paid someone to cook the numbers. Anyway...", text);
+			return Lang.Trf("That tip you bought from a dealer? I wouldn't trust it. I hear {0} paid someone to cook it. Anyway...", text);
 		default:
 			return Lang.Trf("I heard {0} has been paying people to make trouble for you. Anyway...", text);
 		}
