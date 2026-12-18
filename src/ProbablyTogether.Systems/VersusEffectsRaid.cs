@@ -225,9 +225,9 @@ public static class VersusEffectsRaid
 				Log.Info("versus: the raid broke a mod: " + displayName);
 				if (flag && store != null)
 				{
-					// Insured: a new one of the same mod on the counter.
-					store.AddDirectSellingItemToTable(identifier, isOwend: true);
-					store.AddNightLog(Lang.Trf("Your insurer replaced the broken {0}; it is on your counter.", displayName), "5c6f46");
+					// Insured: a new one of the same mod on the counter at the next opening.
+					VersusEffects.Replace(identifier, 0);
+					store.AddNightLog(Lang.Trf("Your insurer replaces the broken {0}; it will be on your counter in the morning.", displayName), "5c6f46");
 					Replaced++;
 				}
 			}

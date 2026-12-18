@@ -298,16 +298,8 @@ public static class VersusEffects
 				ps.StealItem(item);
 				if (flag)
 				{
-					try
-					{
-						ps.AddDirectSellingItemToTable(identifier, isOwend: true);
-						ps.AddNightLog(Lang.Trf("Your insurer replaced the stolen {0}; it is on your counter.", displayName), "5c6f46");
-					}
-					catch (Exception ex)
-					{
-						ps.playerCash += value;
-						Log.Warn("versus: the insurer could not replace " + identifier + " (" + ex.Message + "); paid " + value);
-					}
+					Replace(identifier, value);
+					ps.AddNightLog(Lang.Trf("Your insurer replaces the stolen {0}; it will be on your counter in the morning.", displayName), "5c6f46");
 				}
 				msgVsLoot.items.Add(new VsLootItem
 				{
@@ -614,9 +606,90 @@ public static class VersusEffects
 		}
 	}
 
-	/// The shutter opens: hired loot lands on the counter, marked stolen.
+	private static readonly List<KeyValuePair<string, int>> replacements = new List<KeyValuePair<string, int>>();
+
+	private static string ReplacementsFile => (Versus.RunFolder != null) ? (Versus.RunFolder + "/replacements.json") : null;
+
+	/// The insurer's replacement for an item lost in the night, put on the counter at the next opening.
+	internal static void Replace(string identifier, int value)
+	{
+		replacements.Add(new KeyValuePair<string, int>(identifier, value));
+		SaveReplacements();
+	}
+
+	private static void SaveReplacements()
+	{
+		try
+		{
+			if (ReplacementsFile != null)
+			{
+				File.WriteAllText(ReplacementsFile, new JArray(replacements.Select((KeyValuePair<string, int> r) => new JObject
+				{
+					["id"] = r.Key,
+					["value"] = r.Value
+				})).ToString());
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the insurer's replacements could not be kept: " + ex.Message);
+		}
+	}
+
+	internal static void LoadReplacements()
+	{
+		replacements.Clear();
+		try
+		{
+			if (ReplacementsFile != null && File.Exists(ReplacementsFile))
+			{
+				foreach (JToken item in JArray.Parse(File.ReadAllText(ReplacementsFile)))
+				{
+					replacements.Add(new KeyValuePair<string, int>((string)item["id"], ((int?)item["value"]) ?? 0));
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the insurer's replacements could not be read: " + ex.Message);
+		}
+	}
+
+	internal static int ReplacementsWaiting => replacements.Count;
+
+	internal static int ReplacementsDelivered;
+
+	private static void DeliverReplacements(PlayerStore ps)
+	{
+		if (replacements.Count == 0)
+		{
+			return;
+		}
+		foreach (KeyValuePair<string, int> item in replacements.ToList())
+		{
+			try
+			{
+				ps.AddDirectSellingItemToTable(item.Key, isOwend: true);
+				ReplacementsDelivered++;
+				Log.Info("versus: the insurer's " + item.Key + " is on our counter");
+			}
+			catch (Exception ex)
+			{
+				ps.playerCash += item.Value;
+				Log.Warn("versus: the insurer could not replace " + item.Key + " (" + ex.Message + "); paid " + item.Value);
+			}
+		}
+		replacements.Clear();
+		SaveReplacements();
+	}
+
+	/// The shutter opens: hired loot lands on the counter, marked stolen; the insurer's replacements too.
 	internal static void Deliver(PlayerStore ps)
 	{
+		if (ps != null)
+		{
+			DeliverReplacements(ps);
+		}
 		if (waiting.Count == 0 || ps == null)
 		{
 			return;
@@ -693,6 +766,7 @@ public static class VersusEffects
 		powerCut = false;
 		held.Clear();
 		waiting.Clear();
+		replacements.Clear();
 		LastOutcome = "";
 	}
 }
