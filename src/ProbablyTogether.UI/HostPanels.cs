@@ -45,6 +45,8 @@ internal static partial class HostPanels
 
 		public readonly Dictionary<string, Check> Checks = new Dictionary<string, Check>(StringComparer.Ordinal);
 
+		public readonly Dictionary<string, Picker> Pickers = new Dictionary<string, Picker>(StringComparer.Ordinal);
+
 		public TextMeshProUGUI Note;
 	}
 
@@ -276,6 +278,102 @@ internal static partial class HostPanels
 		return null;
 	}
 
+	/// A select over a few options, drawn with the game's field plates; its list opens below it.
+	internal sealed class Picker
+	{
+		public int Index;
+
+		public TextMeshProUGUI Text;
+
+		public RectTransform List;
+
+		public readonly List<TextMeshProUGUI> Options = new List<TextMeshProUGUI>();
+
+		public string[] Labels = new string[0];
+
+		public void Set(int index)
+		{
+			Index = Mathf.Clamp(index, 0, Labels.Length - 1);
+			Text.text = Labels[Index];
+			for (int i = 0; i < Options.Count; i++)
+			{
+				Options[i].color = (i == Index) ? NewGameStyle.BUTTON_HOVER : NewGameStyle.START_WITH;
+			}
+		}
+
+		public void Open(bool open)
+		{
+			if ((Object)(object)List != (Object)null)
+			{
+				List.gameObject.SetActive(open);
+				if (open)
+				{
+					List.SetAsLastSibling();
+				}
+			}
+		}
+	}
+
+	private const float ChoiceRow = 36f;
+
+	private static Image FieldPlate(Panel p, RectTransform parent, string name, float x, float y, float w, float h)
+	{
+		Image image = NewGameUIElements.NewImage(parent, name + "_bg", x, y, w, h, null, NewGameStyle.DIFF_CHECKBOX_BG, raycast: true);
+		Image image2 = NewGameUIElements.NewImage(parent, name + "_border", x, y, w, h, p.Frame.frame2Square, NewGameStyle.DIFF_CHECKBOX_BORDER);
+		image2.type = Image.Type.Sliced;
+		return image;
+	}
+
+	private static Picker Select(Panel p, string id, float x, float y, float width, string[] labels, int index)
+	{
+		Picker choice = new Picker
+		{
+			Labels = labels
+		};
+		p.Pickers[id] = choice;
+		RectTransform rectTransform = NewGameUIElements.NewRect(p.Body, "bellun_probably_together_" + id, x, y, width, ChoiceRow);
+		Image image = FieldPlate(p, rectTransform, "field", 0f, 0f, width, ChoiceRow);
+		choice.Text = NewGameUIElements.NewText(p.Frame, rectTransform, "text", 12f, 0f, width - 44f, ChoiceRow, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
+		choice.Text.raycastTarget = false;
+		// The game's "next" arrow, turned to point down.
+		Image image2 = NewGameUIElements.NewImage(rectTransform, "arrow", width - 28f, 10f, 16f, 16f, p.Frame.arrowNextNormal, NewGameStyle.BULLET);
+		image2.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+		image2.rectTransform.anchoredPosition += new Vector2(8f, -8f);
+		image2.rectTransform.localEulerAngles = new Vector3(0f, 0f, -90f);
+		Button button = image.gameObject.AddComponent<Button>();
+		button.targetGraphic = image;
+		button.onClick.AddListener(delegate
+		{
+			NewGameUIElements.PlayClick();
+			choice.Open(!choice.List.gameObject.activeSelf);
+		});
+		choice.List = NewGameUIElements.NewRect(p.Body, "bellun_probably_together_" + id + "_list", x, y + ChoiceRow + 2f, width, (float)labels.Length * ChoiceRow);
+		for (int i = 0; i < labels.Length; i++)
+		{
+			int pick = i;
+			Image image3 = FieldPlate(p, choice.List, "option" + i, 0f, (float)i * ChoiceRow, width, ChoiceRow);
+			TextMeshProUGUI textMeshProUGUI = NewGameUIElements.NewText(p.Frame, choice.List, "option" + i + "_text", 12f, (float)i * ChoiceRow, width - 24f, ChoiceRow, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
+			textMeshProUGUI.text = labels[i];
+			textMeshProUGUI.raycastTarget = false;
+			choice.Options.Add(textMeshProUGUI);
+			Button button2 = image3.gameObject.AddComponent<Button>();
+			button2.targetGraphic = image3;
+			ColorBlock colors = button2.colors;
+			colors.highlightedColor = new Color(1.6f, 1.6f, 1.6f, 1f);
+			colors.colorMultiplier = 2f;
+			button2.colors = colors;
+			button2.onClick.AddListener(delegate
+			{
+				NewGameUIElements.PlayClick();
+				choice.Set(pick);
+				choice.Open(open: false);
+			});
+		}
+		choice.Open(open: false);
+		choice.Set(index);
+		return choice;
+	}
+
 	internal static void OpenSetup(string password, int port, Action<string, int> onContinue)
 	{
 		Close(ref setup);
@@ -414,9 +512,18 @@ internal static partial class HostPanels
 
 		public int BedSeconds = 120;
 
-		/// The first shop owned outright wins; off: the best score on the last day.
-		public bool Buyout = true;
+		/// One of VictoryModes: how the run is won.
+		public string Mode = "buyout";
 	}
+
+	/// The ways a versus run is won, in the order the select shows them.
+	internal static readonly string[] VictoryModes = new string[2] { "buyout", "days" };
+
+	private static string[] VictoryLabels => new string[2]
+	{
+		Lang.Tr("Buyout race: the first shop owned outright"),
+		Lang.Tr("Best score on the last day")
+	};
 
 	/// A versus run: every player runs a shop of their own; the richest after the last day wins.
 	internal static void OpenVersus(VersusRules r, Action<VersusRules> onContinue)
@@ -434,8 +541,9 @@ internal static partial class HostPanels
 		Input(p, "max", Left, 304f, 120f, r.Players.ToString(CultureInfo.InvariantCulture), 1);
 		Label(p, "maxhint", 304f, Lang.Tr("1 to 4, you included."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
 		Rule(p, "rule1", 378f);
-		Checkbox(p, "buyout", 392f, Lang.Tr("Buyout race"), r.Buyout);
-		Label(p, "buyouthint", 426f, Lang.Tr("The first shop owned outright wins, at that day's bedtime. Off: the best score on the last day."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		Label(p, "victorylabel", 392f, Lang.Tr("Victory"));
+		Label(p, "victoryhint", 428f, Lang.Tr("A buyout is settled at that day's bedtime; the last day ends any run."), 18f, dim: true, 36f, wrap: false, Left + 584f, Width - 584f);
+		Select(p, "victory", Left, 428f, 560f, VictoryLabels, Math.Max(0, Array.IndexOf(VictoryModes, r.Mode)));
 		Label(p, "dayslabel", 470f, Lang.Tr("Last day"));
 		Input(p, "days", Left, 506f, 120f, r.Days.ToString(CultureInfo.InvariantCulture), 3);
 		Label(p, "dayshint", 506f, Lang.Tr("1 to 365. The run ends at that day's bedtime at the latest."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
@@ -455,7 +563,7 @@ internal static partial class HostPanels
 		VersusRules versusRules = new VersusRules
 		{
 			Name = Text(versus, "name").Trim(),
-			Buyout = versus.Checks.TryGetValue("buyout", out var value) ? value.On : true
+			Mode = versus.Pickers.TryGetValue("victory", out var value) ? VictoryModes[value.Index] : "buyout"
 		};
 		if (versusRules.Name.Length == 0)
 		{
