@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -201,6 +202,15 @@ public static class VersusMarket
 		return Lang.Trf("{0} shortage", typeDisplayName);
 	}
 
+	/// The newspaper's text for a custom shift: each kind of goods and how its price moves.
+	private static string PricesOf(List<VsMarketNeg> negs)
+	{
+		List<string> list = (from n in negs
+			where n != null && n.value != 0 && !string.IsNullOrEmpty(n.type)
+			select TypeHelper.GetTypeDisplayName(n.type) + " " + ((n.value > 0) ? "+" : "") + n.value.ToString(CultureInfo.InvariantCulture) + "%").ToList();
+		return Lang.Trf("Prices today: {0}.", string.Join(", ", list));
+	}
+
 	/// The game's own constructor for the id; a custom shift is built from its prices.
 	private static StoreEvent Create(MsgVsMarket m)
 	{
@@ -220,7 +230,7 @@ public static class VersusMarket
 			storeEvent.identifier = m.id;
 			storeEvent.newsName = text;
 			storeEvent.displayName = text;
-			storeEvent.newsDescription = text;
+			storeEvent.newsDescription = PricesOf(m.negs);
 			storeEvent.importance = 4;
 			storeEvent.cooldown = 0;
 			storeEvent.eventType = StoreEvent.EventType.NORMALE;

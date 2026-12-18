@@ -500,12 +500,12 @@ public static class VersusMood
 		if (now.state == "turmoil")
 		{
 			now.turmoilUntil = Math.Max(now.turmoilUntil, num);
-			VersusMarket.PriceShiftForAll(TurmoilShifts(p), startIn, EventDays, known: true, name: Lang.Tr("District in turmoil"), source: "mood" + num + "_");
+			VersusMarket.PriceShiftForAll(TurmoilShifts(p), startIn, EventDays, known: true, name: Lang.Tr("Turmoil prices"), source: "mood" + num + "_");
 		}
 		else
 		{
 			now.prosperityUntil = Math.Max(now.prosperityUntil, num);
-			VersusMarket.PriceShiftForAll(ProsperityShifts(p), startIn, EventDays, known: true, name: Lang.Tr("District boom"), source: "mood" + num + "_");
+			VersusMarket.PriceShiftForAll(ProsperityShifts(p), startIn, EventDays, known: true, name: Lang.Tr("Boom prices"), source: "mood" + num + "_");
 		}
 		Log.Info("versus: the district's " + now.state + " moves prices " + p + "% on lobby day " + num + " (mood " + now.mood + ")");
 	}
