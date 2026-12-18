@@ -559,6 +559,7 @@ public static class Versus
 		value.state = "starting";
 		ReadCopyRecord(value);
 		boardDirty = true;
+		VersusEffects.OnJoined(p);
 	}
 
 	internal static void OnLeft(PlayerInfo p)
@@ -651,6 +652,7 @@ public static class Versus
 		startValue = -1;
 		stockAt = -10f;
 		VersusFixer.Reset();
+		VersusEffects.Reset();
 	}
 
 	// ---- Frames
@@ -969,7 +971,7 @@ public static class Versus
 		return !DayNightOuting.IsOut;
 	}
 
-	private static void SendStatus(bool force)
+	internal static void SendStatus(bool force)
 	{
 		MsgVsStatus msgVsStatus = ReadStatus();
 		string text = Wire.Encode(KStatus, msgVsStatus, out var json) != null ? json : "";
@@ -1183,6 +1185,11 @@ public static class Versus
 		localReady = false;
 		nightPending = true;
 		nightFromDay = Game.Day;
+		// The board with the new day may come after this; the day is known now.
+		if (Rules != null && !Net.LinkServer && Rules.lobbyDay <= m.day)
+		{
+			Rules.lobbyDay = m.day + 1;
+		}
 		closeWaitUntil = -1f;
 		Log.Info("versus: bedtime of lobby day " + m.day + (m.timeout ? " (the timer ran out)" : "") + ": our day " + nightFromDay + " ends");
 		if (m.timeout)
@@ -1242,6 +1249,7 @@ public static class Versus
 		}
 		nightPending = false;
 		closeWaitUntil = -1f;
+		VersusEffects.NightStarts();
 		NightAllowed = true;
 		try
 		{
@@ -1556,6 +1564,7 @@ public static class Versus
 				shopUp = true;
 				Log.Info("versus: our own shop is up (" + Game.Store.startType.ToString() + ", day " + Game.Day + ", cash " + Game.Store.playerCash + ", slot " + Game.Store.saveSlotId + ")");
 				VersusFixer.LoadJobs();
+				VersusEffects.LoadWaiting();
 				VersusFixerPhone.Ensure();
 				SendStatus(force: true);
 				if (Game.Store.saveSlotId >= 0 && File.Exists(Paths.Under(SaveFiles.Slot(Game.Store.saveSlotId))))

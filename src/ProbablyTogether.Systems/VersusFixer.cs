@@ -280,6 +280,8 @@ public static class VersusFixer
 		PlayerStore store = Game.Store;
 		store.playerCash -= fixerService.price;
 		waiting[fixerService.id] = target;
+		// The host judges the hire by this copy's status: it goes first, with today's standing in it.
+		Versus.SendStatus(force: true);
 		Log.Info("versus: hiring " + fixerService.id + " against " + Net.PlayerName(target) + " for " + fixerService.price + "; cash now " + store.playerCash);
 		Versus.ToHost(KHire, new MsgVsHire
 		{
@@ -296,6 +298,10 @@ public static class VersusFixer
 		{
 			ServerHire(player, Wire.To<MsgVsHire>(d));
 		}
+		else if (kind == VersusEffects.KLoot)
+		{
+			VersusEffects.ServerLoot(player, Wire.To<MsgVsLoot>(d));
+		}
 	}
 
 	internal static void OnClientFrame(string kind, JToken d)
@@ -307,6 +313,9 @@ public static class VersusFixer
 			break;
 		case KJob:
 			OnJob(Wire.To<MsgVsJob>(d));
+			break;
+		case VersusEffects.KLoot:
+			VersusEffects.OnLoot(Wire.To<MsgVsLoot>(d));
 			break;
 		}
 	}
@@ -346,7 +355,10 @@ public static class VersusFixer
 			["lobbyDay"] = lobbyDay,
 			["service"] = fixerService.id,
 			["buyer"] = vsRow.name,
+			["buyerId"] = buyer,
+			["buyerSteam"] = vsRow.steam.ToString(CultureInfo.InvariantCulture),
 			["target"] = vsRow2.name,
+			["targetId"] = vsRow2.player,
 			["price"] = fixerService.price
 		});
 		HiresOk++;
@@ -516,6 +528,30 @@ public static class VersusFixer
 		{
 			Log.Warn("versus: the jobs against us could not be read: " + ex.Message);
 		}
+	}
+
+	/// The jobs against this shop so far, for tonight; they leave the list.
+	internal static List<MsgVsJob> TakeJobs()
+	{
+		List<MsgVsJob> result = new List<MsgVsJob>(jobs);
+		jobs.Clear();
+		SaveJobs();
+		return result;
+	}
+
+	/// A job back on the list, for a later night.
+	internal static void KeepJob(MsgVsJob job)
+	{
+		if (job != null && !jobs.Any((MsgVsJob j) => j.id == job.id))
+		{
+			jobs.Add(job);
+			SaveJobs();
+		}
+	}
+
+	internal static JObject HireRecord(string id)
+	{
+		return hires.FirstOrDefault((JObject h) => (string)h["id"] == id);
 	}
 
 	internal static JArray HiresRecord()

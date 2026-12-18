@@ -1,0 +1,606 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+using Newtonsoft.Json.Linq;
+using Lang = ProbablyTogether.UI.Lang;
+
+namespace ProbablyTogether.Systems;
+
+public sealed class VsLootItem
+{
+	public Subtree item;
+
+	public string name = "";
+
+	public int value;
+
+	public int heat;
+}
+
+/// What a hired job did on its target's night; the host passes the items on to the buyer.
+public sealed class MsgVsLoot
+{
+	public string job = "";
+
+	public string service = "";
+
+	/// stolen, nothing, stopped:alarm, stopped:cartel, stopped:alert; or done for a job that takes nothing.
+	public string outcome = "";
+
+	public List<VsLootItem> items = new List<VsLootItem>();
+
+	/// The buyer, filled in by the host.
+	public int buyer;
+
+	public string target = "";
+}
+
+/// Versus: what the fixer's jobs do. They run on the target's own copy, inside the game's own night handlers; a theft's
+/// items go through the host to the buyer, whose game puts them on the counter at the next opening.
+public static class VersusEffects
+{
+	internal const string KLoot = "vs.fx.loot";
+
+	private const string Red = "9c3738";
+
+	// Target: the jobs this night runs.
+	private static readonly List<MsgVsJob> tonight = new List<MsgVsJob>();
+
+	private static bool powerCut;
+
+	// Host: loot for a buyer who is not connected, by Steam id.
+	private static readonly Dictionary<ulong, List<MsgVsLoot>> held = new Dictionary<ulong, List<MsgVsLoot>>();
+
+	// Buyer: loot waiting for the next opening.
+	private static readonly List<MsgVsLoot> waiting = new List<MsgVsLoot>();
+
+	internal static int Thefts;
+
+	internal static int Stopped;
+
+	internal static int Vandalised;
+
+	internal static int PowerCuts;
+
+	internal static int Delivered;
+
+	internal static string LastOutcome = "";
+
+	internal static bool PowerCutTonight => powerCut;
+
+	internal static bool IsTheft(string service)
+	{
+		return service == "bm_petty_thief" || service == "bm_burglar" || service == "bm_crew";
+	}
+
+	/// The target's night starts: the jobs it has now are done tonight.
+	internal static void NightStarts()
+	{
+		tonight.Clear();
+		done.Clear();
+		tonight.AddRange(VersusFixer.TakeJobs());
+		powerCut = tonight.Any((MsgVsJob j) => j.service == "rev_power");
+		if (tonight.Count > 0)
+		{
+			Log.Info("versus: tonight's jobs against us: " + string.Join(", ", tonight.Select((MsgVsJob j) => j.service)));
+		}
+	}
+
+	/// The morning: nothing of the night stays on.
+	internal static void DayStarts()
+	{
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => !IsTheft(j.service) && j.service != "bm_vandal" && j.service != "rev_power"))
+		{
+			// Jobs whose effect is not built yet are kept for when it is.
+			VersusFixer.KeepJob(item);
+		}
+		tonight.Clear();
+		powerCut = false;
+	}
+
+	// ---- Theft (PlayerStore.HandleInsurance)
+
+	private static readonly HashSet<string> done = new HashSet<string>(StringComparer.Ordinal);
+
+	internal static void RunThefts(PlayerStore ps)
+	{
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => IsTheft(j.service) && done.Add(j.id)).ToList())
+		{
+			MsgVsLoot msgVsLoot = Theft(ps, item);
+			Versus.ToHost(KLoot, msgVsLoot);
+		}
+	}
+
+	private static MsgVsLoot Theft(PlayerStore ps, MsgVsJob job)
+	{
+		MsgVsLoot msgVsLoot = new MsgVsLoot
+		{
+			job = job.id,
+			service = job.service
+		};
+		try
+		{
+			string text = Defence(ps, job.service);
+			if (text != null)
+			{
+				Stopped++;
+				msgVsLoot.outcome = "stopped:" + text;
+				LastOutcome = msgVsLoot.outcome;
+				Log.Info("versus: hired thieves (" + job.service + ") stopped by " + text);
+				return msgVsLoot;
+			}
+			bool isSecurityAlarmActive = ps.isSecurityAlarmActive;
+			List<GameItem> list = Pick(ps, job.service);
+			if (list.Count == 0)
+			{
+				msgVsLoot.outcome = "nothing";
+				LastOutcome = msgVsLoot.outcome;
+				ps.AddNightLog(Lang.Tr("Thieves broke in, but found nothing worth taking."), Red);
+				Log.Info("versus: hired thieves (" + job.service + ") found nothing to take");
+				return msgVsLoot;
+			}
+			bool flag = StoreService.GetInsuranceService()?.isUsing ?? false;
+			foreach (GameItem item in list)
+			{
+				string identifier = item.identifier;
+				string displayName = item.GetDisplayName();
+				int value = (int)Math.Max(0L, item.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L));
+				Subtree subtree = Items.Encode(item);
+				if (subtree == null)
+				{
+					continue;
+				}
+				if (isSecurityAlarmActive)
+				{
+					NightLog.BurglaryAlarmFailed(displayName);
+				}
+				else
+				{
+					NightLog.BurglaryNoAlarm(displayName);
+				}
+				ps.StealItem(item);
+				if (flag)
+				{
+					try
+					{
+						ps.AddDirectSellingItemToTable(identifier, isOwend: true);
+						ps.AddNightLog(Lang.Trf("Your insurer replaced the stolen {0}; it is on your counter.", displayName), "5c6f46");
+					}
+					catch (Exception ex)
+					{
+						ps.playerCash += value;
+						Log.Warn("versus: the insurer could not replace " + identifier + " (" + ex.Message + "); paid " + value);
+					}
+				}
+				msgVsLoot.items.Add(new VsLootItem
+				{
+					item = subtree,
+					name = displayName,
+					value = value,
+					heat = Heat(isSecurityAlarmActive, flag)
+				});
+			}
+			msgVsLoot.outcome = "stolen";
+			Thefts++;
+			LastOutcome = "stolen " + msgVsLoot.items.Count;
+			Log.Info("versus: hired thieves (" + job.service + ") took " + string.Join(", ", msgVsLoot.items.Select((VsLootItem i) => i.name + " (" + i.value + ")")) + (flag ? "; the insurer replaces them" : ""));
+		}
+		catch (Exception ex2)
+		{
+			msgVsLoot.outcome = "nothing";
+			Log.Error("versus: a hired theft threw: " + ex2);
+		}
+		return msgVsLoot;
+	}
+
+	/// What stops the thieves: cartel protection, the Alert perk, or the alarm (a burglar beats it more often).
+	private static string Defence(PlayerStore ps, string service)
+	{
+		if (StoreService.GetCartelProtectionService()?.isUsing ?? false)
+		{
+			ps.AddNightLog(Lang.Tr("The cartel's men turned a crew of thieves away from your door."), "5c6f46");
+			return "cartel";
+		}
+		if (StartingPerk.IsAlert())
+		{
+			ps.AddNightLog(Lang.Tr("You woke up to thieves at the door and chased them off."), "5c6f46");
+			return "alert";
+		}
+		if (ps.isSecurityAlarmActive)
+		{
+			int num = MachineAlarm.GetAlarmeStopRate() + 1;
+			if (service == "bm_burglar")
+			{
+				num /= 2;
+			}
+			if (RNG.Roll(num))
+			{
+				NightLog.BurglaryAlarmStopped();
+				return "alarm";
+			}
+		}
+		return null;
+	}
+
+	/// Petty thief: one item under 70. Burglar: one from the most valuable third of those up to 400.
+	/// Crew: two or three, each up to 1000, from the most valuable half.
+	private static List<GameItem> Pick(PlayerStore ps, string service)
+	{
+		List<KeyValuePair<GameItem, long>> list = (from i in ps.GetAllRepoEligibleItems()
+			where i != null
+			select new KeyValuePair<GameItem, long>(i, i.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L)) into p
+			where p.Value > 0
+			select p).ToList();
+		List<GameItem> list2 = new List<GameItem>();
+		switch (service)
+		{
+		case "bm_petty_thief":
+		{
+			List<KeyValuePair<GameItem, long>> list5 = list.Where((KeyValuePair<GameItem, long> p) => p.Value < 70).ToList();
+			if (list5.Count > 0)
+			{
+				list2.Add(list5[RNG.GetRandomInt(0, list5.Count - 1)].Key);
+			}
+			break;
+		}
+		case "bm_burglar":
+		{
+			List<KeyValuePair<GameItem, long>> list4 = (from p in list
+				where p.Value <= 400
+				orderby p.Value descending
+				select p).ToList();
+			list4 = list4.Take(Math.Max(1, (list4.Count + 2) / 3)).ToList();
+			if (list4.Count > 0)
+			{
+				list2.Add(list4[RNG.GetRandomInt(0, list4.Count - 1)].Key);
+			}
+			break;
+		}
+		case "bm_crew":
+		{
+			List<KeyValuePair<GameItem, long>> list3 = (from p in list
+				where p.Value <= 1000
+				orderby p.Value descending
+				select p).ToList();
+			list3 = list3.Take(Math.Max(3, (list3.Count + 1) / 2)).ToList();
+			int num = RNG.GetRandomInt(2, 3);
+			while (list2.Count < num && list3.Count > 0)
+			{
+				int randomInt = RNG.GetRandomInt(0, list3.Count - 1);
+				GameItem key = list3[randomInt].Key;
+				list3.RemoveAt(randomInt);
+				// An item inside one already taken goes with it.
+				if (!list2.Any((GameItem t) => IsInside(key, t)))
+				{
+					list2.RemoveAll((GameItem t) => IsInside(t, key));
+					list2.Add(key);
+				}
+			}
+			break;
+		}
+		}
+		return list2;
+	}
+
+	private static bool IsInside(GameItem item, GameItem container)
+	{
+		return GraphUtils.FindAllChildrenType<GameItem>((GraphNodeStorage)(object)container, (Func<GameItem, bool>)null, (Func<GameItem, bool>)null).Contains(item);
+	}
+
+	/// About half the time found at an inspection; more when the theft got past an alarm or an insured shop, and
+	/// when the victim stands well with Security.
+	private static int Heat(bool beatAlarm, bool insured)
+	{
+		int num = 50;
+		if (beatAlarm)
+		{
+			num += 15;
+		}
+		if (insured)
+		{
+			num += 10;
+		}
+		num += Math.Max(0, Math.Min(20, VersusFixer.Standing(VersusFixer.Security) / 5));
+		return Math.Min(100, num);
+	}
+
+	// ---- Vandal (PlayerStore.HandleVandalism) and power cut (PlayerStore.UpdatePowerState)
+
+	internal static void RunVandal(PlayerStore ps)
+	{
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => j.service == "bm_vandal" && done.Add(j.id)).ToList())
+		{
+			if (!ps.isVandalized)
+			{
+				ps.isVandalized = true;
+				ps.daySinceLastVandalism = 0;
+				ps.AddNightLog(Lang.Tr("Vandals hit your shop in the night."), Red);
+			}
+			Vandalised++;
+			LastOutcome = "vandalised";
+			Log.Info("versus: hired vandals hit our shop");
+			Versus.ToHost(KLoot, new MsgVsLoot
+			{
+				job = item.id,
+				service = item.service,
+				outcome = "done"
+			});
+		}
+	}
+
+	internal static void ApplyPowerCut(PlayerStore ps)
+	{
+		if (!powerCut || StartingPerk.IsMakeshiftReactor())
+		{
+			return;
+		}
+		if (ps.isPowerOn)
+		{
+			ps.isPowerOn = false;
+		}
+	}
+
+	internal static void ReportPowerCut(PlayerStore ps)
+	{
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => j.service == "rev_power" && done.Add(j.id)).ToList())
+		{
+			bool flag = StartingPerk.IsMakeshiftReactor();
+			if (!flag)
+			{
+				PowerCuts++;
+				ps.AddNightLog(Lang.Tr("Someone cut your shop off the grid tonight."), Red);
+			}
+			LastOutcome = flag ? "power cut: on the reactor" : "power cut";
+			Log.Info("versus: hired power cut " + (flag ? "did nothing: our shop runs on its own reactor" : "took our grid power for the night"));
+			Versus.ToHost(KLoot, new MsgVsLoot
+			{
+				job = item.id,
+				service = item.service,
+				outcome = flag ? "nothing" : "done"
+			});
+		}
+	}
+
+	// ---- Host: on to the buyer
+
+	internal static void ServerLoot(int from, MsgVsLoot m)
+	{
+		if (m == null)
+		{
+			return;
+		}
+		JObject jObject = VersusFixer.HireRecord(m.job);
+		if (jObject == null || ((int?)jObject["targetId"]) != from)
+		{
+			Log.Warn("versus: loot for an unknown job " + m.job + " from " + Net.PlayerName(from));
+			return;
+		}
+		jObject["outcome"] = m.outcome;
+		jObject["taken"] = new JArray(m.items.Select((VsLootItem i) => i.name + " (" + i.value + ")"));
+		int num = ((int?)jObject["buyerId"]) ?? 0;
+		ulong.TryParse(((string)jObject["buyerSteam"]) ?? "", out var result);
+		m.buyer = num;
+		m.target = ((string)jObject["target"]) ?? "";
+		Versus.RunChanged();
+		Log.Info("versus: job " + m.job + " (" + m.service + ") against " + m.target + ": " + m.outcome + ((m.items.Count > 0) ? (", " + m.items.Count + " item(s) for " + jObject["buyer"]) : ""));
+		if (Server.ByPlayer.ContainsKey(num))
+		{
+			Versus.ToPlayer(num, KLoot, m);
+		}
+		else
+		{
+			if (!held.TryGetValue(result, out var value))
+			{
+				value = new List<MsgVsLoot>();
+				held[result] = value;
+			}
+			value.Add(m);
+		}
+	}
+
+	internal static void OnJoined(PlayerInfo p)
+	{
+		if (p != null && held.TryGetValue(p.SteamId, out var value))
+		{
+			held.Remove(p.SteamId);
+			foreach (MsgVsLoot item in value)
+			{
+				item.buyer = p.Id;
+				Versus.ToPlayer(p.Id, KLoot, item);
+			}
+		}
+	}
+
+	// ---- Buyer: the counter at the next opening
+
+	internal static void OnLoot(MsgVsLoot m)
+	{
+		if (m == null)
+		{
+			return;
+		}
+		FixerService fixerService = VersusFixer.Find(m.service);
+		string text = Lang.Tr(fixerService?.title ?? m.service);
+		if (m.outcome == "stolen" && m.items.Count > 0)
+		{
+			waiting.Add(m);
+			SaveWaiting();
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} paid off. It will be on your counter when you open.", text, m.target), "versus");
+		}
+		else if (m.outcome.StartsWith("stopped", StringComparison.Ordinal))
+		{
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} was stopped.", text, m.target), "versus");
+		}
+		else if (m.outcome == "nothing")
+		{
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} came to nothing.", text, m.target), "versus");
+		}
+		else
+		{
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} is done.", text, m.target), "versus");
+		}
+		LastOutcome = "buyer: " + m.outcome;
+		Log.Info("versus: our job " + m.job + " (" + m.service + ") against " + m.target + ": " + m.outcome);
+		PlayerStore store = Game.Store;
+		if (store != null && (int)store.storeState == 1)
+		{
+			Deliver(store);
+		}
+	}
+
+	/// The shutter opens: hired loot lands on the counter, marked stolen.
+	internal static void Deliver(PlayerStore ps)
+	{
+		if (waiting.Count == 0 || ps == null)
+		{
+			return;
+		}
+		foreach (MsgVsLoot item in waiting.ToList())
+		{
+			foreach (VsLootItem item2 in item.items)
+			{
+				try
+				{
+					GameItem gameItem = Items.Decode(item2.item);
+					if (gameItem == null)
+					{
+						ps.playerCash += item2.value;
+						Log.Warn("versus: " + item2.name + " did not unpack; its value " + item2.value + " instead");
+						continue;
+					}
+					Outings.Renumber(gameItem);
+					ps.AddDirectSellingItemToTable(gameItem, isOwend: true, isStolen: true, ignorePerk: false, item2.heat);
+					StolenHelper.SetHeat(gameItem, item2.heat);
+					Delivered++;
+					Log.Info("versus: " + item2.name + " is on our counter (hot " + item2.heat + ")");
+				}
+				catch (Exception ex)
+				{
+					ps.playerCash += item2.value;
+					Log.Error("versus: putting " + item2.name + " on our counter threw (its value " + item2.value + " instead): " + ex);
+				}
+			}
+			waiting.Remove(item);
+		}
+		SaveWaiting();
+	}
+
+	private static string WaitingFile => (Versus.RunFolder != null) ? (Versus.RunFolder + "/loot.json") : null;
+
+	private static void SaveWaiting()
+	{
+		try
+		{
+			if (WaitingFile != null)
+			{
+				File.WriteAllText(WaitingFile, JArray.FromObject(waiting, Wire.Serializer).ToString());
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the loot waiting for our counter could not be kept: " + ex.Message);
+		}
+	}
+
+	internal static void LoadWaiting()
+	{
+		waiting.Clear();
+		try
+		{
+			if (WaitingFile != null && File.Exists(WaitingFile))
+			{
+				waiting.AddRange(JArray.Parse(File.ReadAllText(WaitingFile)).ToObject<List<MsgVsLoot>>(Wire.Serializer) ?? new List<MsgVsLoot>());
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the loot waiting for our counter could not be read: " + ex.Message);
+		}
+	}
+
+	internal static int Waiting => waiting.Sum((MsgVsLoot l) => l.items.Count);
+
+	internal static void Reset()
+	{
+		tonight.Clear();
+		powerCut = false;
+		held.Clear();
+		waiting.Clear();
+		LastOutcome = "";
+	}
+}
+
+[HarmonyPatch(typeof(PlayerStore), "HandleInsurance")]
+internal static class VersusTheftPatch
+{
+	private static void Prefix(PlayerStore __instance)
+	{
+		if (Net.Versus)
+		{
+			VersusEffects.RunThefts(__instance);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(PlayerStore), "HandleVandalism")]
+internal static class VersusVandalPatch
+{
+	private static void Postfix(PlayerStore __instance)
+	{
+		if (Net.Versus)
+		{
+			VersusEffects.RunVandal(__instance);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(PlayerStore), "UpdatePowerState")]
+internal static class VersusPowerStatePatch
+{
+	private static void Postfix(PlayerStore __instance)
+	{
+		if (Net.Versus && VersusEffects.PowerCutTonight)
+		{
+			VersusEffects.ApplyPowerCut(__instance);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(PlayerStore), "HandlePower")]
+internal static class VersusPowerReportPatch
+{
+	private static void Postfix(PlayerStore __instance)
+	{
+		if (Net.Versus && VersusEffects.PowerCutTonight)
+		{
+			VersusEffects.ReportPowerCut(__instance);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(PlayerStore), "BeginDay")]
+internal static class VersusDayBeginsPatch
+{
+	private static void Postfix()
+	{
+		if (Net.Versus)
+		{
+			VersusEffects.DayStarts();
+		}
+	}
+}
+
+[HarmonyPatch(typeof(StoreShutterButton), "OnShutterDoorOpenMorning")]
+internal static class VersusLootDeliveryPatch
+{
+	private static void Postfix()
+	{
+		if (Net.Versus)
+		{
+			VersusEffects.Deliver(Game.Store);
+		}
+	}
+}
