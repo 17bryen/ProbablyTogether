@@ -2,6 +2,7 @@
 game/
 game-*/
 # What the tests write.
+run/
 data/
 logs/
 shots/
