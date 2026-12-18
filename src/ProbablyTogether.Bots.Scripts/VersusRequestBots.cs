@@ -1,0 +1,258 @@
+using System;
+using System.IO;
+using System.Linq;
+using ProbablyTogether.Systems;
+using UnityEngine;
+
+namespace ProbablyTogether.Bots.Scripts;
+
+/// Versus requests: both shops have Joe Wild's Marketplace Requests. The player posts two requests from the PC board's
+/// card and the posting window, paying each tax and the held offer: 2 toilet paper at 150% for 3 days, 1 processed meat
+/// at its value for 1 day. The first shows on the host's own PC board as a StoreRequest naming the player; the host fills
+/// it with the game's own card button and is paid the offer; the toilet paper lands on the player's open counter. The
+/// second expires at the first bedtime: its offer comes back, its tax does not.
+public abstract class VersusRequestBase : VersusEffectsBase
+{
+	protected const string WantedA = "toilet_paper";
+
+	protected const int CountA = 2;
+
+	protected const int PercentA = 150;
+
+	protected const int DaysA = 3;
+
+	protected const string WantedB = "processed_meat";
+
+	protected const int DaysB = 1;
+
+	protected static string Qx => VersusRequests.Describe() + "; window " + ProbablyTogether.UI.VersusRequestWindow.IsOpen + " (opened " + ProbablyTogether.UI.VersusRequestWindow.Opened + "), cash " + (BotProbes.InShop ? DayNightBotBase.Ps.playerCash : 0) + ", unlocked " + (BotProbes.InShop && VersusRequests.Unlocked()) + "; " + Where;
+
+	/// The offer the window makes at a percent of the item's value, as the host's board must show it.
+	protected static int OfferAt(string kind, int count, int percent)
+	{
+		VsReqKind vsReqKind = VersusRequests.KindOf(kind);
+		if (vsReqKind == null)
+		{
+			return -1;
+		}
+		int value = (int)Math.Round((double)VersusRequests.Base(vsReqKind, count) * (double)percent / 100.0, MidpointRounding.AwayFromZero);
+		return Mathf.Clamp(value, VersusRequests.MinOffer(vsReqKind, count), VersusRequests.MaxOffer(vsReqKind, count));
+	}
+
+	protected static int Owned(string kind)
+	{
+		EmporiumEntry instance = EmporiumEntry.Instance;
+		if (instance == null)
+		{
+			return -1;
+		}
+		return instance.GetAllOwnedItems().Count((GameItem i) => i != null && i.identifier == kind);
+	}
+
+	protected static int OnCounter(string kind)
+	{
+		GameGridInventory gameGridInventory = (EmporiumEntry.Instance == null) ? null : EmporiumEntry.Instance.frontInvinvElement;
+		if (gameGridInventory == null)
+		{
+			return -1;
+		}
+		return gameGridInventory.childItems.Count((GameItem i) => i != null && i.identifier == kind && GeneralHelper.IsItemOwned(i));
+	}
+
+	protected void UnlockRequests()
+	{
+		Do("joe-wild's-marketplace-requests", delegate
+		{
+			NetworkUpgrade networkUpgrade = DayNightBotBase.Ps.networkUpgrade[VersusRequests.Upgrade];
+			if (!networkUpgrade.IsUnlocked())
+			{
+				networkUpgrade.Unlock();
+			}
+			DayNightBotBase.Ps.playerCash = 5000;
+			return "unlocked " + networkUpgrade.IsUnlocked() + ", pc screen " + StoreUIManager.Instance.pcScreenObject.activeSelf + ", cash " + DayNightBotBase.Ps.playerCash;
+		});
+		Check("the-upgrade-is-ours", () => VersusRequests.Unlocked() && StoreUIManager.Instance.pcScreenObject.activeSelf, () => Qx);
+	}
+
+	protected static string Board()
+	{
+		return string.Join(", ", (DayNightBotBase.Ps?.storeRequests ?? new System.Collections.Generic.List<StoreRequest>()).Select((StoreRequest r) => r.id + " '" + r.requesterName + "' " + r.requiredItemCount + " " + r.requiredItem + " for " + r.creditReward + " (" + r.duration + "d)"));
+	}
+
+	protected static string HostFile => Versus.RunFolder + "/requests.json";
+
+	protected static string HostRecord => File.Exists(HostFile) ? File.ReadAllText(HostFile) : "";
+}
+
+public sealed class VersusRequestHost : VersusRequestBase
+{
+	public override string Name => "vs-qh";
+
+	public override float TimeoutSeconds => 900f;
+
+	private int offerA;
+
+	private int cashBefore;
+
+	private int ownedBefore;
+
+	private StoreRequest A => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedA);
+
+	private StoreRequest B => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedB);
+
+	protected override void Build()
+	{
+		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
+		SoloChecks();
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
+		UnlockRequests();
+		Do("two-toilet-paper-in-our-shop", delegate
+		{
+			string text = "";
+			for (int i = 0; i < CountA; i++)
+			{
+				GameItem gameItem = ItemSpawner.Spawn(WantedA);
+				if (gameItem == null)
+				{
+					return "the game made no " + WantedA;
+				}
+				GeneralHelper.SetItemOwned(gameItem, true);
+				GraphUtils.EmporiumTryAdd(gameItem);
+				text += (gameItem.parentInventory != null) ? " in" : " did not fit";
+			}
+			offerA = OfferAt(WantedA, CountA, PercentA);
+			return WantedA + ":" + text + "; owned " + Owned(WantedA) + "; the offer should be " + offerA;
+		});
+		Check("enough-to-fill-and-an-offer-to-expect", () => Owned(WantedA) >= CountA && offerA > 0, () => "owned " + Owned(WantedA) + ", offer " + offerA);
+		WaitFor("the-player's-request-is-on-our-own-pc-board", 180f, () => A != null, () => Board() + "; " + Qx);
+		Check("a-storerequest-naming-the-player", delegate
+		{
+			StoreRequest a = A;
+			return a != null && DayNightBotBase.Ps.storeRequests.Contains(a) && Rival != null && a.requesterName == Rival.name && a.requiredItemCount == CountA && a.creditReward == offerA && a.duration == DaysA && a.reputationReward == 0;
+		}, () => Board() + "; rival " + Rival?.name + ", offer expected " + offerA);
+		WaitFor("the-second-request-is-there-too", 60f, () => B != null && B.duration == DaysB, () => Board());
+		Check("we-can-fill-the-first", () => A.CanFillRequest(), () => "owned " + Owned(WantedA) + "; " + Board());
+		Do("fill-it-with-the-game's-card-button", delegate
+		{
+			cashBefore = DayNightBotBase.Ps.playerCash;
+			ownedBefore = Owned(WantedA);
+			PCUIManager.Instance.OpenUI();
+			StoreRequest a = A;
+			StoreRequestElement storeRequestElement = PCUIManager.Instance.gridLayout.GetComponentsInChildren<StoreRequestElement>(true).FirstOrDefault((StoreRequestElement e) => e.storeRequest == a);
+			if (storeRequestElement == null)
+			{
+				return "no card for " + a.id + " on the board; post card " + VersusRequests.PostCardShown;
+			}
+			if (!storeRequestElement.acceptButton.interactable)
+			{
+				return "the card's button is off";
+			}
+			storeRequestElement.acceptButton.onClick.Invoke();
+			return "pressed; cash " + cashBefore + " -> " + DayNightBotBase.Ps.playerCash + ", owned " + ownedBefore + " -> " + Owned(WantedA);
+		});
+		Check("paid-the-offer-and-the-goods-are-gone", () => DayNightBotBase.Ps.playerCash == cashBefore + offerA && Owned(WantedA) == ownedBefore - CountA && A == null, () => "cash " + DayNightBotBase.Ps.playerCash + " (before " + cashBefore + ", offer " + offerA + "), owned " + Owned(WantedA) + " (before " + ownedBefore + "); " + Board());
+		Check("the-board-had-our-post-card", () => VersusRequests.PostCardShown, () => Qx);
+		WaitFor("the-host-took-our-fill", 30f, () => VersusRequests.Filled == 1 && VersusRequests.HostFilled == 1 && VersusRequests.FilledCash == offerA, () => Qx);
+		Check("the-run-records-it-filled", () => HostRecord.Contains("\"state\": \"filled\""), () => HostFile);
+		Do("close-the-pc", delegate
+		{
+			PCUIManager.Instance.HideUI();
+			return "closed";
+		});
+		WaitFor("the-items-went-to-the-player", 60f, () => HostRecord.Contains("\"done\": true"), () => HostFile);
+		CloseAndGoToBed("night1");
+		WaitFor("the-second-expired-at-the-bedtime", 180f, () => VersusRequests.HostExpired == 1 && Versus.Rules.lobbyDay == 2, () => Qx);
+		Check("the-run-records-it-expired", () => HostRecord.Contains("\"state\": \"expired\""), () => HostFile);
+		WaitFor("gone-from-our-board-in-the-morning", 120f, () => DayNightBotBase.Day == 2 && B == null && VersusRequests.Open.Count == 0, () => Board() + "; " + Qx);
+		Check("nothing-expired-twice", () => VersusRequests.HostExpired == 1 && VersusRequests.HostPosted == 2, () => Qx);
+	}
+}
+
+public sealed class VersusRequestB : VersusRequestBase
+{
+	public override string Name => "vs-qb";
+
+	public override float TimeoutSeconds => 900f;
+
+	private int cash0;
+
+	private int offerA;
+
+	private int taxA;
+
+	private int offerB;
+
+	private int taxB;
+
+	private int counterBefore;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		SoloChecks();
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
+		UnlockRequests();
+		Do("open-the-pc", delegate
+		{
+			counterBefore = OnCounter(WantedA);
+			PCUIManager.Instance.OpenUI();
+			return "post card " + VersusRequests.PostCardShown + "; counter has " + counterBefore + " " + WantedA;
+		});
+		Check("the-board-has-the-post-card", () => VersusRequests.PostCardShown, () => Qx);
+		Do("press-post", delegate
+		{
+			VersusRequests.PressPostCard();
+			return Qx;
+		});
+		WaitFor("the-posting-window-is-up", 15f, () => ProbablyTogether.UI.VersusRequestWindow.IsOpen && !PCUIManager.Instance.panel.activeSelf, () => Qx);
+		Do("two-toilet-paper-at-150-percent-for-3-days", delegate
+		{
+			ProbablyTogether.UI.VersusRequestWindow.Choose(WantedA);
+			ProbablyTogether.UI.VersusRequestWindow.SetCount(CountA);
+			ProbablyTogether.UI.VersusRequestWindow.SetPercent(PercentA);
+			ProbablyTogether.UI.VersusRequestWindow.SetDays(DaysA);
+			offerA = ProbablyTogether.UI.VersusRequestWindow.Offer;
+			taxA = ProbablyTogether.UI.VersusRequestWindow.Tax;
+			cash0 = DayNightBotBase.Ps.playerCash;
+			return (ProbablyTogether.UI.VersusRequestWindow.Confirm() ?? "sent") + "; offer " + offerA + ", tax " + taxA;
+		});
+		Check("the-terms-are-the-rules'", delegate
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(WantedA);
+			return vsReqKind != null && offerA == OfferAt(WantedA, CountA, PercentA) && offerA <= vsReqKind.Value * CountA * 175 / 100 && offerA >= vsReqKind.Value * CountA * 25 / 100 && taxA == Math.Max(10, (int)Math.Round((double)offerA * 0.05 * (double)DaysA, MidpointRounding.AwayFromZero));
+		}, () => "value " + VersusRequests.KindOf(WantedA)?.Value + ", offer " + offerA + ", tax " + taxA);
+		Check("paid-the-tax-and-the-held-offer", () => DayNightBotBase.Ps.playerCash == cash0 - offerA - taxA, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
+		WaitFor("the-host-took-it", 30f, () => VersusRequests.Posted == 1 && VersusRequests.TaxPaid == taxA, () => Qx);
+		Do("close-the-window-and-post-one-processed-meat-for-1-day", delegate
+		{
+			ProbablyTogether.UI.VersusRequestWindow.Close();
+			offerB = OfferAt(WantedB, 1, 100);
+			taxB = VersusRequests.Tax(offerB, DaysB);
+			cash0 = DayNightBotBase.Ps.playerCash;
+			return (VersusRequests.Post(WantedB, 1, offerB, DaysB) ?? "sent") + "; offer " + offerB + ", tax " + taxB;
+		});
+		Check("paid-again", () => offerB > 0 && taxB >= 10 && DayNightBotBase.Ps.playerCash == cash0 - offerB - taxB, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "), offer " + offerB + ", tax " + taxB);
+		WaitFor("the-host-took-the-second", 30f, () => VersusRequests.Posted == 2 && VersusRequests.TaxPaid == taxA + taxB, () => Qx);
+		WaitFor("both-on-the-run's-list", 30f, () => VersusRequests.Mine.Count() == 2, () => Qx);
+		Check("our-own-requests-are-not-on-our-board", () => VersusRequests.OnBoard().Count == 0, () => Board());
+		Do("open-the-shop", delegate
+		{
+			PCUIManager.Instance.HideUI();
+			if ((int)DayNightBotBase.Ps.storeState == 2)
+			{
+				StoreShutterButton.Instance.OpenShutter();
+			}
+			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
+			return "state " + DayNightBotBase.State;
+		});
+		WaitFor("open", 20f, () => DayNightBotBase.State == "OPEN", () => Where);
+		WaitFor("the-rival-filled-the-first", 240f, () => VersusRequests.Delivered == CountA, () => Qx);
+		Check("the-toilet-paper-is-on-our-counter", () => VersusRequests.Waiting == 0 && OnCounter(WantedA) >= counterBefore + CountA, () => "counter has " + OnCounter(WantedA) + " " + WantedA + " (before " + counterBefore + "); " + Qx);
+		Check("only-the-second-is-still-open", () => VersusRequests.Mine.Count() == 1 && VersusRequests.Mine.First().item == WantedB, () => Qx);
+		CloseAndGoToBed("night1");
+		WaitFor("the-second-expired-with-its-offer-back", 180f, () => VersusRequests.Expired == 1, () => Qx);
+		Check("the-offer-back-not-the-tax", () => VersusRequests.Refunded == offerB && VersusRequests.TaxPaid == taxA + taxB && VersusRequests.Posted == 2, () => "refunded " + VersusRequests.Refunded + " (offer " + offerB + ", tax " + taxB + "); " + Qx);
+		WaitFor("none-of-ours-open", 60f, () => !VersusRequests.Mine.Any(), () => Qx);
+		WaitFor("the-night-ran", 120f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
+	}
+}

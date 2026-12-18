@@ -1,0 +1,1640 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+using Newtonsoft.Json.Linq;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Localization.Components;
+using UnityEngine.UI;
+using Lang = ProbablyTogether.UI.Lang;
+using Object = UnityEngine.Object;
+
+namespace ProbablyTogether.Systems;
+
+/// An item handed over for a request, as it travels through the host.
+public sealed class VsReqItem
+{
+	public Subtree item;
+
+	public string id = "";
+
+	public string name = "";
+
+	public int value;
+
+	/// The item's heat when it was stolen, or -1.
+	public int heat = -1;
+}
+
+/// A request on the host's list (requests.json).
+public sealed class VsRequest
+{
+	public string id = "";
+
+	public int player;
+
+	public string name = "";
+
+	public ulong steam;
+
+	public string item = "";
+
+	public string itemName = "";
+
+	public int count = 1;
+
+	public int offer;
+
+	public int tax;
+
+	public int days;
+
+	public int lobbyDay;
+
+	/// The lobby day whose start expires it.
+	public int expires;
+
+	/// open, filled, expired.
+	public string state = "open";
+
+	public string filler = "";
+
+	public int fillerId = -1;
+
+	public List<VsReqItem> items = new List<VsReqItem>();
+
+	/// The items or the refund reached the requester's copy.
+	public bool done;
+}
+
+public sealed class MsgVsReqPost
+{
+	public int nonce;
+
+	public string item = "";
+
+	public int count;
+
+	public int offer;
+
+	public int tax;
+
+	public int days;
+}
+
+public sealed class MsgVsReqPosted
+{
+	public int nonce;
+
+	public bool ok;
+
+	public string why = "";
+
+	public string id = "";
+
+	public string item = "";
+
+	public int count;
+
+	public int offer;
+
+	public int tax;
+
+	public int days;
+}
+
+/// An open request as every copy sees it.
+public sealed class MsgVsReqEntry
+{
+	public string id = "";
+
+	public int player;
+
+	public string name = "";
+
+	public string item = "";
+
+	public string itemName = "";
+
+	public int count;
+
+	public int offer;
+
+	/// Lobby days left.
+	public int left;
+}
+
+public sealed class MsgVsReqList
+{
+	public int lobbyDay;
+
+	public List<MsgVsReqEntry> open = new List<MsgVsReqEntry>();
+}
+
+public sealed class MsgVsReqAsk
+{
+	public int n;
+}
+
+public sealed class MsgVsReqFill
+{
+	public string id = "";
+
+	public int offer;
+
+	public List<VsReqItem> items = new List<VsReqItem>();
+}
+
+public sealed class MsgVsReqFilled
+{
+	public string id = "";
+
+	public bool ok;
+
+	public string why = "";
+
+	public int offer;
+
+	public string itemName = "";
+
+	/// Back to the filler when the host refused.
+	public List<VsReqItem> items = new List<VsReqItem>();
+}
+
+/// Host to the requester: the items of a filled request, or the offer of an expired one.
+public sealed class MsgVsReqDeliver
+{
+	public string id = "";
+
+	/// items, refund.
+	public string what = "";
+
+	public string itemName = "";
+
+	public int count;
+
+	public int amount;
+
+	public string from = "";
+
+	public List<VsReqItem> items = new List<VsReqItem>();
+}
+
+/// An item kind a request may ask for, as the game values it.
+internal sealed class VsReqKind
+{
+	public string Id = "";
+
+	public string Name = "";
+
+	public int Value;
+
+	public bool Allowed;
+
+	public string Why = "";
+
+	public Sprite Icon;
+}
+
+/// Versus: requests between rival shops on the game's own marketplace board (the shop's PC). A player posts a request
+/// for an item, pays a tax and has the offer held by the host; rivals see it on their own PC board as one of the game's
+/// StoreRequests and fill it there; the host pays the filler's copy from the held offer and passes the items to the
+/// requester's counter. An expired request returns the offer, not the tax.
+public static class VersusRequests
+{
+	internal const string KPost = "vs.req.post";
+
+	internal const string KPosted = "vs.req.posted";
+
+	internal const string KList = "vs.req.list";
+
+	internal const string KAsk = "vs.req.ask";
+
+	internal const string KFill = "vs.req.fill";
+
+	internal const string KFilled = "vs.req.filled";
+
+	internal const string KDeliver = "vs.req.deliver";
+
+	internal const string Upgrade = "MARKETPLACE_REQUESTS";
+
+	/// The id of a rival's request on this copy's board.
+	internal const string IdPrefix = "vsreq_";
+
+	internal const int MinDays = 1;
+
+	internal const int MaxDays = 7;
+
+	internal const int MaxCount = 10;
+
+	internal const int MaxOpen = 3;
+
+	/// The offer within this share of the item's value either way, in percent.
+	internal const int Spread = 75;
+
+	/// Tax: this percent of the offer per day of duration, at least MinTax.
+	internal const int TaxPercentPerDay = 5;
+
+	internal const int MinTax = 10;
+
+	/// Kinds the game's own requests ask for, offered besides what the shop holds.
+	internal static readonly string[] StationKinds = new string[18]
+	{
+		"toilet_paper", "processed_meat", "toothpaste", "scrap_metal", "common_medical", "common_electronic", "energy_drink", "caffeine_pill", "zerochew", "red_beer",
+		"raw_meat", "kitchen_cleaver", "crowbar", "black_injector", "pink_injector", "stun_gun", "bottled_water_premium", "skincare_cream"
+	};
+
+	// Host
+	private static readonly List<VsRequest> requests = new List<VsRequest>();
+
+	private static int lastLobbyDay = -1;
+
+	// This copy
+	private static List<MsgVsReqEntry> list = new List<MsgVsReqEntry>();
+
+	private static readonly HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
+
+	private static readonly Dictionary<int, MsgVsReqPost> pending = new Dictionary<int, MsgVsReqPost>();
+
+	private static readonly HashSet<string> filling = new HashSet<string>(StringComparer.Ordinal);
+
+	private static readonly List<MsgVsReqDeliver> waiting = new List<MsgVsReqDeliver>();
+
+	private static readonly HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+
+	private static readonly Dictionary<string, VsReqKind> kinds = new Dictionary<string, VsReqKind>(StringComparer.Ordinal);
+
+	private static int nonce;
+
+	private static string runId;
+
+	private static bool wasUp;
+
+	private static bool syncDirty;
+
+	private static GameObject postCard;
+
+	/// This copy's requests the host took.
+	public static int Posted;
+
+	/// Requests this copy filled that the host confirmed.
+	public static int Filled;
+
+	/// This copy's requests that expired, their offer back.
+	public static int Expired;
+
+	/// Items of this copy's filled requests put on its counter.
+	public static int Delivered;
+
+	public static int TaxPaid;
+
+	public static int Refunded;
+
+	public static int Refused;
+
+	public static int FilledCash;
+
+	public static int HostPosted;
+
+	public static int HostFilled;
+
+	public static int HostExpired;
+
+	public static string LastAnswer = "";
+
+	internal static IReadOnlyList<MsgVsReqEntry> Open => list;
+
+	internal static int Waiting => waiting.Where((MsgVsReqDeliver d) => d.what == "items").Sum((MsgVsReqDeliver d) => d.items.Count);
+
+	internal static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
+
+	[SystemInit]
+	internal static void Init()
+	{
+		Versus.RegisterKind(KPost, ServerPost, null);
+		Versus.RegisterKind(KPosted, null, ClientPosted);
+		Versus.RegisterKind(KList, null, ClientList);
+		Versus.RegisterKind(KAsk, ServerAsk, null);
+		Versus.RegisterKind(KFill, ServerFill, null);
+		Versus.RegisterKind(KFilled, null, ClientFilled);
+		Versus.RegisterKind(KDeliver, null, ClientDeliver);
+	}
+
+	/// Starts afresh for a new run; the host reads the run's requests back.
+	private static void EnsureRun()
+	{
+		string text = Versus.Rules?.run ?? "";
+		if (text == runId)
+		{
+			return;
+		}
+		runId = text;
+		requests.Clear();
+		list = new List<MsgVsReqEntry>();
+		known.Clear();
+		pending.Clear();
+		filling.Clear();
+		waiting.Clear();
+		seen.Clear();
+		wasUp = false;
+		syncDirty = true;
+		lastLobbyDay = -1;
+		if (Net.LinkServer)
+		{
+			LoadHost();
+		}
+	}
+
+	// ---- Item kinds
+
+	internal static VsReqKind KindOf(string id)
+	{
+		if (string.IsNullOrEmpty(id))
+		{
+			return null;
+		}
+		if (kinds.TryGetValue(id, out var value))
+		{
+			return value;
+		}
+		GameItem gameItem = null;
+		try
+		{
+			gameItem = DirectoryMaster.Item(id, isOwned: false);
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the item kind " + id + " could not be made: " + ex.Message);
+		}
+		if (gameItem == null)
+		{
+			return null;
+		}
+		value = new VsReqKind
+		{
+			Id = id
+		};
+		try
+		{
+			value.Name = gameItem.GetDisplayName();
+			value.Value = (int)Math.Max(0L, Math.Min(100000L, gameItem.unitValue));
+			value.Why = Disallowed(gameItem);
+			if (value.Why == null && value.Value <= 0)
+			{
+				value.Why = Lang.Tr("It has no value to offer against.");
+			}
+			value.Allowed = value.Why == null;
+			value.Why = value.Why ?? "";
+			GameItemElement gameItemElement = gameItem as GameItemElement;
+			if (gameItemElement != null)
+			{
+				value.Icon = gameItemElement.ResolveSpriteByName(gameItem.spritePath);
+			}
+		}
+		catch (Exception ex2)
+		{
+			value.Allowed = false;
+			value.Why = Lang.Tr("The game could not read this item.");
+			Log.Warn("versus: reading the item kind " + id + " threw: " + ex2.Message);
+		}
+		finally
+		{
+			try
+			{
+				gameItem.Destroy();
+			}
+			catch
+			{
+			}
+		}
+		kinds[id] = value;
+		return value;
+	}
+
+	/// Why a request may not ask for this item, or null: no machines, containers or documents.
+	private static string Disallowed(GameItem item)
+	{
+		if (Specs.Machine(item) || item.IsGameItemType("MACHINE"))
+		{
+			return Lang.Tr("Machines cannot be requested.");
+		}
+		if (item.IsTag("CONTAINER_TAG") || item.IsGameItemType("CONTAINER_TAG") || item.IsTag("LOCKED_CONTAINER_TAG"))
+		{
+			return Lang.Tr("Containers cannot be requested.");
+		}
+		if (item.IsGameItemType("DOCUMENT") || item.IsTag("IMPORTANT_TAG"))
+		{
+			return Lang.Tr("Documents cannot be requested.");
+		}
+		return null;
+	}
+
+	/// Kinds of items this shop holds that a request may ask for, by name.
+	internal static List<VsReqKind> ShopKinds(int max)
+	{
+		List<VsReqKind> list2 = new List<VsReqKind>();
+		try
+		{
+			EmporiumEntry instance = EmporiumEntry.Instance;
+			if ((Object)(object)instance == (Object)null)
+			{
+				return list2;
+			}
+			HashSet<GameItem> hashSet = new HashSet<GameItem>();
+			if (instance.trashInvElement != null)
+			{
+				List<GameItem> list3 = new List<GameItem>();
+				GraphUtils.CollectAllChildrenType(instance.trashInvElement, list3);
+				hashSet.UnionWith(list3);
+			}
+			HashSet<string> hashSet2 = new HashSet<string>(StringComparer.Ordinal);
+			foreach (GameItem item in instance.GetAllOwnedItems())
+			{
+				if (item != null && !hashSet.Contains(item) && !string.IsNullOrEmpty(item.identifier) && Disallowed(item) == null)
+				{
+					hashSet2.Add(item.identifier);
+				}
+			}
+			foreach (string item2 in hashSet2)
+			{
+				VsReqKind vsReqKind = KindOf(item2);
+				if (vsReqKind != null && vsReqKind.Allowed)
+				{
+					list2.Add(vsReqKind);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: listing the shop's item kinds threw: " + ex.Message);
+		}
+		return list2.OrderBy((VsReqKind k) => k.Name, StringComparer.CurrentCultureIgnoreCase).Take(max).ToList();
+	}
+
+	/// The kinds the game's own requests ask for, less those given.
+	internal static List<VsReqKind> StationKindList(IEnumerable<VsReqKind> except, int max)
+	{
+		HashSet<string> hashSet = new HashSet<string>(except.Select((VsReqKind k) => k.Id), StringComparer.Ordinal);
+		return StationKinds.Where((string id) => !hashSet.Contains(id)).Select(KindOf).Where((VsReqKind k) => k != null && k.Allowed).Take(max).ToList();
+	}
+
+	internal static int Base(VsReqKind kind, int count)
+	{
+		return (kind == null) ? 0 : (kind.Value * Math.Max(1, count));
+	}
+
+	internal static int MinOffer(VsReqKind kind, int count)
+	{
+		return Math.Max(1, (int)Math.Ceiling((double)Base(kind, count) * (double)(100 - Spread) / 100.0));
+	}
+
+	internal static int MaxOffer(VsReqKind kind, int count)
+	{
+		return Math.Max(MinOffer(kind, count), (int)Math.Floor((double)Base(kind, count) * (double)(100 + Spread) / 100.0));
+	}
+
+	internal static int Tax(int offer, int days)
+	{
+		return Math.Max(MinTax, (int)Math.Round((double)offer * (double)TaxPercentPerDay / 100.0 * (double)days, MidpointRounding.AwayFromZero));
+	}
+
+	internal static bool Unlocked()
+	{
+		PlayerStore store = Game.Store;
+		if (store?.networkUpgrade != null && store.networkUpgrade.TryGetValue(Upgrade, out var value) && value != null)
+		{
+			return value.IsUnlocked();
+		}
+		return false;
+	}
+
+	// ---- Posting (this copy)
+
+	/// This copy's open requests and those the host has not answered yet.
+	internal static int MyOpen => list.Count((MsgVsReqEntry e) => e.player == Net.LocalPlayer) + pending.Count;
+
+	internal static IEnumerable<MsgVsReqEntry> Mine => list.Where((MsgVsReqEntry e) => e.player == Net.LocalPlayer);
+
+	/// Why this copy cannot post the request now, or null. The host checks again.
+	internal static string LocalRefusal(string item, int count, int offer, int days)
+	{
+		if (!Net.Versus || Versus.Rules == null)
+		{
+			return Lang.Tr("Not in a versus run.");
+		}
+		if (Versus.Ended)
+		{
+			return Lang.Tr("The run is over.");
+		}
+		PlayerStore store = Game.Store;
+		if (!Versus.ShopUp || store == null)
+		{
+			return Lang.Tr("Your shop is not up.");
+		}
+		if (!Unlocked())
+		{
+			return Lang.Tr("Needs Joe Wild's Marketplace Requests.");
+		}
+		VsReqKind vsReqKind = KindOf(item);
+		if (vsReqKind == null)
+		{
+			return Lang.Tr("Pick an item.");
+		}
+		if (!vsReqKind.Allowed)
+		{
+			return vsReqKind.Why;
+		}
+		if (count < 1 || count > MaxCount)
+		{
+			return Lang.Trf("Ask for 1 to {0}.", MaxCount.ToString(CultureInfo.InvariantCulture));
+		}
+		if (days < MinDays || days > MaxDays)
+		{
+			return Lang.Trf("A request lasts {0} to {1} days.", MinDays.ToString(CultureInfo.InvariantCulture), MaxDays.ToString(CultureInfo.InvariantCulture));
+		}
+		if (offer < MinOffer(vsReqKind, count) || offer > MaxOffer(vsReqKind, count))
+		{
+			return Lang.Trf("The offer must be {0} to {1}.", MinOffer(vsReqKind, count).ToString(CultureInfo.InvariantCulture), MaxOffer(vsReqKind, count).ToString(CultureInfo.InvariantCulture));
+		}
+		if (MyOpen >= MaxOpen)
+		{
+			return Lang.Trf("You have {0} open requests already.", MaxOpen.ToString(CultureInfo.InvariantCulture));
+		}
+		int num = offer + Tax(offer, days);
+		if (store.playerCash < num)
+		{
+			return Lang.Trf("Costs {0} with the tax; you have {1}.", num.ToString(CultureInfo.InvariantCulture), store.playerCash.ToString(CultureInfo.InvariantCulture));
+		}
+		return null;
+	}
+
+	/// Posts a request: the tax and the offer are paid now; the host's refusal pays both back.
+	internal static string Post(string item, int count, int offer, int days)
+	{
+		EnsureRun();
+		string text = LocalRefusal(item, count, offer, days);
+		if (text != null)
+		{
+			LastAnswer = text;
+			return text;
+		}
+		PlayerStore store = Game.Store;
+		int num = Tax(offer, days);
+		store.playerCash -= offer + num;
+		MsgVsReqPost msgVsReqPost = new MsgVsReqPost
+		{
+			nonce = ++nonce,
+			item = item,
+			count = count,
+			offer = offer,
+			tax = num,
+			days = days
+		};
+		pending[msgVsReqPost.nonce] = msgVsReqPost;
+		LastAnswer = "sent";
+		Log.Info("versus: posting a request for " + count + " " + item + " at " + offer + " for " + days + " day(s), tax " + num + "; cash now " + store.playerCash);
+		Versus.ToHost(KPost, msgVsReqPost);
+		return null;
+	}
+
+	private static void ClientPosted(JToken d)
+	{
+		MsgVsReqPosted m = Wire.To<MsgVsReqPosted>(d);
+		if (m == null || !pending.TryGetValue(m.nonce, out var value))
+		{
+			return;
+		}
+		pending.Remove(m.nonce);
+		PlayerStore store = Game.Store;
+		VsReqKind vsReqKind = KindOf(value.item);
+		string text = vsReqKind?.Name ?? value.item;
+		if (!m.ok)
+		{
+			Refused++;
+			if (store != null)
+			{
+				store.playerCash += value.offer + value.tax;
+			}
+			LastAnswer = m.why;
+			Log.Info("versus: the host refused our request for " + value.item + " (" + m.why + "); " + (value.offer + value.tax) + " paid back");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("Your request was turned down: {0}. Your money is back.", m.why), "versus");
+		}
+		else
+		{
+			Posted++;
+			TaxPaid += value.tax;
+			LastAnswer = "ok";
+			Log.Info("versus: our request " + m.id + " is up: " + value.count + " " + value.item + " at " + value.offer + " for " + value.days + " day(s); tax " + value.tax + " paid");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("Your request for {0} {1} is on your rivals' boards. The tax of {2} is paid; the host holds your offer of {3}.", value.count.ToString(CultureInfo.InvariantCulture), text, value.tax.ToString(CultureInfo.InvariantCulture), value.offer.ToString(CultureInfo.InvariantCulture)), "versus");
+		}
+		ProbablyTogether.UI.VersusRequestWindow.Refresh();
+	}
+
+	// ---- Host: the list
+
+	private static string HostFile => (Versus.RunFolder != null) ? (Versus.RunFolder + "/requests.json") : null;
+
+	private static void SaveHost()
+	{
+		try
+		{
+			if (HostFile != null)
+			{
+				File.WriteAllText(HostFile, JArray.FromObject(requests, Wire.Serializer).ToString());
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: requests.json could not be written: " + ex.Message);
+		}
+	}
+
+	private static void LoadHost()
+	{
+		requests.Clear();
+		try
+		{
+			if (HostFile != null && File.Exists(HostFile))
+			{
+				requests.AddRange(JArray.Parse(File.ReadAllText(HostFile)).ToObject<List<VsRequest>>(Wire.Serializer) ?? new List<VsRequest>());
+				Log.Info("versus: " + requests.Count((VsRequest q) => q.state == "open") + " open request(s) read back from requests.json");
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: requests.json could not be read: " + ex.Message);
+		}
+	}
+
+	private static MsgVsReqList BuildList()
+	{
+		int lobbyDay = LobbyDay;
+		return new MsgVsReqList
+		{
+			lobbyDay = lobbyDay,
+			open = requests.Where((VsRequest q) => q.state == "open").Select((VsRequest q) => new MsgVsReqEntry
+			{
+				id = q.id,
+				player = q.player,
+				name = q.name,
+				item = q.item,
+				itemName = q.itemName,
+				count = q.count,
+				offer = q.offer,
+				left = Math.Max(1, q.expires - lobbyDay)
+			}).ToList()
+		};
+	}
+
+	private static void SendList()
+	{
+		Versus.Broadcast(KList, BuildList());
+	}
+
+	private static bool Connected(int player)
+	{
+		return player == Net.LocalPlayer || Server.ByPlayer.ContainsKey(player);
+	}
+
+	/// The requester's player id now (it changes on a rejoin), or -1 while they are away.
+	private static int RequesterNow(VsRequest q)
+	{
+		if (Connected(q.player))
+		{
+			VsRow vsRow = Versus.Row(q.player);
+			if (vsRow == null || q.steam == 0L || vsRow.steam == q.steam)
+			{
+				return q.player;
+			}
+		}
+		if (q.steam != 0L)
+		{
+			VsRow vsRow2 = Versus.Board.FirstOrDefault((VsRow r) => r.steam == q.steam && Connected(r.player));
+			if (vsRow2 != null)
+			{
+				q.player = vsRow2.player;
+				return q.player;
+			}
+		}
+		return -1;
+	}
+
+	private static bool Same(VsRequest q, int player)
+	{
+		if (q.player == player)
+		{
+			return true;
+		}
+		VsRow vsRow = Versus.Row(player);
+		return q.steam != 0L && vsRow != null && vsRow.steam == q.steam;
+	}
+
+	private static void ServerPost(int from, JToken d)
+	{
+		EnsureRun();
+		MsgVsReqPost m = Wire.To<MsgVsReqPost>(d);
+		if (m == null)
+		{
+			return;
+		}
+		VsRow vsRow = Versus.Row(from);
+		VsReqKind vsReqKind = KindOf(m.item);
+		string text = null;
+		if (Versus.Ended)
+		{
+			text = "the run is over";
+		}
+		else if (vsRow == null || vsRow.state == "starting" || vsRow.state == "loading" || vsRow.state == "over")
+		{
+			text = "your shop is not up";
+		}
+		else if (vsReqKind == null)
+		{
+			text = "no such item";
+		}
+		else if (!vsReqKind.Allowed)
+		{
+			text = vsReqKind.Why;
+		}
+		else if (m.count < 1 || m.count > MaxCount)
+		{
+			text = "ask for 1 to " + MaxCount;
+		}
+		else if (m.days < MinDays || m.days > MaxDays)
+		{
+			text = "a request lasts " + MinDays + " to " + MaxDays + " days";
+		}
+		else if (m.offer < MinOffer(vsReqKind, m.count) || m.offer > MaxOffer(vsReqKind, m.count))
+		{
+			text = "the offer must be " + MinOffer(vsReqKind, m.count) + " to " + MaxOffer(vsReqKind, m.count);
+		}
+		else if (m.tax != Tax(m.offer, m.days))
+		{
+			text = "the tax is " + Tax(m.offer, m.days);
+		}
+		else if (requests.Count((VsRequest q) => q.state == "open" && Same(q, from)) >= MaxOpen)
+		{
+			text = "you have " + MaxOpen + " open requests already";
+		}
+		if (text != null)
+		{
+			Log.Info("versus: " + Net.PlayerName(from) + " may not post a request for " + m.item + ": " + text);
+			Versus.ToPlayer(from, KPosted, new MsgVsReqPosted
+			{
+				nonce = m.nonce,
+				ok = false,
+				why = text
+			});
+			return;
+		}
+		int lobbyDay = LobbyDay;
+		VsRequest vsRequest = new VsRequest
+		{
+			id = Versus.Rules.run + "-q" + requests.Count.ToString(CultureInfo.InvariantCulture),
+			player = from,
+			name = vsRow.name,
+			steam = vsRow.steam,
+			item = m.item,
+			itemName = vsReqKind.Name,
+			count = m.count,
+			offer = m.offer,
+			tax = m.tax,
+			days = m.days,
+			lobbyDay = lobbyDay,
+			expires = lobbyDay + m.days
+		};
+		requests.Add(vsRequest);
+		HostPosted++;
+		SaveHost();
+		Log.Info("versus: " + vsRow.name + " posted request " + vsRequest.id + ": " + m.count + " " + m.item + " at " + m.offer + " (tax " + m.tax + ") until lobby day " + vsRequest.expires + "; the host holds the offer");
+		Versus.ToPlayer(from, KPosted, new MsgVsReqPosted
+		{
+			nonce = m.nonce,
+			ok = true,
+			id = vsRequest.id,
+			item = m.item,
+			count = m.count,
+			offer = m.offer,
+			tax = m.tax,
+			days = m.days
+		});
+		SendList();
+	}
+
+	private static void ServerAsk(int from, JToken d)
+	{
+		EnsureRun();
+		VsRow vsRow = Versus.Row(from);
+		foreach (VsRequest item in requests)
+		{
+			if (vsRow != null && item.steam != 0L && item.steam == vsRow.steam && item.player != from && !Connected(item.player))
+			{
+				item.player = from;
+			}
+		}
+		Versus.ToPlayer(from, KList, BuildList());
+		foreach (VsRequest item2 in requests.Where((VsRequest q) => q.state != "open" && !q.done).ToList())
+		{
+			if (RequesterNow(item2) == from)
+			{
+				Deliver(item2);
+			}
+		}
+	}
+
+	/// The items of a filled request, or the offer of an expired one, to the requester when connected; held otherwise.
+	private static void Deliver(VsRequest q)
+	{
+		int num = RequesterNow(q);
+		if (num < 0)
+		{
+			Log.Info("versus: " + q.name + " is away; request " + q.id + " (" + q.state + ") waits for them");
+			return;
+		}
+		bool flag = q.state == "filled";
+		Versus.ToPlayer(num, KDeliver, new MsgVsReqDeliver
+		{
+			id = q.id,
+			what = flag ? "items" : "refund",
+			itemName = q.itemName,
+			count = q.count,
+			amount = flag ? 0 : q.offer,
+			from = q.filler,
+			items = flag ? q.items : new List<VsReqItem>()
+		});
+		q.done = true;
+		SaveHost();
+	}
+
+	private static void ServerFill(int from, JToken d)
+	{
+		EnsureRun();
+		MsgVsReqFill m = Wire.To<MsgVsReqFill>(d);
+		if (m == null)
+		{
+			return;
+		}
+		VsRequest q = requests.FirstOrDefault((VsRequest r) => r.id == m.id);
+		List<VsReqItem> list2 = m.items ?? new List<VsReqItem>();
+		string text = null;
+		if (q == null)
+		{
+			text = "no such request";
+		}
+		else if (q.state != "open")
+		{
+			text = (q.state == "filled") ? "someone filled it first" : "it expired";
+		}
+		else if (Same(q, from))
+		{
+			text = "that is your own request";
+		}
+		else if (Versus.Ended)
+		{
+			text = "the run is over";
+		}
+		else if (list2.Count != q.count || list2.Any((VsReqItem i) => i == null || i.item == null || i.id != q.item))
+		{
+			text = "it needs " + q.count + " " + q.item;
+		}
+		else if (m.offer != q.offer)
+		{
+			text = "the offer is " + q.offer;
+		}
+		string text2 = Versus.Row(from)?.name ?? Net.PlayerName(from);
+		if (text != null)
+		{
+			Log.Info("versus: " + text2 + " may not fill request " + m.id + ": " + text + "; their items go back");
+			Versus.ToPlayer(from, KFilled, new MsgVsReqFilled
+			{
+				id = m.id,
+				ok = false,
+				why = text,
+				offer = m.offer,
+				itemName = q?.itemName ?? "",
+				items = list2
+			});
+			return;
+		}
+		q.state = "filled";
+		q.filler = text2;
+		q.fillerId = from;
+		q.items = list2;
+		HostFilled++;
+		SaveHost();
+		Log.Info("versus: " + text2 + " filled " + q.name + "'s request " + q.id + " (" + q.count + " " + q.item + ") and is paid " + q.offer + " from the held offer");
+		Versus.ToPlayer(from, KFilled, new MsgVsReqFilled
+		{
+			id = q.id,
+			ok = true,
+			offer = q.offer,
+			itemName = q.itemName
+		});
+		Deliver(q);
+		SendList();
+	}
+
+	/// The lobby's day moved on: requests whose time is up expire and their offer goes back.
+	private static void HostTick()
+	{
+		int lobbyDay = LobbyDay;
+		if (lobbyDay == lastLobbyDay)
+		{
+			return;
+		}
+		lastLobbyDay = lobbyDay;
+		List<VsRequest> list2 = requests.Where((VsRequest q) => q.state == "open" && q.expires <= lobbyDay).ToList();
+		foreach (VsRequest item in list2)
+		{
+			item.state = "expired";
+			HostExpired++;
+			Log.Info("versus: " + item.name + "'s request " + item.id + " (" + item.count + " " + item.item + ") expired unfilled; the offer of " + item.offer + " goes back, the tax of " + item.tax + " does not");
+		}
+		SaveHost();
+		foreach (VsRequest item2 in list2)
+		{
+			Deliver(item2);
+		}
+		SendList();
+	}
+
+	// ---- This copy: the board
+
+	private static void ClientList(JToken d)
+	{
+		EnsureRun();
+		MsgVsReqList msgVsReqList = Wire.To<MsgVsReqList>(d);
+		if (msgVsReqList == null)
+		{
+			return;
+		}
+		list = msgVsReqList.open ?? new List<MsgVsReqEntry>();
+		foreach (string item in filling.ToList())
+		{
+			if (!list.Any((MsgVsReqEntry e) => e.id == item))
+			{
+				filling.Remove(item);
+			}
+		}
+		List<MsgVsReqEntry> list2 = list.Where((MsgVsReqEntry e) => e.player != Net.LocalPlayer && known.Add(e.id)).ToList();
+		if (list2.Count > 0 && Versus.ShopUp && Unlocked())
+		{
+			MsgVsReqEntry msgVsReqEntry = list2[0];
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0} wants {1} {2} for {3}. It is on your PC's request board.", Who(msgVsReqEntry.name), msgVsReqEntry.count.ToString(CultureInfo.InvariantCulture), msgVsReqEntry.itemName, msgVsReqEntry.offer.ToString(CultureInfo.InvariantCulture)), "versus");
+		}
+		Log.Info("versus: " + list.Count + " open request(s) in the run: " + string.Join(", ", list.Select((MsgVsReqEntry e) => e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + " day(s))")));
+		Sync();
+		ProbablyTogether.UI.VersusRequestWindow.Refresh();
+	}
+
+	internal static bool IsRival(StoreRequest r)
+	{
+		return r?.id != null && r.id.StartsWith(IdPrefix, StringComparison.Ordinal);
+	}
+
+	private static string Who(string name)
+	{
+		return (name ?? "").Replace("<", "").Replace(">", "").Trim();
+	}
+
+	private static StoreRequest ToStoreRequest(MsgVsReqEntry e)
+	{
+		return new StoreRequest
+		{
+			id = IdPrefix + e.id,
+			title = KindOf(e.item)?.Name ?? (string.IsNullOrEmpty(e.itemName) ? e.item : e.itemName),
+			description = Lang.Trf("A rival shop wants this. The host holds {0}'s offer and pays it to the first shop that delivers.", Who(e.name)),
+			factionId = "",
+			requesterName = Who(e.name),
+			requiredItem = e.item,
+			requiredItemCount = Math.Max(1, e.count),
+			creditReward = e.offer,
+			reputationReward = 0,
+			duration = Math.Max(1, e.left),
+			isUnique = false
+		};
+	}
+
+	/// Puts the rivals' open requests on this copy's board as the game's own requests; the game's own stay as they are.
+	internal static void Sync()
+	{
+		PlayerStore store = Game.Store;
+		if (store?.storeRequests == null || !Game.ShopLoaded)
+		{
+			syncDirty = true;
+			return;
+		}
+		syncDirty = false;
+		HashSet<string> hashSet = new HashSet<string>(store.storeRequests.Where(IsRival).Select((StoreRequest r) => r.id), StringComparer.Ordinal);
+		store.storeRequests.RemoveAll(IsRival);
+		bool flag = false;
+		if (Net.Versus && Unlocked())
+		{
+			foreach (MsgVsReqEntry item in list)
+			{
+				if (item.player != Net.LocalPlayer && !filling.Contains(item.id))
+				{
+					store.storeRequests.Add(ToStoreRequest(item));
+					flag |= !hashSet.Contains(IdPrefix + item.id);
+				}
+			}
+		}
+		try
+		{
+			PCUIManager instance = PCUIManager.Instance;
+			if ((Object)(object)instance == (Object)null)
+			{
+				return;
+			}
+			if ((Object)(object)instance.storePC != (Object)null)
+			{
+				if (flag)
+				{
+					instance.storePC.SetState(2);
+				}
+				else
+				{
+					instance.storePC.RefreshState();
+				}
+			}
+			if ((Object)(object)instance.panel != (Object)null && instance.panel.activeSelf)
+			{
+				instance.OnChange();
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: refreshing the PC board threw: " + ex.Message);
+		}
+	}
+
+	/// The rivals' requests on this copy's board now.
+	internal static List<StoreRequest> OnBoard()
+	{
+		return (Game.Store?.storeRequests ?? new List<StoreRequest>()).Where(IsRival).ToList();
+	}
+
+	// ---- This copy: filling a rival's request through the game's own FillRequest
+
+	/// Before the game takes the items: the ones it will take, encoded for the requester. False stops the fill.
+	internal static bool BeforeFill(StoreRequest r, out List<VsReqItem> picked)
+	{
+		picked = null;
+		EnsureRun();
+		string text = null;
+		string id = r.id.Substring(IdPrefix.Length);
+		if (!Unlocked())
+		{
+			text = Lang.Tr("Needs Joe Wild's Marketplace Requests.");
+		}
+		else if (Versus.Ended)
+		{
+			text = Lang.Tr("The run is over.");
+		}
+		else if (!list.Any((MsgVsReqEntry e) => e.id == id) || filling.Contains(id))
+		{
+			text = Lang.Tr("That request is no longer open.");
+		}
+		else if (!r.CanFillRequest())
+		{
+			text = Lang.Trf("You need {0} of them.", r.requiredItemCount.ToString(CultureInfo.InvariantCulture));
+		}
+		List<VsReqItem> list2 = new List<VsReqItem>();
+		if (text == null)
+		{
+			// The same items, in the same order, as StoreRequest.FillRequest takes them.
+			List<GameItem> allOwnedItems = EmporiumEntry.Instance.GetAllOwnedItems();
+			for (int num = allOwnedItems.Count - 1; num >= 0; num--)
+			{
+				if (list2.Count >= r.requiredItemCount)
+				{
+					break;
+				}
+				GameItem gameItem = allOwnedItems[num];
+				if (!r.CanThisItemFillRequest(gameItem))
+				{
+					continue;
+				}
+				Subtree subtree = Items.Encode(gameItem);
+				if (subtree == null)
+				{
+					text = Lang.Trf("{0} could not be packed for the trip.", gameItem.GetDisplayName());
+					break;
+				}
+				list2.Add(new VsReqItem
+				{
+					item = subtree,
+					id = gameItem.identifier,
+					name = gameItem.GetDisplayName(),
+					value = (int)Math.Max(0L, Math.Min(int.MaxValue, gameItem.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L))),
+					heat = StolenHelper.IsStolenItem(gameItem) ? StolenHelper.GetFoundChance(gameItem) : (-1)
+				});
+			}
+			if (text == null && list2.Count < r.requiredItemCount)
+			{
+				text = Lang.Trf("You need {0} of them.", r.requiredItemCount.ToString(CultureInfo.InvariantCulture));
+			}
+		}
+		if (text != null)
+		{
+			LastAnswer = text;
+			Log.Info("versus: filling request " + id + " stopped: " + text);
+			ProbablyTogether.UI.Notices.Show(text, "versus");
+			return false;
+		}
+		picked = list2;
+		return true;
+	}
+
+	/// After the game took the items and paid the reward: the host is told, and holds the items for the requester.
+	internal static void AfterFill(StoreRequest r, List<VsReqItem> picked)
+	{
+		PlayerStore store = Game.Store;
+		if (store?.storeRequests != null && store.storeRequests.Contains(r))
+		{
+			return;
+		}
+		string text = r.id.Substring(IdPrefix.Length);
+		filling.Add(text);
+		LastAnswer = "sent";
+		Log.Info("versus: we filled request " + text + " for " + r.requesterName + " with " + picked.Count + " " + r.requiredItem + " (" + string.Join(", ", picked.Select((VsReqItem i) => i.name + ((i.heat >= 0) ? (" hot " + i.heat) : ""))) + "); paid " + r.creditReward + "; cash now " + store?.playerCash);
+		Versus.ToHost(KFill, new MsgVsReqFill
+		{
+			id = text,
+			offer = r.creditReward,
+			items = picked
+		});
+	}
+
+	private static void ClientFilled(JToken d)
+	{
+		MsgVsReqFilled m = Wire.To<MsgVsReqFilled>(d);
+		if (m == null)
+		{
+			return;
+		}
+		filling.Remove(m.id);
+		if (m.ok)
+		{
+			Filled++;
+			FilledCash += m.offer;
+			LastAnswer = "ok";
+			Log.Info("versus: the host confirmed our fill of request " + m.id + " (" + m.offer + ")");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("Delivered: {0} for {1}. The host passes it on.", string.IsNullOrEmpty(m.itemName) ? Lang.Tr("the request") : m.itemName, m.offer.ToString(CultureInfo.InvariantCulture)), "versus");
+			return;
+		}
+		Refused++;
+		LastAnswer = m.why;
+		if (!seen.Add("back:" + m.id))
+		{
+			return;
+		}
+		PlayerStore store = Game.Store;
+		if (store != null)
+		{
+			store.playerCash -= m.offer;
+			foreach (VsReqItem item in m.items ?? new List<VsReqItem>())
+			{
+				PutOnCounter(store, item);
+			}
+		}
+		Log.Info("versus: the host refused our fill of request " + m.id + " (" + m.why + "); " + m.offer + " taken back, " + (m.items?.Count ?? 0) + " item(s) back on our counter");
+		ProbablyTogether.UI.Notices.Show(Lang.Trf("That request could not be filled: {0}. Your goods are back on your counter.", m.why), "versus");
+		Sync();
+	}
+
+	// ---- This copy: what its own requests bring
+
+	private static string MineFile => (Versus.RunFolder != null) ? (Versus.RunFolder + "/request-deliveries.json") : null;
+
+	private static void SaveMine()
+	{
+		try
+		{
+			if (MineFile != null)
+			{
+				File.WriteAllText(MineFile, new JObject
+				{
+					["waiting"] = JArray.FromObject(waiting, Wire.Serializer),
+					["seen"] = new JArray(seen)
+				}.ToString());
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the requests' deliveries could not be kept: " + ex.Message);
+		}
+	}
+
+	private static void LoadMine()
+	{
+		waiting.Clear();
+		seen.Clear();
+		try
+		{
+			if (MineFile != null && File.Exists(MineFile))
+			{
+				JObject jObject = JObject.Parse(File.ReadAllText(MineFile));
+				waiting.AddRange((jObject["waiting"] as JArray)?.ToObject<List<MsgVsReqDeliver>>(Wire.Serializer) ?? new List<MsgVsReqDeliver>());
+				foreach (JToken item in (jObject["seen"] as JArray) ?? new JArray())
+				{
+					seen.Add((string)item);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the requests' deliveries could not be read: " + ex.Message);
+		}
+	}
+
+	private static void ClientDeliver(JToken d)
+	{
+		EnsureRun();
+		MsgVsReqDeliver m = Wire.To<MsgVsReqDeliver>(d);
+		if (m == null || !seen.Add(m.what + ":" + m.id))
+		{
+			return;
+		}
+		waiting.Add(m);
+		SaveMine();
+		PlayerStore store = Game.Store;
+		if (m.what == "items")
+		{
+			bool flag = store != null && (int)store.storeState == 1;
+			Log.Info("versus: " + m.from + " filled our request " + m.id + " (" + m.items.Count + " " + m.itemName + ")" + (flag ? "; to our counter now" : "; to our counter at the next opening"));
+			ProbablyTogether.UI.Notices.Show(flag ? Lang.Trf("{0} filled your request for {1}. It is on your counter.", Who(m.from), m.itemName) : Lang.Trf("{0} filled your request for {1}. It will be on your counter when you open.", Who(m.from), m.itemName), "versus");
+		}
+		else
+		{
+			Log.Info("versus: our request " + m.id + " expired; the offer of " + m.amount + " comes back");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("Nobody filled your request for {0}. Your offer of {1} is back; the tax is not.", m.itemName, m.amount.ToString(CultureInfo.InvariantCulture)), "versus");
+		}
+		Apply(openNow: store != null && (int)store.storeState == 1);
+		ProbablyTogether.UI.VersusRequestWindow.Refresh();
+	}
+
+	/// Refunds as soon as the shop is up; items when it is open.
+	private static void Apply(bool openNow)
+	{
+		PlayerStore store = Game.Store;
+		if (store == null || !Game.ShopLoaded || waiting.Count == 0)
+		{
+			return;
+		}
+		bool flag = false;
+		foreach (MsgVsReqDeliver item in waiting.ToList())
+		{
+			if (item.what == "refund")
+			{
+				store.playerCash += item.amount;
+				Expired++;
+				Refunded += item.amount;
+				Log.Info("versus: the offer of " + item.amount + " for our expired request " + item.id + " is back; cash now " + store.playerCash);
+			}
+			else
+			{
+				if (!openNow)
+				{
+					continue;
+				}
+				foreach (VsReqItem item2 in item.items)
+				{
+					PutOnCounter(store, item2);
+					Delivered++;
+				}
+			}
+			waiting.Remove(item);
+			flag = true;
+		}
+		if (flag)
+		{
+			SaveMine();
+		}
+	}
+
+	/// An item from a request on this copy's counter, owned; a stolen one keeps its heat.
+	private static void PutOnCounter(PlayerStore ps, VsReqItem it)
+	{
+		try
+		{
+			GameItem gameItem = Items.Decode(it.item);
+			if (gameItem == null)
+			{
+				ps.playerCash += it.value;
+				Log.Warn("versus: " + it.name + " did not unpack; its value " + it.value + " instead");
+				return;
+			}
+			Outings.Renumber(gameItem);
+			bool flag = it.heat >= 0;
+			if (!ps.TryAddDirectSellingItemToTable(gameItem, isOwend: true, isStolen: flag, ignorePerk: true, forcedHeat: flag ? it.heat : 0))
+			{
+				ps.playerCash += it.value;
+				Log.Warn("versus: " + it.name + " did not fit on our counter; its value " + it.value + " instead");
+				return;
+			}
+			if (flag)
+			{
+				StolenHelper.SetHeat(gameItem, it.heat);
+			}
+			Log.Info("versus: " + it.name + " is on our counter" + (flag ? (" (hot " + it.heat + ")") : ""));
+		}
+		catch (Exception ex)
+		{
+			ps.playerCash += it.value;
+			Log.Error("versus: putting " + it.name + " on our counter threw (its value " + it.value + " instead): " + ex);
+		}
+	}
+
+	/// Asks the host for the open requests and whatever it holds for this copy.
+	internal static void Ask()
+	{
+		if (Net.Versus && Versus.Rules != null)
+		{
+			EnsureRun();
+			Versus.ToHost(KAsk, new MsgVsReqAsk());
+		}
+	}
+
+	internal static void Opened()
+	{
+		Apply(openNow: true);
+	}
+
+	// ---- The board's card to post a request
+
+	internal const string PostCardId = "bellun_probably_together_post_request";
+
+	/// The game's own request card, first on the board, whose button opens the posting window.
+	internal static void AddPostCard(PCUIManager pc)
+	{
+		if ((Object)(object)postCard != (Object)null)
+		{
+			Object.Destroy(postCard);
+			postCard = null;
+		}
+		if ((Object)(object)pc == (Object)null || (Object)(object)pc.prefab == (Object)null || (Object)(object)pc.gridLayout == (Object)null || !Unlocked() || Versus.Rules == null)
+		{
+			return;
+		}
+		GameObject gameObject = Object.Instantiate(pc.prefab, pc.gridLayout.transform);
+		gameObject.name = PostCardId;
+		gameObject.transform.SetAsFirstSibling();
+		postCard = gameObject;
+		StoreRequestElement component = gameObject.GetComponent<StoreRequestElement>();
+		if ((Object)(object)component == (Object)null)
+		{
+			return;
+		}
+		component.Init(new StoreRequest
+		{
+			id = PostCardId,
+			title = Lang.Tr("Ask your rivals"),
+			description = Lang.Tr("Post a request for an item to every rival shop's board. You pay a tax now; the host holds your offer and pays it to whoever delivers first, or gives it back if nobody does."),
+			factionId = "",
+			requesterName = Lang.Tr("you"),
+			useCustomItemName = true,
+			requestedItem = "",
+			requiredItem = "",
+			requiredItemCount = 0,
+			duration = MaxDays
+		});
+		Text(component.title, Lang.Tr("Ask your rivals"));
+		Text(component.faction, Lang.Tr("Rival shops"));
+		Text(component.requester, Lang.Trf("Your open requests: {0} of {1}", MyOpen.ToString(CultureInfo.InvariantCulture), MaxOpen.ToString(CultureInfo.InvariantCulture)));
+		Text(component.requestedItem, Lang.Tr("Any item that is not a machine, container or document"));
+		Text(component.duration, Lang.Trf("{0} to {1} days", MinDays.ToString(CultureInfo.InvariantCulture), MaxDays.ToString(CultureInfo.InvariantCulture)));
+		Text(component.reward, Lang.Trf("Tax: {0}% of the offer per day, at least {1}", TaxPercentPerDay.ToString(CultureInfo.InvariantCulture), MinTax.ToString(CultureInfo.InvariantCulture)));
+		if ((Object)(object)component.image != (Object)null)
+		{
+			component.image.color = RivalColor;
+		}
+		Button acceptButton = component.acceptButton;
+		if ((Object)(object)acceptButton != (Object)null)
+		{
+			acceptButton.onClick = new Button.ButtonClickedEvent();
+			acceptButton.onClick.AddListener(OpenWindow);
+			acceptButton.interactable = !Versus.Ended;
+			TextMeshProUGUI componentInChildren = acceptButton.GetComponentInChildren<TextMeshProUGUI>(includeInactive: true);
+			if ((Object)(object)componentInChildren != (Object)null)
+			{
+				foreach (LocalizeStringEvent componentsInChild in acceptButton.GetComponentsInChildren<LocalizeStringEvent>(includeInactive: true))
+				{
+					componentsInChild.enabled = false;
+				}
+				componentInChildren.text = Lang.Tr("Post");
+			}
+		}
+		component.storeRequest = null;
+	}
+
+	internal static bool PostCardShown => (Object)(object)postCard != (Object)null;
+
+	/// The post card's button.
+	internal static void PressPostCard()
+	{
+		Button button = ((Object)(object)postCard != (Object)null) ? postCard.GetComponent<StoreRequestElement>()?.acceptButton : null;
+		if ((Object)(object)button != (Object)null && button.interactable)
+		{
+			button.onClick.Invoke();
+		}
+	}
+
+	private static void OpenWindow()
+	{
+		try
+		{
+			PCUIManager instance = PCUIManager.Instance;
+			if ((Object)(object)instance != (Object)null && (Object)(object)instance.panel != (Object)null && instance.panel.activeSelf)
+			{
+				instance.HideUI();
+			}
+		}
+		catch
+		{
+		}
+		ProbablyTogether.UI.VersusRequestWindow.Open();
+	}
+
+	private static readonly Color RivalColor = new Color(0.77f, 0.64f, 0.35f, 1f);
+
+	private static void Text(TextMeshProUGUI t, string value)
+	{
+		if ((Object)(object)t != (Object)null)
+		{
+			t.text = value;
+		}
+	}
+
+	/// A rival's request on the game's card: who asks, in the rivals' colour, no faction.
+	internal static void DressCard(StoreRequestElement el, StoreRequest r)
+	{
+		Text(el.faction, Lang.Tr("Rival shop"));
+		if ((Object)(object)el.image != (Object)null)
+		{
+			el.image.color = RivalColor;
+		}
+	}
+
+	// ---- Tick
+
+	[SystemTick]
+	private static void Tick()
+	{
+		if (!Net.Versus || Versus.Rules == null)
+		{
+			wasUp = false;
+			return;
+		}
+		try
+		{
+			EnsureRun();
+			if (Net.LinkServer)
+			{
+				HostTick();
+			}
+			bool flag = Versus.ShopUp && Game.ShopLoaded && Game.Store != null;
+			if (flag && !wasUp)
+			{
+				LoadMine();
+				syncDirty = true;
+				Ask();
+			}
+			wasUp = flag;
+			if (flag)
+			{
+				if (syncDirty)
+				{
+					Sync();
+				}
+				if (waiting.Count > 0)
+				{
+					Apply((int)Game.Store.storeState == 1);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			if (Log.Allow("versus|requests", 10000L, out var skipped))
+			{
+				Log.Error("versus: the requests' tick threw" + Log.More(skipped) + ": " + ex);
+			}
+		}
+	}
+
+	internal static string Describe()
+	{
+		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; on our board " + OnBoard().Count;
+	}
+}
+
+[HarmonyPatch(typeof(StoreRequest), "FillRequest")]
+internal static class VersusRequestFillPatch
+{
+	private static bool Prefix(StoreRequest __instance, out List<VsReqItem> __state)
+	{
+		__state = null;
+		if (!Net.Versus || !VersusRequests.IsRival(__instance))
+		{
+			return true;
+		}
+		try
+		{
+			return VersusRequests.BeforeFill(__instance, out __state);
+		}
+		catch (Exception ex)
+		{
+			Log.Error("versus: getting a rival's request ready to fill threw: " + ex);
+			__state = null;
+			return false;
+		}
+	}
+
+	private static void Postfix(StoreRequest __instance, List<VsReqItem> __state)
+	{
+		if (__state == null)
+		{
+			return;
+		}
+		try
+		{
+			VersusRequests.AfterFill(__instance, __state);
+		}
+		catch (Exception ex)
+		{
+			Log.Error("versus: sending a filled request to the host threw: " + ex);
+		}
+	}
+}
+
+/// The morning's countdown has run: the rivals' requests go back on with the host's days left.
+[HarmonyPatch(typeof(StoreStation), "HandleStoreRequests")]
+internal static class VersusRequestDayPatch
+{
+	private static void Postfix()
+	{
+		if (Net.Versus)
+		{
+			VersusRequests.Sync();
+		}
+	}
+}
+
+[HarmonyPatch(typeof(PCUIManager), "OnChange")]
+internal static class VersusRequestBoardPatch
+{
+	private static void Postfix(PCUIManager __instance)
+	{
+		if (!Net.Versus)
+		{
+			return;
+		}
+		try
+		{
+			VersusRequests.AddPostCard(__instance);
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the board's card to post a request threw: " + ex.Message);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(StoreRequestElement), "Init")]
+internal static class VersusRequestCardPatch
+{
+	private static void Postfix(StoreRequestElement __instance, StoreRequest request)
+	{
+		if (Net.Versus && VersusRequests.IsRival(request))
+		{
+			VersusRequests.DressCard(__instance, request);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(PlayerStore), "BeginDay")]
+internal static class VersusRequestMorningPatch
+{
+	private static void Postfix()
+	{
+		if (Net.Versus)
+		{
+			VersusRequests.Ask();
+		}
+	}
+}
+
+[HarmonyPatch(typeof(StoreShutterButton), "OnShutterDoorOpenMorning")]
+internal static class VersusRequestOpeningPatch
+{
+	private static void Postfix()
+	{
+		if (Net.Versus)
+		{
+			VersusRequests.Opened();
+		}
+	}
+}
