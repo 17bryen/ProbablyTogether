@@ -19,6 +19,8 @@ public abstract class VersusRaidBase : VersusEffectsBase
 
 public sealed class VersusRaidHost : VersusRaidBase
 {
+	private int modsBefore;
+
 	public override string Name => "vs-rah";
 
 	public override float TimeoutSeconds => 900f;
@@ -62,6 +64,15 @@ public sealed class VersusRaidHost : VersusRaidBase
 		{
 			StoreStation.Instance.dayCounter = 4;
 			DayNightBotBase.Ps.isSecurityAlarmActive = false;
+			// Insured, and every mod breaks: each broken one must come back on the counter.
+			StoreService insuranceService = StoreService.GetInsuranceService();
+			if (insuranceService != null)
+			{
+				insuranceService.unlocked = true;
+				insuranceService.isUsing = true;
+			}
+			VersusEffectsRaid.BreakChance = 100;
+			modsBefore = VersusEffectsRaid.InstalledMods();
 			StoreService cartelProtectionService = StoreService.GetCartelProtectionService();
 			if (cartelProtectionService != null)
 			{
@@ -97,6 +108,12 @@ public sealed class VersusRaidHost : VersusRaidBase
 			int num = Left(Find(wornId));
 			return VersusEffectsRaid.Worn >= 1 && num >= 1 && num < wornBefore && num >= wornBefore - Math.Max(1, wornBefore * 30 / 100);
 		}, () => "#" + wornId + " left " + Left(Find(wornId)) + " (was " + wornBefore + "); " + Rx);
+		Check("insurance-replaced-every-broken-mod", () => VersusEffectsRaid.Broken == modsBefore && VersusEffectsRaid.Replaced == VersusEffectsRaid.Broken, () => "mods before " + modsBefore + ", broken " + VersusEffectsRaid.Broken + ", replaced " + VersusEffectsRaid.Replaced);
+		Do("mods-break-rarely-again", delegate
+		{
+			VersusEffectsRaid.BreakChance = 10;
+			return "break chance 10";
+		});
 		Check("reported-done", () => VersusEffects.LastOutcome == "rev_raid: done", () => Rx);
 		WaitFor("the-night-log-says-so", 60f, () => InReport("Revolutionaries trashed your shop"), () => string.Join(" | ", DayNightBotBase.NightReport()));
 		Do("cartel-protection-and-a-second-raid", delegate

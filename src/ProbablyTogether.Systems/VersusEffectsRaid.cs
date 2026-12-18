@@ -19,7 +19,7 @@ public static class VersusEffectsRaid
 
 	private const int MoveCap = 12;
 
-	private const int BreakChance = 10;
+	internal static int BreakChance = 10;
 
 	public static int Raids;
 
@@ -30,6 +30,9 @@ public static class VersusEffectsRaid
 	public static int Worn;
 
 	public static int Broken;
+
+	/// Mods the insurer replaced after a raid broke them.
+	public static int Replaced;
 
 	internal static string LastLog = "";
 
@@ -102,6 +105,11 @@ public static class VersusEffectsRaid
 			return false;
 		}
 		return !(item.parentInventory != null && item.parentInventory.IsInsertLocked() && item.parentInventory.IsRemoveLocked());
+	}
+
+	internal static int InstalledMods()
+	{
+		return Owned().Count(IsInstalledMod);
 	}
 
 	private static List<GameItem> Owned()
@@ -188,6 +196,8 @@ public static class VersusEffectsRaid
 	private static int BreakMods()
 	{
 		int num = 0;
+		PlayerStore store = Game.Store;
+		bool flag = StoreService.GetInsuranceService()?.isUsing ?? false;
 		foreach (GameItem item in Owned().Where(IsInstalledMod).ToList())
 		{
 			if (!RNG.Roll(BreakChance))
@@ -197,6 +207,7 @@ public static class VersusEffectsRaid
 			try
 			{
 				string displayName = item.GetDisplayName();
+				string identifier = item.identifier;
 				GameInventory parentInventory = item.parentInventory;
 				// As an overvolted module breaks in the game.
 				item.Destroy();
@@ -212,6 +223,13 @@ public static class VersusEffectsRaid
 				}
 				num++;
 				Log.Info("versus: the raid broke a mod: " + displayName);
+				if (flag && store != null)
+				{
+					// Insured: a new one of the same mod on the counter.
+					store.AddDirectSellingItemToTable(identifier, isOwend: true);
+					store.AddNightLog(Lang.Trf("Your insurer replaced the broken {0}; it is on your counter.", displayName), "5c6f46");
+					Replaced++;
+				}
 			}
 			catch (Exception ex)
 			{
