@@ -278,3 +278,103 @@ public sealed class VersusBuyoutB : VersusBuyoutBase
 		Common(buy: true);
 	}
 }
+
+/// Versus fixer: the contact is in the phone book from day 1 and opens its window; a hire pays up front, is refused
+/// (and paid back) for a shop in its first days, for a second job against the same rival on the same day, and for too
+/// little standing; a hire the host takes reaches the target's copy as a job and raises the buyer's standing.
+public abstract class VersusFixerBase : VersusBotBase
+{
+	protected static string Fx => "fixer: in book " + VersusFixerPhone.InBook + ", window " + ProbablyTogether.UI.VersusFixerWindow.IsOpen + " (opened " + ProbablyTogether.UI.VersusFixerWindow.Opened + ", target " + ProbablyTogether.UI.VersusFixerWindow.Target + "), ok " + VersusFixer.HiresOk + ", refused " + VersusFixer.HiresRefused + ", jobs " + VersusFixer.JobsReceived + ", last '" + VersusFixer.LastAnswer + "', cash " + (BotProbes.InShop ? DayNightBotBase.Ps.playerCash : 0) + ", black market " + VersusFixer.Standing(VersusFixer.BlackMarket) + "; " + Where;
+
+	protected static VsRow Host => Versus.Board.FirstOrDefault((VsRow r) => r.player != Net.LocalPlayer);
+}
+
+public sealed class VersusFixerHost : VersusFixerBase
+{
+	public override string Name => "vs-fh";
+
+	public override float TimeoutSeconds => 480f;
+
+	protected override void Build()
+	{
+		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
+		SoloChecks();
+		Check("the-fixer-is-in-our-phone-book", () => VersusFixerPhone.InBook, () => Fx);
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
+		WaitFor("the-buyer-was-refused-in-our-grace-days", 120f, () => System.IO.File.Exists(Paths.Root + "/../../../b/flag-grace-tried"), () => Fx);
+		Do("our-shop-is-past-its-first-days", delegate
+		{
+			StoreStation.Instance.dayCounter = 4;
+			return "day " + StoreStation.Instance.dayCounter;
+		});
+		WaitFor("a-vandal-is-hired-against-us", 120f, () => VersusFixer.JobsReceived == 1 && VersusFixer.Jobs.Count == 1 && VersusFixer.Jobs[0].service == "bm_vandal", () => Fx);
+		Check("the-job-is-kept-in-our-run-folder", () => System.IO.File.Exists(Versus.RunFolder + "/jobs.json") && System.IO.File.ReadAllText(Versus.RunFolder + "/jobs.json").Contains("bm_vandal"), () => Versus.RunFolder);
+		WaitFor("a-second-job-today-is-refused", 120f, () => VersusFixer.HiresRefused >= 1, () => Fx);
+		Check("the-run-records-the-hire", () => System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("bm_vandal"), () => Versus.RunFolder + "/run.json");
+		Check("only-one-job-reached-us", () => VersusFixer.JobsReceived == 1, () => Fx);
+	}
+}
+
+public sealed class VersusFixerB : VersusFixerBase
+{
+	public override string Name => "vs-fb";
+
+	public override float TimeoutSeconds => 480f;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		SoloChecks();
+		Check("the-fixer-is-in-our-phone-book-on-day-1", () => VersusFixerPhone.InBook, () => Fx);
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
+		Do("open-the-fixer's-window", delegate
+		{
+			ProbablyTogether.UI.VersusFixerWindow.Open();
+			return Fx;
+		});
+		WaitFor("the-window-is-up-on-the-rival", 15f, () => ProbablyTogether.UI.VersusFixerWindow.IsOpen && ProbablyTogether.UI.VersusFixerWindow.Target == Host?.player, () => Fx);
+		Do("close-it", delegate
+		{
+			ProbablyTogether.UI.VersusFixerWindow.Close();
+			return "closed";
+		});
+		Do("cash-and-standing", delegate
+		{
+			DayNightBotBase.Ps.playerCash = 5000;
+			StoreReputation storeReputation = DayNightBotBase.Ps.storeReputations.FirstOrDefault((StoreReputation r) => r.factionId == VersusFixer.BlackMarket);
+			if (storeReputation != null)
+			{
+				storeReputation.influence = 0;
+			}
+			return Fx;
+		});
+		Do("hire-in-the-rival's-first-days", () => VersusFixer.Hire("bm_vandal", Host.player) ?? "taken (wrong)");
+		Check("refused-for-the-grace-days-and-nothing-paid", () => (VersusFixer.LastAnswer ?? "").Contains("first") && DayNightBotBase.Ps.playerCash == 5000, () => Fx);
+		Do("tell-the-host", delegate
+		{
+			System.IO.File.WriteAllText(Paths.Root + "/../../flag-grace-tried", "1");
+			return Paths.Root + "/../../flag-grace-tried";
+		});
+		WaitFor("the-rival-is-past-its-first-days", 120f, () => (Host?.day ?? 0) == 4, () => Fx);
+		Do("hire-a-vandal", () => VersusFixer.Hire("bm_vandal", Host.player) ?? "sent");
+		Check("paid-up-front", () => DayNightBotBase.Ps.playerCash == 4800, () => Fx);
+		WaitFor("the-fixer-took-it", 30f, () => VersusFixer.HiresOk == 1 && VersusFixer.LastAnswer == "ok", () => Fx);
+		Check("our-black-market-standing-rose", () => VersusFixer.Standing(VersusFixer.BlackMarket) == VersusFixer.StandingGain, () => Fx);
+		Do("a-tip-against-the-same-rival-today", () => VersusFixer.Hire("sec_tip", Host.player) ?? "sent (wrong)");
+		Check("refused-here-and-nothing-paid", () => (VersusFixer.LastAnswer ?? "").Contains("today") && DayNightBotBase.Ps.playerCash == 4800, () => Fx);
+		Do("send-it-to-the-host-anyway", delegate
+		{
+			DayNightBotBase.Ps.playerCash -= 250;
+			Versus.ToHost(VersusFixer.KHire, new MsgVsHire
+			{
+				service = "sec_tip",
+				target = Host.player,
+				price = 250
+			});
+			return "sent past the local check; cash " + DayNightBotBase.Ps.playerCash;
+		});
+		WaitFor("the-host-refuses-and-pays-back", 30f, () => VersusFixer.HiresRefused >= 1 && DayNightBotBase.Ps.playerCash == 4800, () => Fx);
+		Do("a-burglar-without-the-standing", () => VersusFixer.Hire("bm_burglar", Host.player) ?? "sent (wrong)");
+		Check("refused-for-standing", () => (VersusFixer.LastAnswer ?? "").Contains("standing") && DayNightBotBase.Ps.playerCash == 4800, () => Fx);
+	}
+}
