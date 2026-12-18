@@ -88,11 +88,9 @@ public static class VersusMood
 
 	public const int TurmoilAt = -40;
 
-	public const int TurmoilEndsAt = -15;
 
 	public const int ProsperityAt = 40;
 
-	public const int ProsperityEndsAt = 15;
 
 	public const int TheftWeight = -12;
 
@@ -113,10 +111,10 @@ public static class VersusMood
 	public const int ProfitDayMax = 6;
 
 	/// Points the mood moves toward neutral each night.
-	public const int Decay = 6;
+	public const int Decay = 2;
 
 	/// Lobby days the turmoil or prosperity market event runs.
-	public const int EventDays = 3;
+	public const int EventDays = 7;
 
 	public const int WeekDays = 7;
 
@@ -215,26 +213,45 @@ public static class VersusMood
 
 	private static int LobbyToday => Versus.Rules?.lobbyDay ?? 1;
 
-	private static List<VsMarketNeg> TurmoilShifts()
+	/// The weakest and strongest price change of a mood, at its threshold and at the end of the scale.
+	public const int WeakestPercent = 10;
+
+	public const int StrongestPercent = 25;
+
+	/// How hard a mood moves prices: the weakest at its threshold, the strongest at the end of the scale.
+	public static int Percent(int mood)
+	{
+		int num = Math.Abs(mood);
+		int num2 = Math.Abs(TurmoilAt);
+		if (num <= num2)
+		{
+			return WeakestPercent;
+		}
+		return WeakestPercent + (int)Math.Round((double)((StrongestPercent - WeakestPercent) * Math.Min(num - num2, Max - num2)) / (double)(Max - num2));
+	}
+
+	public static int LastPercent;
+
+	private static List<VsMarketNeg> TurmoilShifts(int p)
 	{
 		return new List<VsMarketNeg>
 		{
-			new VsMarketNeg { type = "WEAPON", value = 30 },
-			new VsMarketNeg { type = "AMMUNITION", value = 25 },
-			new VsMarketNeg { type = "MEDICAL", value = 30 },
-			new VsMarketNeg { type = "FOOD", value = -20 },
-			new VsMarketNeg { type = "HOUSEHOLD_GOOD", value = -25 }
+			new VsMarketNeg { type = "WEAPON", value = p },
+			new VsMarketNeg { type = "AMMUNITION", value = p },
+			new VsMarketNeg { type = "MEDICAL", value = p },
+			new VsMarketNeg { type = "FOOD", value = -p },
+			new VsMarketNeg { type = "HOUSEHOLD_GOOD", value = -p }
 		};
 	}
 
-	private static List<VsMarketNeg> ProsperityShifts()
+	private static List<VsMarketNeg> ProsperityShifts(int p)
 	{
 		return new List<VsMarketNeg>
 		{
-			new VsMarketNeg { type = "TREAT", value = 25 },
-			new VsMarketNeg { type = "HOUSEHOLD_GOOD", value = 20 },
-			new VsMarketNeg { type = "FOOD", value = 15 },
-			new VsMarketNeg { type = "WATER", value = 15 }
+			new VsMarketNeg { type = "TREAT", value = p },
+			new VsMarketNeg { type = "HOUSEHOLD_GOOD", value = p },
+			new VsMarketNeg { type = "FOOD", value = p },
+			new VsMarketNeg { type = "WATER", value = p }
 		};
 	}
 
@@ -363,6 +380,12 @@ public static class VersusMood
 		case "request":
 			RequestFilled();
 			break;
+		case "judge":
+			Load();
+			Judge(NextMorningIn());
+			Save();
+			Send();
+			break;
 		case "profit":
 			Load();
 			Change(ProfitDayMax, "a profitable day", NextMorningIn());
@@ -382,51 +405,65 @@ public static class VersusMood
 		Send();
 	}
 
-	/// The thresholds, the crackdown and the unrest; whatever starts runs from the next morning.
+	/// Once a week the district is judged by its mood: turmoil or prosperity for the whole next week, prices moved
+	/// by how far the mood has gone.
+	private static void Judge(int startIn)
+	{
+		MsgVsMood now = kept.now;
+		int num = LobbyToday + startIn;
+		string state = now.state;
+		string text = (now.mood <= TurmoilAt) ? "turmoil" : ((now.mood >= ProsperityAt) ? "prosperity" : "neutral");
+		int p = Percent(now.mood);
+		if (state == "turmoil" && text != "turmoil")
+		{
+			now.turmoilUntil = Math.Min(now.turmoilUntil, num - 1);
+			Log.Info("versus: the district is out of turmoil (" + now.mood + ")");
+			VersusNews.Post(Lang.Tr("The district calms down"), Lang.Tr("The break-ins and feuds have quieted. Shopkeepers are opening their shutters a little wider again."));
+		}
+		else if (state == "prosperity" && text != "prosperity")
+		{
+			now.prosperityUntil = Math.Min(now.prosperityUntil, num - 1);
+			Log.Info("versus: the district's boom is over (" + now.mood + ")");
+			VersusNews.Post(Lang.Tr("The boom cools off"), Lang.Tr("Trade in the district has settled back to its usual pace."));
+		}
+		now.state = text;
+		if (text == "neutral")
+		{
+			Log.Info("versus: the district's week is judged neutral (" + now.mood + ")");
+			return;
+		}
+		LastPercent = p;
+		if (text == "turmoil")
+		{
+			now.turmoilFrom = num;
+			now.turmoilUntil = num + EventDays - 1;
+			now.turmoilEvents++;
+			Log.Info("versus: the district is in turmoil (" + now.mood + ", " + p + "%) from lobby day " + num + " to " + now.turmoilUntil);
+			VersusMarket.PriceShiftForAll(TurmoilShifts(p), startIn, EventDays, known: true, name: Lang.Tr("District in turmoil"), source: "mood_");
+			if (state != "turmoil")
+			{
+				VersusNews.Post(Lang.Tr("District in turmoil"), Lang.Tr("Break-ins and feuds between shopkeepers have the district on edge. Weapons and medicine are in demand, food and household goods go cheap, and thieves are out at night. Lock your doors."));
+			}
+		}
+		else
+		{
+			now.prosperityFrom = num;
+			now.prosperityUntil = num + EventDays - 1;
+			now.prosperityEvents++;
+			Log.Info("versus: the district booms (" + now.mood + ", " + p + "%) from lobby day " + num + " to " + now.prosperityUntil);
+			VersusMarket.PriceShiftForAll(ProsperityShifts(p), startIn, EventDays, known: true, name: Lang.Tr("District boom"), source: "mood_");
+			if (state != "prosperity")
+			{
+				VersusNews.Post(Lang.Tr("Good times in the district"), Lang.Tr("Trade between the shops is booming. Customers have a little more to spend, and household goods, food, water and treats are in demand."));
+			}
+		}
+	}
+
+	/// The crackdown and the unrest; whatever starts runs from the next morning.
 	private static void Evaluate(int startIn)
 	{
 		MsgVsMood now = kept.now;
 		int num = LobbyToday + startIn;
-		if (now.state == "turmoil" && now.mood > TurmoilEndsAt)
-		{
-			now.state = "neutral";
-			Log.Info("versus: the district is out of turmoil (" + now.mood + ")");
-			VersusNews.Post(Lang.Tr("The district calms down"), Lang.Tr("The break-ins and feuds have quieted. Shopkeepers are opening their shutters a little wider again."));
-		}
-		else if (now.state == "prosperity" && now.mood < ProsperityEndsAt)
-		{
-			now.state = "neutral";
-			Log.Info("versus: the district's boom is over (" + now.mood + ")");
-			VersusNews.Post(Lang.Tr("The boom cools off"), Lang.Tr("Trade in the district has settled back to its usual pace."));
-		}
-		if (now.state != "turmoil" && now.mood <= TurmoilAt)
-		{
-			now.state = "turmoil";
-			now.turmoilFrom = num;
-			now.turmoilUntil = num + EventDays - 1;
-			if (now.prosperityUntil >= num)
-			{
-				now.prosperityUntil = num - 1;
-			}
-			now.turmoilEvents++;
-			Log.Info("versus: the district falls into turmoil (" + now.mood + ") from lobby day " + num + " to " + now.turmoilUntil);
-			VersusMarket.PriceShiftForAll(TurmoilShifts(), startIn, EventDays, known: true, name: Lang.Tr("District in turmoil"), source: "mood_");
-			VersusNews.Post(Lang.Tr("District in turmoil"), Lang.Tr("Break-ins and feuds between shopkeepers have the district on edge. Weapons and medicine are in demand, food and household goods go cheap, and thieves are out at night. Lock your doors."));
-		}
-		else if (now.state != "prosperity" && now.mood >= ProsperityAt)
-		{
-			now.state = "prosperity";
-			now.prosperityFrom = num;
-			now.prosperityUntil = num + EventDays - 1;
-			if (now.turmoilUntil >= num)
-			{
-				now.turmoilUntil = num - 1;
-			}
-			now.prosperityEvents++;
-			Log.Info("versus: the district booms (" + now.mood + ") from lobby day " + num + " to " + now.prosperityUntil);
-			VersusMarket.PriceShiftForAll(ProsperityShifts(), startIn, EventDays, known: true, name: Lang.Tr("District boom"), source: "mood_");
-			VersusNews.Post(Lang.Tr("Good times in the district"), Lang.Tr("Trade between the shops is booming. Customers have a little more to spend, and household goods, food, water and treats are in demand."));
-		}
 		int oldest = LobbyToday - (WeekDays - 1);
 		kept.thefts.RemoveAll((int d) => d < oldest);
 		kept.raids.RemoveAll((int d) => d < oldest);
@@ -481,6 +518,10 @@ public static class VersusMood
 		}
 		LastChange = "the night (profit +" + num + ", settling " + Decay + ")";
 		Log.Info("versus: the night of lobby day " + (LobbyToday - 1) + ": the district mood " + mood + " -> " + now.mood + " (profit +" + num + ")");
+		if (LobbyToday > 1 && (LobbyToday - 1) % WeekDays == 0)
+		{
+			Judge(0);
+		}
 		Evaluate(0);
 	}
 

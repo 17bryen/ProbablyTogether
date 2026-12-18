@@ -124,6 +124,7 @@ public sealed class VersusMoodHost : VersusMoodBase
 		});
 		Check("posted-once", () => VersusMood.NewsPosted == 1, () => Mx);
 		Turmoil();
+		Check("the-turmoil's-prices-are-graded-by-the-mood", () => VersusMood.LastPercent == VersusMood.Percent(3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight) && VersusMood.LastPercent > VersusMood.WeakestPercent && VersusMood.LastPercent < VersusMood.StrongestPercent && VersusMood.Percent(VersusMood.TurmoilAt) == VersusMood.WeakestPercent && VersusMood.Percent(VersusMood.Min) == VersusMood.StrongestPercent, () => "percent " + VersusMood.LastPercent + "; " + Mx);
 		Check("kept-in-the-run's-folder", () => System.IO.File.Exists(Versus.RunFolder + "/mood.json") && System.IO.File.ReadAllText(Versus.RunFolder + "/mood.json").Contains("\"state\": \"turmoil\""), () => Versus.RunFolder);
 		Do("a-run-of-profitable-days", delegate
 		{
@@ -131,6 +132,7 @@ public sealed class VersusMoodHost : VersusMoodBase
 			{
 				VersusMood.Push("profit");
 			}
+			VersusMood.Push("judge");
 			return Mx;
 		});
 		Check("the-mood-climbs", () => VersusMood.Mood == 3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight + VersusMood.Decay + 20 * VersusMood.ProfitDayMax, () => Mx);
@@ -154,7 +156,7 @@ public sealed class VersusMoodB : VersusMoodBase
 		WaitFor("the-host's-news-item-arrives", 120f, () => VersusNews.NewsReceived >= 1, () => Mx);
 		Do("three-hired-thefts-and-two-raids-land", delegate
 		{
-			List<string> list = new List<string> { "theft", "theft", "theft", "raid", "raid" };
+			List<string> list = new List<string> { "theft", "theft", "theft", "raid", "raid", "judge" };
 			foreach (string item in list)
 			{
 				VersusMood.Push(item);
