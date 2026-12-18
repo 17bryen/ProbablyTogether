@@ -45,19 +45,16 @@ internal static class HostRuns
 
 	private static int nextId = FirstId;
 
-	private static readonly Type plateType = AccessTools.Inner(typeof(LoadGameUI), "Plate");
+	/// A field of the list's private plate type, read through the plate itself.
+	private static T PlateField<T>(object plate, string name) where T : class
+	{
+		return Traverse.Create(plate).Field(name).GetValue() as T;
+	}
 
-	private static readonly FieldInfo plateSlot = (plateType != null) ? AccessTools.Field(plateType, "slotId") : null;
-
-	private static readonly FieldInfo plateRoot = (plateType != null) ? AccessTools.Field(plateType, "root") : null;
-
-	private static readonly FieldInfo plateTitle = (plateType != null) ? AccessTools.Field(plateType, "title") : null;
-
-	private static readonly FieldInfo plateInfo = (plateType != null) ? AccessTools.Field(plateType, "info") : null;
-
-	private static readonly FieldInfo plateVersion = (plateType != null) ? AccessTools.Field(plateType, "version") : null;
-
-	private static readonly FieldInfo plateIcon = (plateType != null) ? AccessTools.Field(plateType, "icon") : null;
+	private static int PlateSlot(object plate)
+	{
+		return Traverse.Create(plate).Field("slotId").GetValue<int>();
+	}
 
 	private static readonly MethodInfo showDialog = AccessTools.Method(typeof(LoadGameUI), "ShowDialog");
 
@@ -208,14 +205,14 @@ internal static class HostRuns
 	/// After the game fills a plate: a versus run's own lines, and only the buttons that act on its folder.
 	internal static void Dress(object plate)
 	{
-		if (plate == null || plateSlot == null || plateRoot == null)
+		if (plate == null)
 		{
 			return;
 		}
 		try
 		{
-			int key = (int)plateSlot.GetValue(plate);
-			RectTransform rectTransform = plateRoot.GetValue(plate) as RectTransform;
+			int key = PlateSlot(plate);
+			RectTransform rectTransform = PlateField<RectTransform>(plate, "root");
 			Transform transform = ((Object)(object)rectTransform != (Object)null) ? rectTransform.Find("Body") : null;
 			Run value = null;
 			bool flag = Listing && runs.TryGetValue(key, out value);
@@ -234,10 +231,10 @@ internal static class HostRuns
 			{
 				return;
 			}
-			TextMeshProUGUI textMeshProUGUI = plateTitle?.GetValue(plate) as TextMeshProUGUI;
-			TextMeshProUGUI textMeshProUGUI2 = plateInfo?.GetValue(plate) as TextMeshProUGUI;
-			TextMeshProUGUI textMeshProUGUI3 = plateVersion?.GetValue(plate) as TextMeshProUGUI;
-			Image image = plateIcon?.GetValue(plate) as Image;
+			TextMeshProUGUI textMeshProUGUI = PlateField<TextMeshProUGUI>(plate, "title");
+			TextMeshProUGUI textMeshProUGUI2 = PlateField<TextMeshProUGUI>(plate, "info");
+			TextMeshProUGUI textMeshProUGUI3 = PlateField<TextMeshProUGUI>(plate, "version");
+			Image image = PlateField<Image>(plate, "icon");
 			if ((Object)(object)textMeshProUGUI != (Object)null)
 			{
 				textMeshProUGUI.text = Title(value);
@@ -270,7 +267,7 @@ internal static class HostRuns
 	{
 		try
 		{
-			return plate != null && plateSlot != null && Is((int)plateSlot.GetValue(plate));
+			return plate != null && Is(PlateSlot(plate));
 		}
 		catch
 		{
