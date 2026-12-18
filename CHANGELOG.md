@@ -7,7 +7,7 @@ All changes to Probably Together.
 Protocol 23. Every player needs it.
 
 ### Added
-- Versus runs: "New versus run" on the host's list of shops. Every player runs a shop of their own in their own save,
+- Versus runs: "New shop" on the host's list of shops offers co-op or versus. Every player runs a shop of their own in their own save,
   with their own trade and perks on the host's difficulty.
 - Two ways to win a versus run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the
   best score at the bedtime of a last day the host sets. A buyout race also ends on its last day, on score.
@@ -29,7 +29,8 @@ Protocol 23. Every player needs it.
 - When a run ends early in versus, the player can stop and keep their score on the board, or start their shop again
   with the same trade and perks.
 - A player who rejoins a versus run gets their shop back from the host's copy if their own save is missing or differs.
-- "Continue versus run" on the host's list of shops picks up the newest unfinished versus run.
+- Versus runs are on the host's list of shops with the co-op shops, each with its day, victory, players and whether it
+  ended; an unfinished run continues from its entry, and any run can be deleted there.
 - On each shop's first day a go-between comes to the counter and leaves the fixer's number.
 - Customers sometimes gossip about rivals' doings; a shop hit by a fixer job may hear who ordered it from customers of a faction that likes it, from the second day on.
 - The morning after a fixer job, an information dealer offers the shop the name of whoever ordered it, for a price.

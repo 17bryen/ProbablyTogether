@@ -24,6 +24,8 @@ internal static class HostFlow
 
 	private const string DifficultyWindow = "new_game_difficulty";
 
+	private const string ChoiceWindow = "bellun_probably_together.host_new";
+
 	/// While on, the data folder is the hosted folder and starting a game hosts it.
 	internal static bool Active;
 
@@ -188,7 +190,7 @@ internal static class HostFlow
 
 	internal static void Deleted(int slot)
 	{
-		if (!Active || slot <= 0)
+		if (!Active || slot <= 0 || HostRuns.Is(slot))
 		{
 			return;
 		}
@@ -321,25 +323,53 @@ internal static class HostFlow
 			{
 				RectTransform panel = loadGameFrame.panel;
 				float num = ((Object)(object)panel != (Object)null) ? panel.rect.width : 1110f;
-				NewGameCommonButton.Build(loadGameFrame, ((Object)(object)panel != (Object)null) ? panel : (RectTransform)customUIWindow.root.transform, "bellun_probably_together_new_shop", num - 420f, 28f, 260f, 48f, Lang.Tr("New shop"), NewShop);
-			}
-			if (customUIWindow.root.transform.Find("bellun_probably_together_new_versus") == null && loadGameFrame.panel.Find("bellun_probably_together_new_versus") == null)
-			{
-				RectTransform panel2 = loadGameFrame.panel;
-				float num2 = ((Object)(object)panel2 != (Object)null) ? panel2.rect.width : 1110f;
-				NewGameCommonButton.Build(loadGameFrame, ((Object)(object)panel2 != (Object)null) ? panel2 : (RectTransform)customUIWindow.root.transform, "bellun_probably_together_new_versus", num2 - 700f, 28f, 260f, 48f, Lang.Tr("New versus run"), NewVersus);
-			}
-			if (Systems.Versus.LatestRun(HostMenu.HostFolder) != null && customUIWindow.root.transform.Find("bellun_probably_together_continue_versus") == null && loadGameFrame.panel.Find("bellun_probably_together_continue_versus") == null)
-			{
-				RectTransform panel3 = loadGameFrame.panel;
-				float num3 = ((Object)(object)panel3 != (Object)null) ? panel3.rect.width : 1110f;
-				NewGameCommonButton.Build(loadGameFrame, ((Object)(object)panel3 != (Object)null) ? panel3 : (RectTransform)customUIWindow.root.transform, "bellun_probably_together_continue_versus", num3 - 980f, 28f, 260f, 48f, Lang.Tr("Continue versus run"), ContinueVersus);
+				NewGameCommonButton.Build(loadGameFrame, ((Object)(object)panel != (Object)null) ? panel : (RectTransform)customUIWindow.root.transform, "bellun_probably_together_new_shop", num - 420f, 28f, 260f, 48f, Lang.Tr("New shop"), NewChoice);
 			}
 		}
 		catch (Exception ex)
 		{
 			Log.Warn("host: dressing the list threw (it works without): " + ex.Message);
 		}
+	}
+
+	/// New on the list: a co-op shop or a versus run.
+	internal static void NewChoice()
+	{
+		if (!Active)
+		{
+			return;
+		}
+		moving = true;
+		try
+		{
+			LoadGameUI.Close();
+			ShowChoice();
+			Log.Info("host: a new shop: co-op or versus first");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: the co-op or versus screen did not open: " + ex.Message);
+		}
+		finally
+		{
+			moving = false;
+		}
+	}
+
+	private static void ShowChoice()
+	{
+		HostPanels.OpenMessage(ChoiceWindow, Lang.Tr("New shop"), new string[2]
+		{
+			Lang.Tr("Co-op: everyone plays in one shared shop."),
+			Lang.Tr("Versus: every player runs a shop of their own and races the others.")
+		}, -1, new HostPanels.Choice[2]
+		{
+			new HostPanels.Choice(Lang.Tr("Co-op"), NewShop),
+			new HostPanels.Choice(Lang.Tr("Versus"), NewVersus)
+		});
+		last = ChoiceWindow;
+		HookBack(ChoiceWindow);
+		idleSince = -1f;
 	}
 
 	internal static void NewShop()
@@ -450,20 +480,20 @@ internal static class HostFlow
 		}
 	}
 
-	/// Continues the newest unfinished versus run of the hosted shops' folder: the host's own shop loads from its save.
-	internal static void ContinueVersus()
+	/// Continues the versus run in that folder, from the list: the host's own shop loads from its save.
+	/// Null when under way; else the reason it did not.
+	internal static string ContinueVersus(string folder)
 	{
 		if (!Active)
 		{
-			return;
+			return Lang.Tr("The host flow is over.");
 		}
-		string text = Systems.Versus.LatestRun(HostMenu.HostFolder);
 		JObject jObject = Config();
 		int port = ((int?)jObject["port"]) ?? 27700;
 		string text2 = null;
-		if (text == null)
+		if (string.IsNullOrEmpty(folder) || !File.Exists(folder + "/run.json"))
 		{
-			text2 = Lang.Tr("There is no unfinished versus run to continue.");
+			text2 = Lang.Tr("That versus run is no longer in the folder.");
 		}
 		else if (!HostPanels.PortFree(port))
 		{
@@ -485,13 +515,12 @@ internal static class HostFlow
 				{
 				}
 			}
-			text2 = Systems.Versus.HostResume(serverConfig, text, restoreTo);
+			text2 = Systems.Versus.HostResume(serverConfig, folder, restoreTo);
 		}
 		if (text2 != null)
 		{
 			Log.Warn("host: the versus run did not continue: " + text2);
-			Notices.Show(text2, "host");
-			return;
+			return text2;
 		}
 		Reached++;
 		Active = false;
@@ -502,7 +531,8 @@ internal static class HostFlow
 		last = "";
 		idleSince = -1f;
 		LoadGameUI.Close();
-		Log.Info("host: continuing the versus run in " + text);
+		Log.Info("host: continuing the versus run in " + folder + " from the list");
+		return null;
 	}
 
 	/// Null when under way (the game then starts the host's own shop); else the reason it failed.
@@ -799,6 +829,7 @@ internal static class HostFlow
 		last = "";
 		idleSince = -1f;
 		HostPanels.CloseSetup();
+		HostPanels.CloseMessage(ChoiceWindow);
 		HostPanels.CloseRules();
 		HostPanels.CloseVersus();
 		if (!Net.IsOnline && Net.Role != Role.Host && !Net.Versus)
@@ -832,7 +863,7 @@ internal static class HostFlow
 			End("left the menu");
 			return;
 		}
-		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : (HostPanels.VersusOpen ? HostPanels.VersusWindow : ((Window(SpecWindow) != null) ? SpecWindow : ((Window(PerkWindow) != null) ? PerkWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null))))));
+		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : HostPanels.MessageOpen(ChoiceWindow) ? ChoiceWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : (HostPanels.VersusOpen ? HostPanels.VersusWindow : ((Window(SpecWindow) != null) ? SpecWindow : ((Window(PerkWindow) != null) ? PerkWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null))))));
 		if (text != null)
 		{
 			last = text;
@@ -872,12 +903,16 @@ internal static class HostFlow
 			else if (from == HostPanels.RulesWindow)
 			{
 				pending = null;
-				ShowList();
+				ShowChoice();
 			}
 			else if (from == HostPanels.VersusWindow)
 			{
 				versusPending = null;
 				versusFlow = false;
+				ShowChoice();
+			}
+			else if (from == ChoiceWindow)
+			{
 				ShowList();
 			}
 			else if (from == ListWindow)
