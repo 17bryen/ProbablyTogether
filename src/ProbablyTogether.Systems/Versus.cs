@@ -495,6 +495,9 @@ public static class Versus
 		try
 		{
 			ProbablyTogether.UI.JoinMenu.OnJoined();
+			// A versus join stays on the menu for the new-game screens: the join window closes here.
+			ProbablyTogether.UI.JoinMenu.CloseDialog();
+			ProbablyTogether.UI.HostPanels.CloseJoin();
 		}
 		catch
 		{
