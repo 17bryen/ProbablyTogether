@@ -147,7 +147,7 @@ public static class VersusOrders
 
 	internal const int MinGap = 3;
 
-	internal const int MaxGap = 4;
+	internal const int MaxGap = 6;
 
 	internal const int FirstDay = 3;
 
