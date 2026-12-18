@@ -118,7 +118,7 @@ public static class VersusMood
 	public const int ProfitDayMax = 6;
 
 	/// Points the mood moves toward neutral each night.
-	public const int Decay = 2;
+	public const int Decay = 8;
 
 	/// Lobby days the turmoil or prosperity market event runs.
 	public const int EventDays = 1;
@@ -352,7 +352,7 @@ public static class VersusMood
 			return;
 		}
 		string text = (name ?? "").Replace("<", "").Replace(">", "").Trim();
-		VersusNews.Post(Lang.Trf("{0} buys out their shop", text), Lang.Trf("{0} has paid off their shop and owns it outright. The rest of the district takes note.", text), now: true);
+		VersusNews.Post(Lang.Trf("{0} owns their shop outright", text), Lang.Trf("{0} has paid off every last credit owed on their shop and now answers to no one for it. Down the row, rival shopkeepers are already asking where the money came from.", text), now: true);
 	}
 
 	/// Test only (a bot run): the host takes the push as if the thing had happened.
@@ -422,14 +422,14 @@ public static class VersusMood
 			now.state = "neutral";
 			now.turmoilUntil = Math.Min(now.turmoilUntil, num - 1);
 			Log.Info("versus: the district is out of turmoil (" + now.mood + ")");
-			VersusNews.Post(Lang.Tr("The district calms down"), Lang.Tr("The break-ins and feuds have quieted. Shopkeepers are opening their shutters a little wider again."));
+			VersusNews.Post(Lang.Tr("The district breathes again"), Lang.Tr("The nights have gone quiet along the shop rows, and the Lower Levels are easing back into their routines. Locksmiths report a slow week. Shopkeepers are opening their shutters a little wider again."));
 		}
 		else if (now.state == "prosperity" && now.mood < ProsperityEndsAt)
 		{
 			now.state = "neutral";
 			now.prosperityUntil = Math.Min(now.prosperityUntil, num - 1);
 			Log.Info("versus: the district's boom is over (" + now.mood + ")");
-			VersusNews.Post(Lang.Tr("The boom cools off"), Lang.Tr("Trade in the district has settled back to its usual pace."));
+			VersusNews.Post(Lang.Tr("The spending spree winds down"), Lang.Tr("The spare credits have run out, as spare credits do. Lower Level households are back to counting every ration, and traders say the district has settled into its usual grind."));
 		}
 		if (now.state != "turmoil" && now.mood <= TurmoilAt)
 		{
@@ -442,7 +442,7 @@ public static class VersusMood
 			}
 			now.turmoilEvents++;
 			Log.Info("versus: the district falls into turmoil (" + now.mood + ") from lobby day " + num);
-			VersusNews.Post(Lang.Tr("District in turmoil"), Lang.Tr("Break-ins and feuds between shopkeepers have the district on edge. Weapons and medicine are in demand, food and household goods go cheap, and thieves are out at night. Lock your doors."));
+			VersusNews.Post(Lang.Tr("Shopkeepers' feud sets district on edge"), Lang.Tr("Another run of break-ins between rival shops has Lower Level residents sleeping with one eye open. Frightened families are buying anything that shoots and stocking up on bandages, while stallholders sell off pantry stock and old furniture for the credits to pay for new locks. Security has appealed for calm."));
 		}
 		else if (now.state != "prosperity" && now.mood >= ProsperityAt)
 		{
@@ -455,7 +455,7 @@ public static class VersusMood
 			}
 			now.prosperityEvents++;
 			Log.Info("versus: the district booms (" + now.mood + ") from lobby day " + num);
-			VersusNews.Post(Lang.Tr("Good times in the district"), Lang.Tr("Trade between the shops is booming. Customers have a little more to spend, and household goods, food, water and treats are in demand."));
+			VersusNews.Post(Lang.Tr("Money flows in the Lower Levels"), Lang.Tr("With the shop rows quiet and trade brisk, Lower Level families have a few spare credits for once. Kitchens are full, broken things are finally being replaced, and clean water and little luxuries are flying off the shelves. Some call it a recovery; others are waiting for the catch."));
 		}
 		// One shift a day, from the mood as the day starts.
 		if (startIn == 0)
@@ -472,7 +472,7 @@ public static class VersusMood
 			now.crackdowns++;
 			Log.Info("versus: " + kept.thefts.Count + " hired thefts this week: a Security crackdown from lobby day " + num + " to " + now.crackdownUntil);
 			kept.thefts.Clear();
-			VersusNews.Post(Lang.Tr("Security cracks down"), Lang.Tr("A string of break-ins has Security out in force. For the next few days every shop draws more attention, and inspectors are making the rounds."));
+			VersusNews.Post(Lang.Tr("Security floods the shop rows"), Lang.Tr("After a string of break-ins that officers believe were paid for, Station Security has doubled its patrols along the market streets and sent inspectors from counter to counter. Until further notice, a spokesperson said, every shopkeeper is a person of interest."));
 		}
 		if (kept.raids.Count >= UnrestRaids && now.unrestUntil < num)
 		{
@@ -481,7 +481,7 @@ public static class VersusMood
 			now.unrests++;
 			Log.Info("versus: " + kept.raids.Count + " raids this week: the Revolution is bolder from lobby day " + num + " to " + now.unrestUntil);
 			kept.raids.Clear();
-			VersusNews.Post(Lang.Tr("The Revolution grows bolder"), Lang.Tr("After a run of raids, revolutionaries walk the district openly. Expect more of them at your counter for the next few days."));
+			VersusNews.Post(Lang.Tr("Revolutionaries walk the district openly"), Lang.Tr("Emboldened by a run of raids on local shops, Revolution sympathizers no longer bother to hide. Their people are said to be out in daylight, buying supplies \"for the cause\" from any counter that will serve them. Security has yet to comment."));
 		}
 	}
 
@@ -508,6 +508,80 @@ public static class VersusMood
 			VersusMarket.PriceShiftForAll(ProsperityShifts(p), startIn, EventDays, known: true, name: Lang.Tr("Boom prices"), source: "mood" + num + "_");
 		}
 		Log.Info("versus: the district's " + now.state + " moves prices " + p + "% on lobby day " + num + " (mood " + now.mood + ")");
+	}
+
+	// ---- The calendar: one entry for the whole turmoil or boom
+
+	private static bool calendarOpening;
+
+	private static StoreEvent calendarEntry;
+
+	/// The calendar shows the turmoil or boom as one entry, from its first day to the day the nightly settling
+	/// would end it; clicking it shows the prices.
+	internal static StoreEvent CalendarEntry
+	{
+		get
+		{
+			MsgVsMood view = View;
+			if (!Net.Versus || Versus.Rules == null || view == null || (view.state != "turmoil" && view.state != "prosperity"))
+			{
+				return null;
+			}
+			bool flag = view.state == "turmoil";
+			int from = flag ? view.turmoilFrom : view.prosperityFrom;
+			int num = Math.Abs(view.mood) - (flag ? Math.Abs(TurmoilEndsAt) : ProsperityEndsAt);
+			int until = Math.Max(Math.Max(from, LobbyToday), LobbyToday + Math.Max(0, num) / Decay);
+			if (from <= 0)
+			{
+				return null;
+			}
+			int p = Percent(view.mood);
+			string text = flag ? Lang.Tr("District in turmoil") : Lang.Tr("District boom");
+			StoreEvent storeEvent = new StoreEvent();
+			storeEvent.identifier = "vs_mood_calendar";
+			storeEvent.displayName = text;
+			storeEvent.newsName = text;
+			storeEvent.newsDescription = text;
+			storeEvent.eventType = StoreEvent.EventType.NORMALE;
+			storeEvent.eventArea = StoreEvent.EventArea.ALL;
+			storeEvent.isHiddenFromNewsPaper = true;
+			storeEvent.IsKnown = true;
+			storeEvent.cooldown = 0;
+			storeEvent.startDay = VersusMarket.GameDayOf(from);
+			storeEvent.totalDuration = until - from + 1;
+			foreach (VsMarketNeg neg in flag ? TurmoilShifts(p) : ProsperityShifts(p))
+			{
+				storeEvent.negociationDatas.Add(new NegociationData(neg.type, neg.value, text, text));
+			}
+			return storeEvent;
+		}
+	}
+
+	internal static void CalendarOpening(bool on)
+	{
+		calendarOpening = on;
+		calendarEntry = on ? CalendarEntry : null;
+		if (on)
+		{
+			CalendarShown++;
+		}
+	}
+
+	public static int CalendarShown;
+
+	/// While the calendar fills its days: the daily mood shifts give way to the one entry.
+	internal static void CalendarDay(int day, List<StoreEvent> list)
+	{
+		if (!calendarOpening || list == null || !Net.Versus)
+		{
+			return;
+		}
+		list.RemoveAll((StoreEvent e) => e != null && e.identifier != null && e.identifier.StartsWith(VersusMarket.CustomPrefix + "mood", StringComparison.Ordinal));
+		StoreEvent storeEvent = calendarEntry;
+		if (storeEvent != null && day >= storeEvent.startDay && day <= storeEvent.startDay + storeEvent.totalDuration - 1)
+		{
+			list.Add(storeEvent);
+		}
 	}
 
 	/// Each night: every shop's profit of its last full day, then the settling toward neutral.
@@ -861,6 +935,36 @@ internal static class VersusMoodMorningPatch
 		if (Net.Versus)
 		{
 			VersusMood.Morning();
+		}
+	}
+}
+
+[HarmonyPatch(typeof(AdvCalendarUIManager), "OpenUI")]
+internal static class VersusMoodCalendarOpenPatch
+{
+	private static void Prefix()
+	{
+		VersusMood.CalendarOpening(on: true);
+	}
+
+	private static void Finalizer()
+	{
+		VersusMood.CalendarOpening(on: false);
+	}
+}
+
+[HarmonyPatch(typeof(StoreEventManager), "GetActiveEventOnDay")]
+internal static class VersusMoodCalendarDayPatch
+{
+	private static void Postfix(int day, List<StoreEvent> __result)
+	{
+		try
+		{
+			VersusMood.CalendarDay(day, __result);
+		}
+		catch (Exception ex)
+		{
+			Log.Error("versus: the mood's calendar entry threw: " + ex);
 		}
 	}
 }

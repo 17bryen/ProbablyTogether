@@ -73,8 +73,15 @@ public abstract class VersusMoodBase : VersusBotBase
 		CloseAndGoToBed("night1");
 		WaitFor("lobby-day-2", 150f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2 && Versus.Rules.lobbyDay == 2, () => Mx);
 		WaitFor("the-turmoil-shift-runs-from-lobby-day-2", 60f, () => Runs(VersusMood.TurmoilEventId(2), 2, VersusMood.EventDays) && VersusMood.TurmoilActive, () => Mx);
+		Check("the-shift-stays-out-of-the-paper", () => Events.GetActiveEvent(VersusMood.TurmoilEventId(2))?.isHiddenFromNewsPaper ?? false, () => Mx);
+		Check("the-calendar-shows-the-turmoil-to-its-projected-end", delegate
+		{
+			StoreEvent e = VersusMood.CalendarEntry;
+			int mood = 3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight + VersusMood.Decay;
+			return e != null && e.startDay == VersusMarket.GameDayOf(2) && e.totalDuration == 1 + (System.Math.Abs(mood) - System.Math.Abs(VersusMood.TurmoilEndsAt)) / VersusMood.Decay && e.negociationDatas.Count == 5;
+		}, () => "entry " + (VersusMood.CalendarEntry == null ? "none" : VersusMood.CalendarEntry.startDay + "+" + VersusMood.CalendarEntry.totalDuration) + "; " + Mx);
 		Check("the-night-settles-the-mood", () => VersusMood.Mood == 3 * VersusMood.TheftWeight + 2 * VersusMood.RaidWeight + VersusMood.Decay && VersusMood.MoodState == "turmoil", () => Mx);
-		WaitFor("the-morning-news", 30f, () => InToday("District in turmoil") && InToday("Security cracks down") && InToday("The Revolution grows bolder") && InToday(TestHeadline), () => Mx);
+		WaitFor("the-morning-news", 30f, () => InToday("Shopkeepers' feud sets district on edge") && InToday("Security floods the shop rows") && InToday("Revolutionaries walk the district openly") && InToday(TestHeadline), () => Mx);
 		Check("the-news-never-names-the-buyer", NoBuyerNamed, () => "buyer " + Buyer + "; " + string.Join(" | ", VersusNews.Today.Select((MsgVsNews n) => n.headline + ": " + n.body)));
 		Check("crackdown-and-unrest-run", () => VersusMood.CrackdownActive && VersusMood.UnrestActive && VersusMood.Crime(100) == VersusMood.CrackdownCrimePercent, () => Mx);
 		Check("the-revolution-comes-more-often", () => StoreReputation.IsPerkUnlocked("REV_BLACKLISTED") || StoreClientManager.GetRevolutionClientChance() >= 2 * 2, () => "chance " + StoreClientManager.GetRevolutionClientChance() + ", boosts " + VersusMood.RevolutionBoosts);
@@ -95,7 +102,7 @@ public abstract class VersusMoodBase : VersusBotBase
 		CloseAndGoToBed("night2");
 		WaitFor("lobby-day-3", 150f, () => Versus.NightsRun == 2 && DayNightBotBase.Day == 3 && Versus.Rules.lobbyDay == 3, () => Mx);
 		WaitFor("the-boom-shift-runs-from-lobby-day-3", 60f, () => Runs(VersusMood.ProsperityEventId(3), 3, VersusMood.EventDays) && VersusMood.ProsperityActive && !VersusMood.TurmoilActive, () => Mx);
-		WaitFor("the-boom-is-in-the-news", 30f, () => InToday("Good times in the district") && InToday("The district calms down"), () => Mx);
+		WaitFor("the-boom-is-in-the-news", 30f, () => InToday("Money flows in the Lower Levels") && InToday("The district breathes again"), () => Mx);
 		Check("the-news-still-never-names-the-buyer", NoBuyerNamed, () => "buyer " + Buyer + "; " + string.Join(" | ", VersusNews.Today.Select((MsgVsNews n) => n.headline + ": " + n.body)));
 		Check("customers-have-more-to-spend", delegate
 		{
