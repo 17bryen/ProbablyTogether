@@ -24,7 +24,8 @@ Protocol 23. Every player needs it.
   poached patron or a false informant (Upper Levels); a power cut or a raid (Revolution). The buyer pays up front.
   Nobody can be targeted in their first 3 days or while not connected, one job per rival a day, each job once a week.
 - Stolen goods from a hired theft arrive on the buyer's counter at their next opening, marked stolen; insurance
-  replaces them for the victim, and an alarm, cartel protection or Alert can stop the thieves.
+  replaces them for the victim, and an alarm, cartel protection or Alert can stop the thieves. Thieves never take a
+  machine or a container. Insurance also replaces any mod a raid breaks.
 - Random trade and Random perks work in versus runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
