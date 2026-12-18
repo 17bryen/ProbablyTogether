@@ -68,6 +68,18 @@ public sealed class VsRequest
 
 	/// The items or the refund reached the requester's copy.
 	public bool done;
+
+	/// A faction order (VersusOrders): the faction that asks, its order's key ("pair:side"), the card's words and the
+	/// reputation it gives. Empty for a rival shop's request.
+	public string faction = "";
+
+	public string order = "";
+
+	public string title = "";
+
+	public string desc = "";
+
+	public int rep;
 }
 
 public sealed class MsgVsReqPost
@@ -125,6 +137,17 @@ public sealed class MsgVsReqEntry
 
 	/// Lobby days left.
 	public int left;
+
+	/// A faction order's faction, key, words and reputation; empty for a rival shop's request.
+	public string faction = "";
+
+	public string order = "";
+
+	public string title = "";
+
+	public string desc = "";
+
+	public int rep;
 }
 
 public sealed class MsgVsReqList
@@ -132,6 +155,9 @@ public sealed class MsgVsReqList
 	public int lobbyDay;
 
 	public List<MsgVsReqEntry> open = new List<MsgVsReqEntry>();
+
+	/// The factions' open orders.
+	public List<MsgVsReqEntry> orders = new List<MsgVsReqEntry>();
 }
 
 public sealed class MsgVsReqAsk
@@ -146,6 +172,13 @@ public sealed class MsgVsReqFill
 	public int offer;
 
 	public List<VsReqItem> items = new List<VsReqItem>();
+
+	/// A faction order: what the game's reward gave this copy, to take back if the host refuses.
+	public int cash;
+
+	public double rep;
+
+	public int favor;
 }
 
 public sealed class MsgVsReqFilled
@@ -162,6 +195,15 @@ public sealed class MsgVsReqFilled
 
 	/// Back to the filler when the host refused.
 	public List<VsReqItem> items = new List<VsReqItem>();
+
+	/// A faction order: its faction, and the reward's cash, reputation and favour to take back on a refusal.
+	public string faction = "";
+
+	public int cash;
+
+	public double rep;
+
+	public int favor;
 }
 
 /// Host to the requester: the items of a filled request, or the offer of an expired one.
@@ -202,7 +244,8 @@ internal sealed class VsReqKind
 /// Versus: requests between rival shops on the game's own marketplace board (the shop's PC). A player posts a request
 /// for an item, pays a tax and has the offer held by the host; rivals see it on their own PC board as one of the game's
 /// StoreRequests and fill it there; the host pays the filler's copy from the held offer and passes the items to the
-/// requester's counter. An expired request returns the offer, not the tax.
+/// requester's counter. An expired request returns the offer, not the tax. Faction orders (VersusOrders) ride the same
+/// board, fill and refusal: the game's own reward pays the filler, the faction keeps the goods.
 public static class VersusRequests
 {
 	internal const string KPost = "vs.req.post";
@@ -254,6 +297,20 @@ public static class VersusRequests
 
 	// This copy
 	private static List<MsgVsReqEntry> list = new List<MsgVsReqEntry>();
+
+	private static List<MsgVsReqEntry> orders = new List<MsgVsReqEntry>();
+
+	/// Bots only: the host's lists wait here while this is on, so this copy's board stays as it was.
+	internal static bool HoldBoard;
+
+	private static MsgVsReqList held;
+
+	// What this copy had before the game paid a faction order's reward.
+	private static int fillCash;
+
+	private static double fillRep;
+
+	private static int fillFavor;
 
 	private static readonly HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
 
@@ -307,6 +364,9 @@ public static class VersusRequests
 
 	internal static IReadOnlyList<MsgVsReqEntry> Open => list;
 
+	/// The factions' open orders (VersusOrders), on every copy's board beside the rivals' requests.
+	internal static IReadOnlyList<MsgVsReqEntry> Orders => orders;
+
 	internal static int Waiting => waiting.Where((MsgVsReqDeliver d) => d.what == "items").Sum((MsgVsReqDeliver d) => d.items.Count);
 
 	internal static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
@@ -334,6 +394,8 @@ public static class VersusRequests
 		runId = text;
 		requests.Clear();
 		list = new List<MsgVsReqEntry>();
+		orders = new List<MsgVsReqEntry>();
+		held = null;
 		known.Clear();
 		pending.Clear();
 		filling.Clear();
@@ -672,21 +734,106 @@ public static class VersusRequests
 	private static MsgVsReqList BuildList()
 	{
 		int lobbyDay = LobbyDay;
+		List<MsgVsReqEntry> source = requests.Where((VsRequest q) => q.state == "open").Select((VsRequest q) => new MsgVsReqEntry
+		{
+			id = q.id,
+			player = q.player,
+			name = q.name,
+			item = q.item,
+			itemName = q.itemName,
+			count = q.count,
+			offer = q.offer,
+			left = Math.Max(1, q.expires - lobbyDay),
+			faction = q.faction ?? "",
+			order = q.order ?? "",
+			title = q.title ?? "",
+			desc = q.desc ?? "",
+			rep = q.rep
+		}).ToList();
 		return new MsgVsReqList
 		{
 			lobbyDay = lobbyDay,
-			open = requests.Where((VsRequest q) => q.state == "open").Select((VsRequest q) => new MsgVsReqEntry
-			{
-				id = q.id,
-				player = q.player,
-				name = q.name,
-				item = q.item,
-				itemName = q.itemName,
-				count = q.count,
-				offer = q.offer,
-				left = Math.Max(1, q.expires - lobbyDay)
-			}).ToList()
+			open = source.Where((MsgVsReqEntry e) => e.faction.Length == 0).ToList(),
+			orders = source.Where((MsgVsReqEntry e) => e.faction.Length > 0).ToList()
 		};
+	}
+
+	// ---- Host: faction orders (VersusOrders posts, settles and calls them off)
+
+	internal static bool IsOrder(VsRequest q)
+	{
+		return q != null && !string.IsNullOrEmpty(q.faction);
+	}
+
+	/// Host: a faction's order on every board; the game's own reward pays whoever fills it. Not sent until Publish.
+	internal static VsRequest AddOrder(string order, string faction, string requester, string title, string desc, string item, int count, int reward, int rep, int days)
+	{
+		EnsureRun();
+		VsReqKind vsReqKind = KindOf(item);
+		if (vsReqKind == null || !vsReqKind.Allowed)
+		{
+			Log.Warn("versus: the order " + order + " may not ask for " + item + ": " + (vsReqKind?.Why ?? "no such item"));
+			return null;
+		}
+		int lobbyDay = LobbyDay;
+		VsRequest vsRequest = new VsRequest
+		{
+			id = Versus.Rules.run + "-q" + requests.Count.ToString(CultureInfo.InvariantCulture),
+			player = -1,
+			name = requester ?? "",
+			item = item,
+			itemName = vsReqKind.Name,
+			count = Math.Max(1, count),
+			offer = Math.Max(1, reward),
+			days = Math.Max(1, days),
+			lobbyDay = lobbyDay,
+			expires = lobbyDay + Math.Max(1, days),
+			faction = faction ?? "",
+			order = order ?? "",
+			title = title ?? "",
+			desc = desc ?? "",
+			rep = rep
+		};
+		requests.Add(vsRequest);
+		SaveHost();
+		Log.Info("versus: " + faction + " order " + vsRequest.id + " (" + order + "): " + vsRequest.count + " " + item + " for " + vsRequest.offer + " and " + rep + " reputation until lobby day " + vsRequest.expires);
+		return vsRequest;
+	}
+
+	/// Host: the open requests of an order (a key, or every key starting with prefix + ":") are called off.
+	internal static int CallOff(string prefix, string except)
+	{
+		EnsureRun();
+		int num = 0;
+		foreach (VsRequest item in requests)
+		{
+			if (IsOrder(item) && item.state == "open" && item.id != except && (item.order == prefix || item.order.StartsWith(prefix + ":", StringComparison.Ordinal)))
+			{
+				item.state = "off";
+				item.done = true;
+				num++;
+				Log.Info("versus: " + item.faction + " order " + item.id + " (" + item.count + " " + item.item + ") is called off");
+			}
+		}
+		if (num > 0)
+		{
+			SaveHost();
+		}
+		return num;
+	}
+
+	/// Host: the orders of a key or prefix, open or not.
+	internal static List<VsRequest> OrdersOf(string prefix)
+	{
+		EnsureRun();
+		return requests.Where((VsRequest q) => IsOrder(q) && (q.order == prefix || q.order.StartsWith(prefix + ":", StringComparison.Ordinal))).ToList();
+	}
+
+	/// Host: the lists to every copy now.
+	internal static void Publish()
+	{
+		EnsureRun();
+		SendList();
 	}
 
 	private static void SendList()
@@ -886,7 +1033,7 @@ public static class VersusRequests
 		}
 		else if (q.state != "open")
 		{
-			text = (q.state == "filled") ? "someone filled it first" : "it expired";
+			text = (q.state == "filled") ? "someone filled it first" : ((q.state == "off") ? "another shop filled the other order first" : "it expired");
 		}
 		else if (Same(q, from))
 		{
@@ -915,7 +1062,11 @@ public static class VersusRequests
 				why = text,
 				offer = m.offer,
 				itemName = q?.itemName ?? "",
-				items = list2
+				items = list2,
+				faction = q?.faction ?? "",
+				cash = m.cash,
+				rep = m.rep,
+				favor = m.favor
 			});
 			return;
 		}
@@ -923,8 +1074,28 @@ public static class VersusRequests
 		q.filler = text2;
 		q.fillerId = from;
 		q.items = list2;
+		if (IsOrder(q))
+		{
+			// The faction takes the goods: nothing to deliver.
+			q.done = true;
+			q.items = new List<VsReqItem>();
+			SaveHost();
+			Log.Info("versus: " + text2 + " filled " + q.faction + " order " + q.id + " (" + q.count + " " + q.item + "); their game paid " + m.cash + " and the faction's reputation");
+			Versus.ToPlayer(from, KFilled, new MsgVsReqFilled
+			{
+				id = q.id,
+				ok = true,
+				offer = q.offer,
+				itemName = q.itemName,
+				faction = q.faction
+			});
+			VersusOrders.Settle(q, from, text2);
+			SendList();
+			return;
+		}
 		HostFilled++;
 		SaveHost();
+		VersusMood.RequestFilled();
 		Log.Info("versus: " + text2 + " filled " + q.name + "'s request " + q.id + " (" + q.count + " " + q.item + ") and is paid " + q.offer + " from the held offer");
 		Versus.ToPlayer(from, KFilled, new MsgVsReqFilled
 		{
@@ -947,16 +1118,28 @@ public static class VersusRequests
 		}
 		lastLobbyDay = lobbyDay;
 		List<VsRequest> list2 = requests.Where((VsRequest q) => q.state == "open" && q.expires <= lobbyDay).ToList();
+		List<VsRequest> list3 = list2.Where(IsOrder).ToList();
+		list2 = list2.Where((VsRequest q) => !IsOrder(q)).ToList();
 		foreach (VsRequest item in list2)
 		{
 			item.state = "expired";
 			HostExpired++;
 			Log.Info("versus: " + item.name + "'s request " + item.id + " (" + item.count + " " + item.item + ") expired unfilled; the offer of " + item.offer + " goes back, the tax of " + item.tax + " does not");
 		}
+		foreach (VsRequest item3 in list3)
+		{
+			item3.state = "expired";
+			item3.done = true;
+			Log.Info("versus: " + item3.faction + " order " + item3.id + " (" + item3.count + " " + item3.item + ") expired unfilled");
+		}
 		SaveHost();
 		foreach (VsRequest item2 in list2)
 		{
 			Deliver(item2);
+		}
+		if (list3.Count > 0)
+		{
+			VersusOrders.Lapsed(list3);
 		}
 		SendList();
 	}
@@ -971,13 +1154,42 @@ public static class VersusRequests
 		{
 			return;
 		}
+		if (HoldBoard)
+		{
+			held = msgVsReqList;
+			Log.Info("versus: the requests' list is held (bots)");
+			return;
+		}
+		ApplyList(msgVsReqList);
+	}
+
+	/// Bots: lets a held list through.
+	internal static void ReleaseBoard()
+	{
+		HoldBoard = false;
+		MsgVsReqList msgVsReqList = held;
+		held = null;
+		if (msgVsReqList != null)
+		{
+			ApplyList(msgVsReqList);
+		}
+	}
+
+	private static void ApplyList(MsgVsReqList msgVsReqList)
+	{
 		list = msgVsReqList.open ?? new List<MsgVsReqEntry>();
+		orders = msgVsReqList.orders ?? new List<MsgVsReqEntry>();
 		foreach (string item in filling.ToList())
 		{
-			if (!list.Any((MsgVsReqEntry e) => e.id == item))
+			if (!list.Any((MsgVsReqEntry e) => e.id == item) && !orders.Any((MsgVsReqEntry e) => e.id == item))
 			{
 				filling.Remove(item);
 			}
+		}
+		List<MsgVsReqEntry> list3 = orders.Where((MsgVsReqEntry e) => known.Add(e.id)).ToList();
+		if (list3.Count > 0 && Versus.ShopUp && Unlocked())
+		{
+			VersusOrders.NewOnBoard(list3);
 		}
 		List<MsgVsReqEntry> list2 = list.Where((MsgVsReqEntry e) => e.player != Net.LocalPlayer && known.Add(e.id)).ToList();
 		if (list2.Count > 0 && Versus.ShopUp && Unlocked())
@@ -985,7 +1197,7 @@ public static class VersusRequests
 			MsgVsReqEntry msgVsReqEntry = list2[0];
 			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0} wants {1} {2} for {3}. It is on your PC's request board.", Who(msgVsReqEntry.name), msgVsReqEntry.count.ToString(CultureInfo.InvariantCulture), msgVsReqEntry.itemName, msgVsReqEntry.offer.ToString(CultureInfo.InvariantCulture)), "versus");
 		}
-		Log.Info("versus: " + list.Count + " open request(s) in the run: " + string.Join(", ", list.Select((MsgVsReqEntry e) => e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + " day(s))")));
+		Log.Info("versus: " + list.Count + " open request(s) in the run: " + string.Join(", ", list.Select((MsgVsReqEntry e) => e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + " day(s))")) + ((orders.Count > 0) ? ("; " + orders.Count + " faction order(s): " + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + " day(s))"))) : ""));
 		Sync();
 		ProbablyTogether.UI.VersusRequestWindow.Refresh();
 	}
@@ -1002,6 +1214,23 @@ public static class VersusRequests
 
 	private static StoreRequest ToStoreRequest(MsgVsReqEntry e)
 	{
+		if (!string.IsNullOrEmpty(e.faction))
+		{
+			return new StoreRequest
+			{
+				id = IdPrefix + e.id,
+				title = string.IsNullOrEmpty(e.title) ? (KindOf(e.item)?.Name ?? e.item) : Lang.Tr(e.title),
+				description = Lang.Tr(e.desc ?? ""),
+				factionId = e.faction,
+				requesterName = Lang.Tr(Who(e.name)),
+				requiredItem = e.item,
+				requiredItemCount = Math.Max(1, e.count),
+				creditReward = e.offer,
+				reputationReward = e.rep,
+				duration = Math.Max(1, e.left),
+				isUnique = false
+			};
+		}
 		return new StoreRequest
 		{
 			id = IdPrefix + e.id,
@@ -1039,6 +1268,14 @@ public static class VersusRequests
 				{
 					store.storeRequests.Add(ToStoreRequest(item));
 					flag |= !hashSet.Contains(IdPrefix + item.id);
+				}
+			}
+			foreach (MsgVsReqEntry order in orders)
+			{
+				if (!filling.Contains(order.id))
+				{
+					store.storeRequests.Add(ToStoreRequest(order));
+					flag |= !hashSet.Contains(IdPrefix + order.id);
 				}
 			}
 		}
@@ -1094,7 +1331,7 @@ public static class VersusRequests
 		{
 			text = Lang.Tr("The run is over.");
 		}
-		else if (!list.Any((MsgVsReqEntry e) => e.id == id) || filling.Contains(id))
+		else if ((!list.Any((MsgVsReqEntry e) => e.id == id) && !orders.Any((MsgVsReqEntry e) => e.id == id)) || filling.Contains(id))
 		{
 			text = Lang.Tr("That request is no longer open.");
 		}
@@ -1146,6 +1383,10 @@ public static class VersusRequests
 			return false;
 		}
 		picked = list2;
+		PlayerStore store = Game.Store;
+		fillCash = store?.playerCash ?? 0;
+		fillFavor = store?.wildFavor ?? 0;
+		fillRep = (!string.IsNullOrEmpty(r.factionId) && store != null) ? (StoreReputation.GetStoreReputation(r.factionId)?.GetReputationExact() ?? 0.0) : 0.0;
 		return true;
 	}
 
@@ -1161,12 +1402,20 @@ public static class VersusRequests
 		filling.Add(text);
 		LastAnswer = "sent";
 		Log.Info("versus: we filled request " + text + " for " + r.requesterName + " with " + picked.Count + " " + r.requiredItem + " (" + string.Join(", ", picked.Select((VsReqItem i) => i.name + ((i.heat >= 0) ? (" hot " + i.heat) : ""))) + "); paid " + r.creditReward + "; cash now " + store?.playerCash);
-		Versus.ToHost(KFill, new MsgVsReqFill
+		MsgVsReqFill msgVsReqFill = new MsgVsReqFill
 		{
 			id = text,
 			offer = r.creditReward,
 			items = picked
-		});
+		};
+		if (!string.IsNullOrEmpty(r.factionId) && store != null)
+		{
+			msgVsReqFill.cash = store.playerCash - fillCash;
+			msgVsReqFill.favor = store.wildFavor - fillFavor;
+			msgVsReqFill.rep = (StoreReputation.GetStoreReputation(r.factionId)?.GetReputationExact() ?? 0.0) - fillRep;
+			Log.Info("versus: the " + r.factionId + " order paid us " + msgVsReqFill.cash + ", reputation " + msgVsReqFill.rep.ToString("0.##", CultureInfo.InvariantCulture) + ", favour " + msgVsReqFill.favor);
+		}
+		Versus.ToHost(KFill, msgVsReqFill);
 	}
 
 	private static void ClientFilled(JToken d)
@@ -1177,6 +1426,11 @@ public static class VersusRequests
 			return;
 		}
 		filling.Remove(m.id);
+		if (!string.IsNullOrEmpty(m.faction))
+		{
+			OrderFilled(m);
+			return;
+		}
 		if (m.ok)
 		{
 			Filled++;
@@ -1203,6 +1457,41 @@ public static class VersusRequests
 		}
 		Log.Info("versus: the host refused our fill of request " + m.id + " (" + m.why + "); " + m.offer + " taken back, " + (m.items?.Count ?? 0) + " item(s) back on our counter");
 		ProbablyTogether.UI.Notices.Show(Lang.Trf("That request could not be filled: {0}. Your goods are back on your counter.", m.why), "versus");
+		Sync();
+	}
+
+	/// The host's answer to this copy's fill of a faction order: kept, or the game's reward taken back and the goods returned.
+	private static void OrderFilled(MsgVsReqFilled m)
+	{
+		if (m.ok)
+		{
+			LastAnswer = "ok";
+			VersusOrders.FillConfirmed(m);
+			return;
+		}
+		LastAnswer = m.why;
+		if (!seen.Add("back:" + m.id))
+		{
+			return;
+		}
+		PlayerStore store = Game.Store;
+		if (store != null)
+		{
+			store.playerCash -= m.cash;
+			store.wildFavor -= m.favor;
+			StoreReputation storeReputation = StoreReputation.GetStoreReputation(m.faction);
+			if (storeReputation != null && m.rep != 0.0)
+			{
+				storeReputation.SetReputation(storeReputation.GetReputationExact() - m.rep);
+			}
+			foreach (VsReqItem item in m.items ?? new List<VsReqItem>())
+			{
+				PutOnCounter(store, item);
+			}
+		}
+		Log.Info("versus: the host refused our fill of " + m.faction + " order " + m.id + " (" + m.why + "); " + m.cash + " cash, " + m.rep.ToString("0.##", CultureInfo.InvariantCulture) + " reputation and " + m.favor + " favour taken back, " + (m.items?.Count ?? 0) + " item(s) back on our counter");
+		ProbablyTogether.UI.Notices.Show(Lang.Trf("That order could not be filled: {0}. Your goods are back on your counter and the reward is taken back.", m.why), "versus");
+		VersusOrders.FillRefused(m);
 		Sync();
 	}
 
@@ -1527,7 +1816,7 @@ public static class VersusRequests
 
 	internal static string Describe()
 	{
-		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; on our board " + OnBoard().Count;
+		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count;
 	}
 }
 
@@ -1608,7 +1897,7 @@ internal static class VersusRequestCardPatch
 {
 	private static void Postfix(StoreRequestElement __instance, StoreRequest request)
 	{
-		if (Net.Versus && VersusRequests.IsRival(request))
+		if (Net.Versus && VersusRequests.IsRival(request) && string.IsNullOrEmpty(request.factionId))
 		{
 			VersusRequests.DressCard(__instance, request);
 		}
