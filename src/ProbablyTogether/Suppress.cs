@@ -39,6 +39,16 @@ internal static class Suppress
 		}
 	}
 
+	/// A rig copy plays no sound, whatever its options file says.
+	[SystemTick]
+	private static void Silence()
+	{
+		if (TestCopy && UnityEngine.AudioListener.volume != 0f)
+		{
+			UnityEngine.AudioListener.volume = 0f;
+		}
+	}
+
 	/// No achievement or stat is written by a server's world or by a rig copy.
 	internal static bool BlockAchievements => Net.IsServer || TestCopy;
 

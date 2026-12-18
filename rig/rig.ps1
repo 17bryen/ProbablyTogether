@@ -66,6 +66,8 @@ switch ($Cmd) {
     if ($hasApproval) { Copy-Item $settings $approved -Force -ErrorAction SilentlyContinue }
     elseif (Test-Path $approved) { Copy-Item $approved $settings -Force; "rig: the settings file had lost the mod approval; put back the approved copy" }
     try { Set-Silent $settings } catch { }
+    # A copy with its own data folder reads the options file there: give it the rig's silent copy.
+    foreach ($r in $Rest) { if ("$r" -match '^--br-data=(.+)$') { $dd = $Matches[1].Trim('"'); New-Item -ItemType Directory -Force $dd | Out-Null; $own = Join-Path $dd 'SaveFile.es3'; if (-not (Test-Path $own) -and (Test-Path $approved)) { Copy-Item $approved $own -Force }; try { Set-Silent $own } catch { } } }
     $p = Start-Process -FilePath $exe -WorkingDirectory (Join-Path $rig "game") -ArgumentList $a -PassThru -WindowStyle Hidden
     New-Item -ItemType Directory -Force $runDir | Out-Null; Set-Content (Join-Path $runDir "$Name.pid") $p.Id
     $readUntil = (Get-Date).AddSeconds(45); while ((Get-Date) -lt $readUntil -and -not $p.HasExited -and -not ((Test-Path $log) -and (Select-String -Path $log -Pattern '\[ModLoader\] === \d+ mod\(s\) registered' -Quiet))) { Start-Sleep -Milliseconds 200 }
