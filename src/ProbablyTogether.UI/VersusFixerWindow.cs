@@ -50,7 +50,14 @@ internal static class VersusFixerWindow
 
 	private static string hoveredId;
 
+	// A district service picked: the tab bar shows the kinds of goods instead of the rivals.
+	private static bool categoryTabs;
+
+	private static string category = VersusEffectsTrading.Categories[0].id;
+
 	internal static int Opened;
+
+	internal static string Category => category;
 
 	internal static bool IsOpen => window != null && window.IsAlive && window.IsVisible;
 
@@ -87,6 +94,7 @@ internal static class VersusFixerWindow
 			frame.useButton.onClick.AddListener(OnHire);
 			selectedId = null;
 			hoveredId = null;
+			categoryTabs = false;
 			BuildTabs();
 			ShowInfo(null);
 			RefreshStats();
@@ -158,13 +166,34 @@ internal static class VersusFixerWindow
 	private static void BuildTabs()
 	{
 		rivals = Versus.Board.Where((VsRow r) => r.player != Net.LocalPlayer).OrderBy((VsRow r) => r.player).ToList();
+		VsRow vsRow = rivals.FirstOrDefault((VsRow r) => VersusFixer.TargetRefusal(r) == null) ?? rivals.FirstOrDefault();
+		target = vsRow?.player ?? (-1);
+		BuildTabBar();
+		BuildGrid();
+		RefreshTabs();
+	}
+
+	/// The part of the tab bar left of the window's edge.
+	private const float VisibleTabWidth = 1170f;
+
+	/// The rivals' tabs, or the kinds of goods while a district service is picked.
+	private static void BuildTabBar()
+	{
 		Clear(frame.tabBar);
 		tabViews.Clear();
-		float num = 0f;
-		for (int i = 0; i < rivals.Count; i++)
+		int num0 = categoryTabs ? VersusEffectsTrading.Categories.Count : rivals.Count;
+		float num1 = 268f;
+		if (categoryTabs)
 		{
-			int player = rivals[i].player;
-			RectTransform rectTransform = NewRect(frame.tabBar, "tab_" + i, num, 0f, 256f, 42f);
+			float width = frame.tabBar.rect.width;
+			num1 = Mathf.Min(268f, Mathf.Min((width > 0f) ? width : VisibleTabWidth, VisibleTabWidth) / (float)Mathf.Max(1, num0));
+		}
+		float num = 0f;
+		for (int i = 0; i < num0; i++)
+		{
+			int player = categoryTabs ? (-1) : rivals[i].player;
+			string id = categoryTabs ? VersusEffectsTrading.Categories[i].id : null;
+			RectTransform rectTransform = NewRect(frame.tabBar, "tab_" + i, num, 0f, num1 - 12f, 42f);
 			Image image = rectTransform.gameObject.AddComponent<Image>();
 			WildNetworkUI.ApplySprite(image, frame.tabNormal, Color.white);
 			image.raycastTarget = true;
@@ -179,19 +208,32 @@ internal static class VersusFixerWindow
 			button.spriteState = spriteState;
 			button.onClick.AddListener(delegate
 			{
-				SelectTarget(player);
+				if (id != null)
+				{
+					SelectCategory(id);
+				}
+				else
+				{
+					SelectTarget(player);
+				}
 			});
-			TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "label", 0f, 0f, 256f, 42f, FontLoader.FontRole.Lubrifont, 22f, WildNetworkStyle.TAB_TEXT, TextAlignmentOptions.Center, wrap: false);
+			TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "label", 0f, 0f, num1 - 12f, 42f, FontLoader.FontRole.Lubrifont, 22f, WildNetworkStyle.TAB_TEXT, TextAlignmentOptions.Center, wrap: false);
 			textMeshProUGUI.fontStyle = FontStyles.UpperCase;
-			textMeshProUGUI.text = Kit.Plain(rivals[i].name);
+			textMeshProUGUI.text = categoryTabs ? Lang.Tr(VersusEffectsTrading.Categories[i].label) : Kit.Plain(rivals[i].name);
 			WildNetworkUI.AutoSize(textMeshProUGUI, 12f);
 			tabViews.Add(new KeyValuePair<Button, TextMeshProUGUI>(button, textMeshProUGUI));
-			num += 268f;
+			num += num1;
 		}
-		VsRow vsRow = rivals.FirstOrDefault((VsRow r) => VersusFixer.TargetRefusal(r) == null) ?? rivals.FirstOrDefault();
-		target = vsRow?.player ?? (-1);
-		BuildGrid();
-		RefreshTabs();
+	}
+
+	private static void SelectCategory(string id)
+	{
+		category = id;
+		if ((Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
+		{
+			EmporiumAudioPlayer.Instance.audioLampClick.Play();
+		}
+		Refresh();
 	}
 
 	private static void SelectTarget(int player)
@@ -206,6 +248,15 @@ internal static class VersusFixerWindow
 
 	private static void RefreshTabs()
 	{
+		if (categoryTabs)
+		{
+			for (int j = 0; j < tabViews.Count && j < VersusEffectsTrading.Categories.Count; j++)
+			{
+				tabViews[j].Key.interactable = VersusEffectsTrading.Categories[j].id != category;
+				tabViews[j].Value.color = WildNetworkStyle.TAB_TEXT;
+			}
+			return;
+		}
 		for (int i = 0; i < tabViews.Count && i < rivals.Count; i++)
 		{
 			bool flag = rivals[i].player == target;
@@ -416,6 +467,11 @@ internal static class VersusFixerWindow
 		frame.infoTitle.text = Lang.Tr(fixerService.title);
 		frame.infoSubtitle.text = VersusFixer.FactionName(fixerService.faction) + " - " + ((fixerService.standing <= -100) ? Lang.Tr("any standing") : Lang.Trf("standing {0}+", fixerService.standing.ToString(CultureInfo.InvariantCulture)));
 		frame.infoDescription.text = Lang.Tr(fixerService.effect);
+		if (fixerService.district)
+		{
+			TradeCategory tradeCategory = VersusEffectsTrading.Category(category);
+			frame.infoDescription.text += "\n\n" + Lang.Tr("It hits the whole district. Hire, then tell the fixer which goods.");
+		}
 		string text = VersusFixer.LocalRefusal(fixerService, Versus.Row(target));
 		bool flag = text != null && text.StartsWith(Lang.Tr("Available again"), StringComparison.Ordinal);
 		Line(frame.infoCooldown, flag ? text : "", WildNetworkStyle.INFO_COOLDOWN);
@@ -459,8 +515,16 @@ internal static class VersusFixerWindow
 
 	private static void OnHire()
 	{
-		if (selectedId == null || target < 0)
+		FixerService fixerService = VersusFixer.Find(selectedId);
+		if (fixerService == null || (!fixerService.district && target < 0))
 		{
+			return;
+		}
+		if (fixerService.district)
+		{
+			string id = selectedId;
+			Close();
+			VersusFixerPhone.AskGoods(id);
 			return;
 		}
 		string text = VersusFixer.Hire(selectedId, target);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using Lang = ProbablyTogether.UI.Lang;
 
@@ -63,6 +64,73 @@ internal static class VersusFixerPhone
 			StorePhoneClient value = null;
 			return store?.PhoneClientDict != null && store.PhoneClientDict.TryGetValue(Number, out value) && value != null && value.ShownInPhoneBook();
 		}
+	}
+
+	/// The goods asked by the last district hire put to the phone (for bots).
+	internal static string LastGoods = "";
+
+	internal static int GoodsAsked;
+
+	/// The fixer asks on the phone which goods a district job is for: one choice per kind, a page at a time.
+	internal static void AskGoods(string serviceId)
+	{
+		PhoneUIManager phone = PhoneUIManager.Instance;
+		DialoguePhoneUIManager talk = DialoguePhoneUIManager.Instance;
+		if (phone == null || talk == null)
+		{
+			return;
+		}
+		GoodsAsked++;
+		phone.OpenUI();
+		Traverse.Create(phone).Field("isTalking").SetValue(true);
+		if ((UnityEngine.Object)(object)phone.statusDisplay != (UnityEngine.Object)null)
+		{
+			phone.statusDisplay.text = LocHelper.GetLocalizedUI("ui_phone_in_call");
+		}
+		int perPage = Math.Max(2, (talk.dialogChoiceBubbles?.Count ?? 4) - 1);
+		talk.StartDialogue(GoodsPage(serviceId, 0, perPage, Lang.Tr("Which goods are we talking about?")));
+	}
+
+	private static Dialogue GoodsPage(string serviceId, int first, int perPage, string ask)
+	{
+		string name = Name;
+		List<TradeCategory> all = VersusEffectsTrading.Categories;
+		Dialogue dialogue = new Dialogue();
+		dialogue.SetText(name, ask);
+		int end = Math.Min(all.Count, first + perPage);
+		for (int i = first; i < end; i++)
+		{
+			TradeCategory c = all[i];
+			Dialogue pick = new Dialogue();
+			pick.SetText("PLAYER", Lang.Tr(c.label) + ".");
+			dialogue.AddChoice(DirectoryMaster.Item("$"), "", "", pick, delegate
+			{
+				LastGoods = c.id;
+				string refusal = VersusFixer.Hire(serviceId, -1, c.id);
+				pick.NextDialogue().SetText(name, refusal ?? Lang.Trf("{0}, then. Consider it done.", Lang.Tr(c.label))).SetEndAction(delegate
+				{
+					PhoneUIManager.Instance.OnPhoneDialogEnd();
+				});
+			});
+		}
+		Dialogue other = new Dialogue();
+		bool more = end < all.Count;
+		other.SetText("PLAYER", more ? Lang.Tr("Something else...") : Lang.Tr("Never mind."));
+		dialogue.AddChoice(DirectoryMaster.Item("$"), "", "", other, delegate
+		{
+			if (more)
+			{
+				other.nextDialogue = GoodsPage(serviceId, end, perPage, Lang.Tr("What else, then?"));
+			}
+			else
+			{
+				other.NextDialogue().SetText(name, Lang.Tr("You know where to find me.")).SetEndAction(delegate
+				{
+					PhoneUIManager.Instance.OnPhoneDialogEnd();
+				});
+			}
+		});
+		return dialogue;
 	}
 
 	private static Dialogue CallDialog()

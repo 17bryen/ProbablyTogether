@@ -29,6 +29,9 @@ public sealed class FixerService
 	public string title = "";
 
 	public string effect = "";
+
+	/// Aimed at the whole district, not one rival: no target, no grace, no once-per-rival rule; the buyer picks an option.
+	public bool district;
 }
 
 public sealed class MsgVsHire
@@ -38,6 +41,9 @@ public sealed class MsgVsHire
 	public int target;
 
 	public int price;
+
+	/// A district service's pick (a market category, for instance).
+	public string option = "";
 }
 
 public sealed class MsgVsHired
@@ -53,6 +59,8 @@ public sealed class MsgVsHired
 	public string why = "";
 
 	public int lobbyDay;
+
+	public string option = "";
 }
 
 /// A job hired against this copy's shop, carried out at its next night.
@@ -111,6 +119,8 @@ public static class VersusFixer
 		S("ul_advert", UpperLevel, 0, 0, 20, 300, "ENDORSEMENT1", "False advertisement", "Some of the tourists bound for your rival's shop come to yours instead."),
 		S("ul_poach", UpperLevel, 1, 0, 40, 500, "ENDORSEMENT2", "Poach a patron", "One of your rival's better upper-level customers comes to your shop tomorrow instead."),
 		S("ul_informant", UpperLevel, 2, 0, 60, 600, "DOSSIER_UPGRADE", "False informant", "The next market forecast your rival buys is turned around. Their calendar shows the false one until that morning."),
+		D(VersusEffectsTrading.Insider, UpperLevel, 0, 1, VersusEffectsTrading.InsiderStanding, VersusEffectsTrading.InsiderPrice, "JACKSON_SPECIAL_STOCK", "Insider trading", VersusEffectsTrading.InsiderEffect),
+		D(VersusEffectsTrading.Outsider, LowerLevel, 0, 1, VersusEffectsTrading.OutsiderStanding, VersusEffectsTrading.OutsiderPrice, "GUTTERFLOW_TAP", "Outsider trading", VersusEffectsTrading.OutsiderEffect),
 		S("rev_power", Revolution, 0, 0, 40, 800, "POWER_HIJACK", "Power cut", "Your rival's grid power fails tonight: their machines on the grid do not run. A shop on its own reactor is not affected."),
 		S("rev_raid", Revolution, 1, 0, 60, 1500, "TRASHCAN_UPGRADE", "Raid", "Your rival's shop is trashed tonight: items thrown about, worn down, a mod now and then broken. An alarm or cartel protection stops the raid; insurance does not.")
 	};
@@ -156,6 +166,16 @@ public static class VersusFixer
 			effect = effect
 		};
 	}
+
+	private static FixerService D(string id, string faction, int column, int row, int standing, int price, string icon, string title, string effect)
+	{
+		FixerService fixerService = S(id, faction, column, row, standing, price, icon, title, effect);
+		fixerService.district = true;
+		return fixerService;
+	}
+
+	/// What a district hire shows as its target in the host's record and the dealers' talk.
+	internal const string DistrictTarget = "the whole district";
 
 	internal static FixerService Find(string id)
 	{
@@ -207,7 +227,7 @@ public static class VersusFixer
 		{
 			return Lang.Tr("The run is over.");
 		}
-		string text = TargetRefusal(target);
+		string text = s.district ? null : TargetRefusal(target);
 		if (text != null)
 		{
 			return text;
@@ -217,7 +237,7 @@ public static class VersusFixer
 		{
 			return Lang.Trf("Needs {0} standing with the {1} (you have {2}).", s.standing.ToString(CultureInfo.InvariantCulture), FactionName(s.faction), num.ToString(CultureInfo.InvariantCulture));
 		}
-		if (myTargetDay.TryGetValue(target.player, out var value) && value == LobbyDay)
+		if (!s.district && myTargetDay.TryGetValue(target.player, out var value) && value == LobbyDay)
 		{
 			return Lang.Trf("You already hired someone against {0} today.", target.name);
 		}
@@ -267,11 +287,16 @@ public static class VersusFixer
 		return null;
 	}
 
-	/// The buyer pays now; the host's refusal pays it back.
-	internal static string Hire(string serviceId, int target)
+	/// The buyer pays now; the host's refusal pays it back. A district service takes no target (-1) and an option.
+	internal static string Hire(string serviceId, int target, string option = null)
 	{
 		FixerService fixerService = Find(serviceId);
 		string text = LocalRefusal(fixerService, Versus.Row(target));
+		if (text == null && fixerService.district)
+		{
+			target = -1;
+			text = VersusEffectsTrading.OptionRefusal(fixerService.id, option);
+		}
 		if (text != null)
 		{
 			LastAnswer = text;
@@ -282,12 +307,13 @@ public static class VersusFixer
 		waiting[fixerService.id] = target;
 		// The host judges the hire by this copy's status: it goes first, with today's standing in it.
 		Versus.SendStatus(force: true);
-		Log.Info("versus: hiring " + fixerService.id + " against " + Net.PlayerName(target) + " for " + fixerService.price + "; cash now " + store.playerCash);
+		Log.Info("versus: hiring " + fixerService.id + (fixerService.district ? (" on " + option) : (" against " + Net.PlayerName(target))) + " for " + fixerService.price + "; cash now " + store.playerCash);
 		Versus.ToHost(KHire, new MsgVsHire
 		{
 			service = fixerService.id,
 			target = target,
-			price = fixerService.price
+			price = fixerService.price,
+			option = fixerService.district ? (option ?? "") : ""
 		});
 		return null;
 	}
@@ -342,8 +368,14 @@ public static class VersusFixer
 				price = m.price,
 				ok = false,
 				why = text,
-				lobbyDay = lobbyDay
+				lobbyDay = lobbyDay,
+				option = m.option ?? ""
 			});
+			return;
+		}
+		if (fixerService.district)
+		{
+			ServerHireDistrict(buyer, fixerService, vsRow, m.option, lobbyDay);
 			return;
 		}
 		Map(targetDay, buyer)[m.target] = lobbyDay;
@@ -380,6 +412,40 @@ public static class VersusFixer
 		Versus.RunChanged();
 	}
 
+	/// A district hire: in the record with the whole district as its target and the option, no job for any shop;
+	/// its effect starts on the host now.
+	private static void ServerHireDistrict(int buyer, FixerService s, VsRow buyerRow, string option, int lobbyDay)
+	{
+		Map(serviceDay, buyer)[s.id] = lobbyDay;
+		string text = Versus.Rules.run + "-" + hires.Count.ToString(CultureInfo.InvariantCulture);
+		hires.Add(new JObject
+		{
+			["id"] = text,
+			["lobbyDay"] = lobbyDay,
+			["service"] = s.id,
+			["buyer"] = buyerRow.name,
+			["buyerId"] = buyer,
+			["buyerSteam"] = buyerRow.steam.ToString(CultureInfo.InvariantCulture),
+			["target"] = DistrictTarget,
+			["targetId"] = -1,
+			["price"] = s.price,
+			["option"] = option ?? ""
+		});
+		HiresOk++;
+		Log.Info("versus: " + buyerRow.name + " hired " + s.id + " on " + option + " for " + s.price + " on lobby day " + lobbyDay);
+		VersusEffectsTrading.ServerHired(buyerRow, s.id, option, lobbyDay);
+		Versus.ToPlayer(buyer, KHired, new MsgVsHired
+		{
+			service = s.id,
+			target = -1,
+			price = s.price,
+			ok = true,
+			lobbyDay = lobbyDay,
+			option = option ?? ""
+		});
+		Versus.RunChanged();
+	}
+
 	private static string ServerRefusal(FixerService s, VsRow buyer, VsRow target, int buyerId, MsgVsHire m)
 	{
 		if (s == null)
@@ -397,6 +463,10 @@ public static class VersusFixer
 		if (m.price != s.price)
 		{
 			return "the price is " + s.price;
+		}
+		if (s.district)
+		{
+			return DistrictRefusal(s, buyer, buyerId, m);
 		}
 		if (target == null || !Server.ByPlayer.ContainsKey(target.player))
 		{
@@ -426,6 +496,25 @@ public static class VersusFixer
 			return "already hired against that rival today";
 		}
 		if (Map(serviceDay, buyerId).TryGetValue(s.id, out var value3) && lobbyDay - value3 < ServiceCooldownDays)
+		{
+			return "that service is on its weekly cooldown";
+		}
+		return null;
+	}
+
+	private static string DistrictRefusal(FixerService s, VsRow buyer, int buyerId, MsgVsHire m)
+	{
+		if (VersusEffectsTrading.Category(m.option) == null)
+		{
+			return "no such market";
+		}
+		int value;
+		int num = (buyer.rep != null && buyer.rep.TryGetValue(s.faction, out value)) ? value : 0;
+		if (num < s.standing)
+		{
+			return "needs " + s.standing + " standing with " + s.faction + " (has " + num + ")";
+		}
+		if (Map(serviceDay, buyerId).TryGetValue(s.id, out var value2) && LobbyDay - value2 < ServiceCooldownDays)
 		{
 			return "that service is on its weekly cooldown";
 		}
@@ -465,10 +554,16 @@ public static class VersusFixer
 			return;
 		}
 		HiresOk++;
-		myTargetDay[m.target] = m.lobbyDay;
 		myServiceDay[m.service] = m.lobbyDay;
 		RaiseStanding(fixerService?.faction);
 		LastAnswer = "ok";
+		if (fixerService != null && fixerService.district)
+		{
+			VersusEffectsTrading.BuyerHired(m);
+			ProbablyTogether.UI.VersusFixerWindow.Refresh();
+			return;
+		}
+		myTargetDay[m.target] = m.lobbyDay;
 		Log.Info("versus: the fixer took " + m.service + " against " + Net.PlayerName(m.target));
 		ProbablyTogether.UI.Notices.Show(Lang.Trf("The fixer took the job against {0}.", Net.PlayerName(m.target)), "versus");
 		ProbablyTogether.UI.VersusFixerWindow.Refresh();
