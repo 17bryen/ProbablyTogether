@@ -303,7 +303,13 @@ public sealed class VersusFixerHost : VersusFixerBase
 	{
 		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
 		SoloChecks();
-		Check("the-fixer-is-in-our-phone-book", () => VersusFixerPhone.InBook, () => Fx);
+		Check("not-in-our-phone-book-before-the-go-between", () => !VersusFixerPhone.InBook, () => Fx);
+		Do("the-go-between-comes", delegate
+		{
+			VersusFixerIntro.Finish();
+			return "visited";
+		});
+		WaitFor("the-fixer-is-in-our-phone-book", 15f, () => VersusFixerPhone.InBook, () => Fx);
 		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
 		WaitFor("the-buyer-was-refused-in-our-grace-days", 120f, () => System.IO.File.Exists(Paths.Root + "/../../../b/flag-grace-tried"), () => Fx);
 		Do("our-shop-is-past-its-first-days", delegate
@@ -329,7 +335,13 @@ public sealed class VersusFixerB : VersusFixerBase
 	{
 		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
 		SoloChecks();
-		Check("the-fixer-is-in-our-phone-book-on-day-1", () => VersusFixerPhone.InBook, () => Fx);
+		Check("not-in-our-phone-book-before-the-go-between", () => !VersusFixerPhone.InBook, () => Fx);
+		Do("the-go-between-comes", delegate
+		{
+			VersusFixerIntro.Finish();
+			return "visited";
+		});
+		WaitFor("the-fixer-is-in-our-phone-book-on-day-1", 15f, () => VersusFixerPhone.InBook, () => Fx);
 		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
 		Do("open-the-fixer's-window", delegate
 		{

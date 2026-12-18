@@ -4,7 +4,7 @@ using Lang = ProbablyTogether.UI.Lang;
 
 namespace ProbablyTogether.Systems;
 
-/// Versus: the fixer as a contact in the game's own phone book, already known on day 1. The call is a dialogue in the
+/// Versus: the fixer as a contact in the game's own phone book, known from the go-between's visit on day 1. The call is a dialogue in the
 /// game's own table; it ends by opening the fixer's window.
 internal static class VersusFixerPhone
 {
@@ -44,8 +44,10 @@ internal static class VersusFixerPhone
 				Log.Info("versus: the fixer is in our phone book (" + Number + ")");
 			}
 			value.dialogFuncId = DialogId;
-			value.phoneState = StorePhoneClient.PhoneState.Regular;
-			value.dialedBefore = true;
+			// Known once the go-between has come (VersusFixerIntro); until then the number rings as unknown.
+			bool introduced = VersusFixerIntro.Introduced;
+			value.phoneState = introduced ? StorePhoneClient.PhoneState.Regular : StorePhoneClient.PhoneState.None;
+			value.dialedBefore = introduced;
 		}
 		catch (Exception ex)
 		{
