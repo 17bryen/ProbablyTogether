@@ -2,7 +2,7 @@
 #   versusrandomsuite.ps1 [-TimeoutSec 600] [-Port 27734]
 # Both shops start with what their own copy dealt; the board shows each trade; the run is 1 day long.
 # Never uses 27700, where the real shop is hosted.
-param([int]$TimeoutSec = 600, [int]$Port = 27734)
+param([int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27734 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"

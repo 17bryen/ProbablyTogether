@@ -2,7 +2,7 @@
 #   versussuite.ps1 [-TimeoutSec 600] [-Port 27733]
 # Host: water merchant (bot vs-h). B: gunsmith (vs-b). C: farmer (vs-c), who never goes to bed on day 1, so the
 # bedtime timer (45 s) ends C's day. The run is 2 days long. Never uses 27700, where the real shop is hosted.
-param([int]$TimeoutSec = 600, [int]$Port = 27733)
+param([int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27733 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"

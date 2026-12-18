@@ -2,7 +2,7 @@
 #   A takes seat 1 (the shop's own trade). B and C are shown the pick window (--br-spec-window).
 #   C reloads its shop while choosing (the window must come back), B picks first (C's window must stay, one trade fewer),
 #   then C picks.
-param([int]$Port = 27721, [int]$TimeoutSec = 420, [switch]$InstallBuild)
+param([int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), [int]$TimeoutSec = 420, [switch]$InstallBuild)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null

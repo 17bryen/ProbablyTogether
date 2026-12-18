@@ -1,6 +1,6 @@
 ﻿# Versus buyout race on the rig: a headless host and one player. The host gets far richer; the player buys out their
 # shop outright on day 1 and wins at that bedtime. The buyout is priced by the lobby's day. Never uses 27700.
-param([int]$TimeoutSec = 600, [int]$Port = 27735)
+param([int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27735 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"

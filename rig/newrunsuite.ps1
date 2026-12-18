@@ -1,6 +1,6 @@
 ﻿# "Start a new run" test (0.4.1): two players set up (bay and trade each), the server starts a new run with both
 # still connected. They must keep their seats, get new bays with a fanny pack each, and pick trades afresh.
-param([int]$Port = 27721, [int]$TimeoutSec = 420, [switch]$InstallBuild)
+param([int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), [int]$TimeoutSec = 420, [switch]$InstallBuild)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null
@@ -35,7 +35,7 @@ function Report($title, $logs) {
 $done = '\[bot\] (PASS|FAIL) \S+ done '
 
 # ---- part 1
-$root = "$rig\data\bays-1"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+$root = "$rig\data\newrun"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 New-Item -ItemType Directory -Path "$root\server" -Force | Out-Null; Set-Content "$root\server\probably-together-lab.txt" "rig"
 $cfg = @{ port = $Port; name = "Rig newrun"; password = "rig"; maxPlayers = 2; counterTakeoverSeconds = 1 }
 Set-Content "$root\server\server.json" ($cfg | ConvertTo-Json)

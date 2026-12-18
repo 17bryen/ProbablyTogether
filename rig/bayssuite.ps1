@@ -2,7 +2,7 @@
 #  Part 1: A and B each get a bay. Each stocks its own. A tries to put into, take from, unload, bin, sell-position and
 #          sort B's bay (all refused), then moves it around the storage (allowed). B leaves; A is still refused.
 #  Part 2: the saved shop is started again with A alone: B's bay is still B's and still locked.
-param([int]$Port = 27721, [int]$TimeoutSec = 420, [switch]$InstallBuild)
+param([int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), [int]$TimeoutSec = 420, [switch]$InstallBuild)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null

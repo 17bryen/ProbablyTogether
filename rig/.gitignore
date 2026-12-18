@@ -19,3 +19,4 @@ saves-from-play/
 release.ps1
 batch*.ps1
 set-process-mute.ps1
+durations.json

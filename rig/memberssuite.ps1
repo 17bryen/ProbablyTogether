@@ -3,7 +3,7 @@
 #          a stranger is refused, B comes back to seat 2. The server saves.
 #  Part 2: the saved shop is started again; A alone still pays for two; a stranger is still refused.
 # Every bot gets its own made-up Steam id (the rig copies all run under one real account).
-param([int]$Port = 27721, [int]$TimeoutSec = 420, [switch]$InstallBuild)
+param([int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), [int]$TimeoutSec = 420, [switch]$InstallBuild)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null

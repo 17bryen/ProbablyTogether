@@ -1,7 +1,7 @@
 ﻿# Runs one bot test on the rig: a headless server plus one or two headless clients, each driving a bot script.
 #   suite.ps1 -Name counter -Server counter-server -A counter-a -B counter-b [-Takeover -1] [-TimeoutSec 600]
 # Prints each script's verdict line and every FAIL step. Always stops the rig instances it started.
-param([string]$Name, [string]$Server, [string]$A = "", [string]$B = "", [double]$Takeover = -1, [int]$TimeoutSec = 600, [int]$Port = 27721, [switch]$Individual, [string]$Save = "", [string]$Setup = "", [switch]$Scaling)
+param([string]$Name, [string]$Server, [string]$A = "", [string]$B = "", [double]$Takeover = -1, [int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), [switch]$Individual, [string]$Save = "", [string]$Setup = "", [switch]$Scaling)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 

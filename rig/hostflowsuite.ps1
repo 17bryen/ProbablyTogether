@@ -1,9 +1,9 @@
-# The host flow from the menu, without a screen: the game's own load / new game screens driven by HostMenu's test hook.
+﻿# The host flow from the menu, without a screen: the game's own load / new game screens driven by HostMenu's test hook.
 #   hostflowsuite.ps1 [-InstallBuild] [-TimeoutSec 240]
 # Phase 1: a new shop through the flow (gunsmith, perks saving + illiterate + banned from the commissary), bot hf-new.
 # Phase 2: the same shop continued from the list, bot hf-again.
 # The rig's shop listens on 27732, never on 27700 where the real shop is hosted.
-param([switch]$InstallBuild, [int]$TimeoutSec = 240, [int]$Port = 27732)
+param([switch]$InstallBuild, [int]$TimeoutSec = 240, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27732 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 & "$rig\rig.ps1" stop | Out-Null

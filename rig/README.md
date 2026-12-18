@@ -21,12 +21,15 @@ Windows, Steam running, the game installed, .NET SDK 9.
     rig\check.ps1 -Tag perks
     rig\check.ps1 -All
 
-`-InstallBuild` copies `src\bin\Release` into the rig first. Results go to the console and to
+`-InstallBuild` copies `src\bin\Release` into the rig first. Tests run eight at a time, longest first, each on its own port (`-Parallel N`
+to change it, `-Parallel 1` for one after another); `-All` leaves out tests tagged `known` unless `-IncludeKnown`. Results go to the console and to
 `rig\results-check.txt`; each copy's log is in `rig\logs`. `rig.ps1 stop` (or `STOP-RIG.bat`) stops every copy.
 
 The copies run the game's clock faster (`--br-timescale`, 10 by default). `RIG_TIMESCALE=1` runs them at normal
 speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected. Tests tagged `realtime` (their bots act on the game's
 own timers) always run at normal speed.
+
+The copies play no sound: every start sets the copy's volumes to zero in its settings file.
 
 While a rig copy runs, Steam reports the game as already running: stop the rig before playing.
 

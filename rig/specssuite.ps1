@@ -2,7 +2,7 @@
 #  Part 1: A and B each get a bay. Each stocks its own. A tries to put into, take from, unload, bin, sell-position and
 #          sort B's bay (all refused), then moves it around the storage (allowed). B leaves; A is still refused.
 #  Part 2: the saved shop is started again with A alone: B's bay is still B's and still locked.
-param([int]$Port = 27721, [int]$TimeoutSec = 420, [switch]$InstallBuild)
+param([int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), [int]$TimeoutSec = 420, [switch]$InstallBuild)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null
@@ -37,7 +37,7 @@ function Report($title, $logs) {
 $done = '\[bot\] (PASS|FAIL) \S+ done '
 
 # ---- part 1
-$root = "$rig\data\bays-1"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+$root = "$rig\data\specs-1"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 New-Item -ItemType Directory -Path "$root\server" -Force | Out-Null; Set-Content "$root\server\probably-together-lab.txt" "rig"
 $cfg = @{ port = $Port; name = "Rig specs"; password = "rig"; maxPlayers = 2; counterTakeoverSeconds = 1 }
 Set-Content "$root\server\server.json" ($cfg | ConvertTo-Json)
@@ -57,7 +57,7 @@ Report "specializations, part 1 (the shop.s trade for seat 1, a picked one for s
 # ---- part 2: the saved shop again
 $save = "$root\server\save_1.es3"
 if (-not (Test-Path $save)) { "== specializations, part 2: no save from part 1"; return }
-$root2 = "$rig\data\bays-2"; if (Test-Path $root2) { Remove-Item $root2 -Recurse -Force }
+$root2 = "$rig\data\specs-2"; if (Test-Path $root2) { Remove-Item $root2 -Recurse -Force }
 New-Item -ItemType Directory -Path "$root2\server" -Force | Out-Null; Set-Content "$root2\server\probably-together-lab.txt" "rig"
 Copy-Item $save "$root2\server\save_1.es3"; if (Test-Path "$root\server\saves_index.es3") { Copy-Item "$root\server\saves_index.es3" "$root2\server\saves_index.es3" }
 Set-Content "$root2\server\server.json" ($cfg | ConvertTo-Json)

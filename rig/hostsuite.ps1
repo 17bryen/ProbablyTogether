@@ -2,7 +2,7 @@
 #   hostsuite.ps1 -Name outing-host -HostBot outing-h -B outing-hb [-Individual] [-Takeover 1] [-TimeoutSec 900]
 # The rig host listens on its own port (27731 by default), never on 27700 where the real shop is hosted.
 # Prints each script's verdict line and every FAIL step. Always stops the rig instances it started.
-param([string]$Name, [string]$HostBot, [string]$B = "", [double]$Takeover = 1, [int]$TimeoutSec = 900, [int]$Port = 27731, [switch]$Individual, [switch]$InstallBuild, [string]$Save = "", [string]$Setup = "", [switch]$Scaling, [string]$Scenario = "", [string]$Difficulty = "", [string]$HostSteam = "76561190000007000", [string]$BSteam = "76561190000007002")
+param([string]$Name, [string]$HostBot, [string]$B = "", [double]$Takeover = 1, [int]$TimeoutSec = 900, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27731 }), [switch]$Individual, [switch]$InstallBuild, [string]$Save = "", [string]$Setup = "", [switch]$Scaling, [string]$Scenario = "", [string]$Difficulty = "", [string]$HostSteam = "76561190000007000", [string]$BSteam = "76561190000007002")
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig host will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
