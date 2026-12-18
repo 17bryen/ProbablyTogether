@@ -32,6 +32,9 @@ public sealed class MsgVsLoot
 
 	public List<VsLootItem> items = new List<VsLootItem>();
 
+	/// What a service passes to the buyer besides items (a customer, for instance).
+	public JToken extra;
+
 	/// The buyer, filled in by the host.
 	public int buyer;
 
@@ -71,6 +74,78 @@ public static class VersusEffects
 
 	internal static bool PowerCutTonight => powerCut;
 
+	/// When a service's effect runs on the target's copy.
+	internal enum Phase
+	{
+		/// In the target's night, after the game's nightly services.
+		Night,
+		/// When the target's next day begins (the morning after the night).
+		Morning,
+		/// When the target opens the shutter on that day.
+		Opening
+	}
+
+	/// A service's effect. Returns its outcome for the buyer and the record (done, nothing, stopped:...), or null to keep
+	/// the job for a later night.
+	internal delegate string Effect(PlayerStore ps, MsgVsJob job);
+
+	private static readonly Dictionary<string, KeyValuePair<Phase, Effect>> effects = new Dictionary<string, KeyValuePair<Phase, Effect>>(StringComparer.Ordinal);
+
+	private static readonly Dictionary<string, Action<MsgVsLoot>> buyerEffects = new Dictionary<string, Action<MsgVsLoot>>(StringComparer.Ordinal);
+
+	/// A service's effect on the target's copy.
+	internal static void Register(string service, Phase phase, Effect effect)
+	{
+		effects[service] = new KeyValuePair<Phase, Effect>(phase, effect);
+	}
+
+	/// What the buyer's copy does with the outcome (a poached customer, for instance), besides the notice.
+	internal static void RegisterBuyer(string service, Action<MsgVsLoot> onBuyer)
+	{
+		buyerEffects[service] = onBuyer;
+	}
+
+	/// Tells the host what a job did; extra goes on to the buyer.
+	internal static void Report(MsgVsJob job, string outcome, JToken extra = null)
+	{
+		Versus.ToHost(KLoot, new MsgVsLoot
+		{
+			job = job.id,
+			service = job.service,
+			outcome = outcome,
+			extra = extra
+		});
+	}
+
+	private static readonly List<MsgVsJob> later = new List<MsgVsJob>();
+
+	/// Runs the registered effects of a phase for tonight's jobs.
+	internal static void RunPhase(PlayerStore ps, Phase phase)
+	{
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => effects.TryGetValue(j.service, out var value) && value.Key == phase && done.Add(j.id)).ToList())
+		{
+			string text;
+			try
+			{
+				text = effects[item.service].Value(ps, item);
+			}
+			catch (Exception ex)
+			{
+				Log.Error("versus: the effect of " + item.service + " threw: " + ex);
+				text = "nothing";
+			}
+			if (text == null)
+			{
+				done.Remove(item.id);
+				later.Add(item);
+				continue;
+			}
+			LastOutcome = item.service + ": " + text;
+			Log.Info("versus: " + item.service + " against our shop: " + text);
+			Report(item, text);
+		}
+	}
+
 	internal static bool IsTheft(string service)
 	{
 		return service == "bm_petty_thief" || service == "bm_burglar" || service == "bm_crew";
@@ -81,7 +156,9 @@ public static class VersusEffects
 	{
 		tonight.Clear();
 		done.Clear();
+		opening.Clear();
 		tonight.AddRange(VersusFixer.TakeJobs());
+		// A cut lasts the night and the next day, as an unpaid power bill does; the next night decides again.
 		powerCut = tonight.Any((MsgVsJob j) => j.service == "rev_power");
 		if (tonight.Count > 0)
 		{
@@ -90,15 +167,37 @@ public static class VersusEffects
 	}
 
 	/// The morning: nothing of the night stays on.
-	internal static void DayStarts()
+	internal static void DayStarts(PlayerStore ps)
 	{
-		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => !IsTheft(j.service) && j.service != "bm_vandal" && j.service != "rev_power"))
+		RunPhase(ps, Phase.Morning);
+		opening.AddRange(tonight.Where((MsgVsJob j) => effects.TryGetValue(j.service, out var value) && value.Key == Phase.Opening));
+		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => !IsTheft(j.service) && j.service != "bm_vandal" && j.service != "rev_power" && !effects.ContainsKey(j.service)).Concat(later))
 		{
-			// Jobs whose effect is not built yet are kept for when it is.
+			// A job whose effect is not built, or that waits, stays for a later night.
 			VersusFixer.KeepJob(item);
 		}
+		later.Clear();
 		tonight.Clear();
-		powerCut = false;
+	}
+
+	private static readonly List<MsgVsJob> opening = new List<MsgVsJob>();
+
+	/// The shutter opens: the opening phase of last night's jobs.
+	internal static void Opened(PlayerStore ps)
+	{
+		if (opening.Count == 0)
+		{
+			return;
+		}
+		tonight.AddRange(opening);
+		opening.Clear();
+		RunPhase(ps, Phase.Opening);
+		foreach (MsgVsJob item in later)
+		{
+			VersusFixer.KeepJob(item);
+		}
+		later.Clear();
+		tonight.Clear();
 	}
 
 	// ---- Theft (PlayerStore.HandleInsurance)
@@ -229,8 +328,7 @@ public static class VersusEffects
 	/// Crew: two or three, each up to 1000, from the most valuable half.
 	private static List<GameItem> Pick(PlayerStore ps, string service)
 	{
-		List<KeyValuePair<GameItem, long>> list = (from i in ps.GetAllRepoEligibleItems()
-			where i != null
+		List<KeyValuePair<GameItem, long>> list = (from i in Stealable(ps)
 			select new KeyValuePair<GameItem, long>(i, i.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L)) into p
 			where p.Value > 0
 			select p).ToList();
@@ -261,28 +359,76 @@ public static class VersusEffects
 		}
 		case "bm_crew":
 		{
+			// Two or three items worth 1000 in all, the best that fit.
 			List<KeyValuePair<GameItem, long>> list3 = (from p in list
 				where p.Value <= 1000
 				orderby p.Value descending
 				select p).ToList();
-			list3 = list3.Take(Math.Max(3, (list3.Count + 1) / 2)).ToList();
+			list3 = list3.Take(Math.Max(6, (list3.Count + 1) / 2)).ToList();
 			int num = RNG.GetRandomInt(2, 3);
+			long num2 = 0L;
 			while (list2.Count < num && list3.Count > 0)
 			{
 				int randomInt = RNG.GetRandomInt(0, list3.Count - 1);
-				GameItem key = list3[randomInt].Key;
+				KeyValuePair<GameItem, long> keyValuePair = list3[randomInt];
 				list3.RemoveAt(randomInt);
-				// An item inside one already taken goes with it.
-				if (!list2.Any((GameItem t) => IsInside(key, t)))
+				GameItem key = keyValuePair.Key;
+				if (num2 + keyValuePair.Value > 1000 || list2.Any((GameItem t) => IsInside(key, t) || IsInside(t, key)))
 				{
-					list2.RemoveAll((GameItem t) => IsInside(t, key));
-					list2.Add(key);
+					continue;
 				}
+				list2.Add(key);
+				num2 += keyValuePair.Value;
 			}
 			break;
 		}
 		}
 		return list2;
+	}
+
+	/// What hired thieves can take: what the game's own burglars can, plus machines and containers (with what is in them).
+	private static List<GameItem> Stealable(PlayerStore ps)
+	{
+		List<GameItem> list = new List<GameItem>();
+		foreach (GameItem item in EmporiumEntry.Instance.GetAllOwnedItems(isBurglary: true))
+		{
+			if (item == null)
+			{
+				continue;
+			}
+			bool flag;
+			try
+			{
+				flag = ps.IsEligibleForRepo(item) || ((item.IsGameItemType("MACHINE") || item.IsGameItemType("CONTAINER_TAG")) && FreeToTake(item));
+			}
+			catch
+			{
+				flag = false;
+			}
+			if (flag)
+			{
+				list.Add(item);
+			}
+		}
+		return list;
+	}
+
+	/// The game's burglary checks other than machine and container.
+	private static bool FreeToTake(GameItem item)
+	{
+		if (item.IsGameItemType("DOCUMENT") || item.IsTag("MODULE_STUCK_TAG") || item.IsTag("IMPORTANT_TAG") || item.IsTag("LOCKED_TAG") || item.IsTag("ITEM_BEHIND_LOCK_TAG"))
+		{
+			return false;
+		}
+		if (item.IsRootedInSmugglerBay() || LouToyBoxHelper.IsInsideLouBox(item))
+		{
+			return false;
+		}
+		if (item.parentInventory != null && item.parentInventory.IsInsertLocked() && item.parentInventory.IsRemoveLocked())
+		{
+			return false;
+		}
+		return item.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: true, forceMarkup: false, 0L) > 0;
 	}
 
 	private static bool IsInside(GameItem item, GameItem container)
@@ -311,6 +457,7 @@ public static class VersusEffects
 
 	internal static void RunVandal(PlayerStore ps)
 	{
+		RunPhase(ps, Phase.Night);
 		foreach (MsgVsJob item in tonight.Where((MsgVsJob j) => j.service == "bm_vandal" && done.Add(j.id)).ToList())
 		{
 			if (!ps.isVandalized)
@@ -351,7 +498,12 @@ public static class VersusEffects
 			if (!flag)
 			{
 				PowerCuts++;
-				ps.AddNightLog(Lang.Tr("Someone cut your shop off the grid tonight."), Red);
+				StoreService powerService = StoreService.GetPowerService();
+				if (powerService != null && powerService.unlocked && powerService.isUsing)
+				{
+					ps.playerCash += powerService.cost;
+				}
+				ps.AddNightLog(Lang.Tr("Someone cut your shop off the grid: no power tonight or tomorrow. The bill is not charged."), Red);
 			}
 			LastOutcome = flag ? "power cut: on the reactor" : "power cut";
 			Log.Info("versus: hired power cut " + (flag ? "did nothing: our shop runs on its own reactor" : "took our grid power for the night"));
@@ -442,6 +594,17 @@ public static class VersusEffects
 		{
 			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} is done.", text, m.target), "versus");
 		}
+		if (buyerEffects.TryGetValue(m.service ?? "", out var value2))
+		{
+			try
+			{
+				value2(m);
+			}
+			catch (Exception ex)
+			{
+				Log.Error("versus: our side of " + m.service + " threw: " + ex);
+			}
+		}
 		LastOutcome = "buyer: " + m.outcome;
 		Log.Info("versus: our job " + m.job + " (" + m.service + ") against " + m.target + ": " + m.outcome);
 		PlayerStore store = Game.Store;
@@ -526,6 +689,8 @@ public static class VersusEffects
 	internal static void Reset()
 	{
 		tonight.Clear();
+		opening.Clear();
+		later.Clear();
 		powerCut = false;
 		held.Clear();
 		waiting.Clear();
@@ -584,11 +749,11 @@ internal static class VersusPowerReportPatch
 [HarmonyPatch(typeof(PlayerStore), "BeginDay")]
 internal static class VersusDayBeginsPatch
 {
-	private static void Postfix()
+	private static void Postfix(PlayerStore __instance)
 	{
 		if (Net.Versus)
 		{
-			VersusEffects.DayStarts();
+			VersusEffects.DayStarts(__instance);
 		}
 	}
 }
@@ -601,6 +766,7 @@ internal static class VersusLootDeliveryPatch
 		if (Net.Versus)
 		{
 			VersusEffects.Deliver(Game.Store);
+			VersusEffects.Opened(Game.Store);
 		}
 	}
 }
