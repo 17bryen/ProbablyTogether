@@ -441,6 +441,12 @@ public sealed class VersusEffectsHost : VersusEffectsBase
 		WaitFor("a-power-cut-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 3, () => Fx);
 		CloseAndGoToBed("night3");
 		WaitFor("our-grid-power-was-cut", 120f, () => VersusEffects.PowerCuts == 1, () => Fx);
+		WaitFor("still-no-power-the-next-day", 60f, () => DayNightBotBase.Ps.storeState.ToString() == "MORNING" && !DayNightBotBase.Ps.isPowerOn, () => Fx + "; power " + DayNightBotBase.Ps.isPowerOn);
+		WaitFor("a-crew-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 4, () => Fx);
+		CloseAndGoToBed("night4");
+		WaitFor("the-crew-took-two-or-three-within-1000", 120f, () => VersusEffects.Thefts == 2, () => Fx);
+		Check("crew-haul", () => VersusEffects.LastTakenCount >= 1 && VersusEffects.LastTakenCount <= 3 && VersusEffects.LastTakenValue <= 1000, () => "took " + VersusEffects.LastTakenCount + " item(s) worth " + VersusEffects.LastTakenValue);
+		WaitFor("power-back-after-the-next-night", 120f, () => DayNightBotBase.Ps.storeState.ToString() == "MORNING" && (DayNightBotBase.Ps.isPowerOn || !(StoreService.GetPowerService()?.isUsing ?? false)), () => "state " + DayNightBotBase.Ps.storeState.ToString() + ", power " + DayNightBotBase.Ps.isPowerOn);
 		Check("the-run-records-each-outcome", () => System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"outcome\": \"stolen\"") && System.IO.File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"outcome\": \"done\""), () => Versus.RunFolder + "/run.json");
 	}
 }
@@ -484,5 +490,9 @@ public sealed class VersusEffectsB : VersusEffectsBase
 		WaitFor("the-fixer-took-the-power-cut", 30f, () => VersusFixer.HiresOk == 3, () => Fx);
 		CloseAndGoToBed("night3");
 		WaitFor("told-the-power-cut-is-done", 120f, () => VersusEffects.LastOutcome == "buyer: done", () => Fx);
+		Do("hire-a-crew", () => VersusFixer.Hire("bm_crew", Rival.player) ?? "sent");
+		WaitFor("the-fixer-took-the-crew", 30f, () => VersusFixer.HiresOk == 4, () => Fx);
+		CloseAndGoToBed("night4");
+		WaitFor("told-about-the-crew", 120f, () => VersusEffects.LastOutcome.StartsWith("buyer: ", StringComparison.Ordinal) && VersusEffects.LastOutcome != "buyer: done", () => Fx);
 	}
 }
