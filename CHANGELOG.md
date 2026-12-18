@@ -18,6 +18,13 @@ Protocol 23. Every player needs it.
 - Versus bedtime: every shop goes to sleep together once all are ready, or when the host's bedtime timer runs out; a
   shop still open then is closed.
 - The host keeps a checked copy of every player's latest save.
+- The Fixer, in every player's phone book in a versus run, hires out jobs against a rival, each behind a standing with a
+  faction and a price: a vandal, a petty thief, a burglar or a crew (Black Market); a tip, a formal complaint or a
+  watchlist (Security); a discount hunter, time-wasters or a poached regular (Lower Levels); false advertisement, a
+  poached patron or a false informant (Upper Levels); a power cut or a raid (Revolution). The buyer pays up front.
+  Nobody can be targeted in their first 3 days or while not connected, one job per rival a day, each job once a week.
+- Stolen goods from a hired theft arrive on the buyer's counter at their next opening, marked stolen; insurance
+  replaces them for the victim, and an alarm, cartel protection or Alert can stop the thieves.
 - Random trade and Random perks work in versus runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
