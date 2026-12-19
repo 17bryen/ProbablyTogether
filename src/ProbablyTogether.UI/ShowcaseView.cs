@@ -125,7 +125,7 @@ internal static class ShowcaseView
 			return;
 		}
 		drawnKey = text;
-		Kit.SetText(title, "<color=#" + Kit.Hex(Kit.PlayerColor(vsRow.player)) + ">" + Kit.Name(vsRow.name) + "</color>  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr("Display case (view only)") + "</color>");
+		Kit.SetText(title, "<color=#" + Kit.Hex(Kit.PlayerColor(vsRow.player)) + ">" + Kit.Name(vsRow.name) + "</color>  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr("Display case") + "</color>");
 		Kit.SetText(empty, Lang.Tr("Nothing on display."));
 		((Component)empty).gameObject.SetActive(list.Count == 0);
 		((Component)grid).gameObject.SetActive(list.Count > 0);
