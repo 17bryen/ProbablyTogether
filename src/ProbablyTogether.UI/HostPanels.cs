@@ -410,6 +410,12 @@ internal static partial class HostPanels
 	/// A small two-position switch between its two labels: the left label, the switch, the right label; the chosen
 	/// side's label is lit. A click on the switch flips it, a click on a label picks that side.
 	/// Its state is kept as the Check of that id, so it reads as a checkbox ticked for the right side. Returns its width.
+	/// A label's width before the font has laid it out: about 12 px a character at 22 px.
+	private static float SwitchLabelWidth(string text)
+	{
+		return 12f * (text ?? "").Length + 8f;
+	}
+
 	private static float Switch(Panel p, string id, float x, float y, string left, string right, bool rightOn)
 	{
 		Check check = new Check
@@ -420,7 +426,7 @@ internal static partial class HostPanels
 		RectTransform rectTransform = NewGameUIElements.NewRect(p.Body, "bellun_probably_together_" + id, x, y, 600f, SwitchHeight);
 		TextMeshProUGUI leftText = NewGameUIElements.NewText(p.Frame, rectTransform, "left", 0f, 0f, 300f, SwitchHeight, FontLoader.FontRole.Noto_Sans, 22f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
 		leftText.text = left;
-		float num = Mathf.Ceil(leftText.GetPreferredValues(left).x) + 2f;
+		float num = Mathf.Max(Mathf.Ceil(leftText.GetPreferredValues(left).x) + 2f, SwitchLabelWidth(left));
 		WildNetworkUI.SetRect(leftText.rectTransform, 0f, 0f, num, SwitchHeight);
 		float num2 = num + 14f;
 		Image image = FieldPlate(p, rectTransform, "track", num2, 0f, SwitchWidth, SwitchHeight);
@@ -430,7 +436,7 @@ internal static partial class HostPanels
 		float num3 = num2 + SwitchWidth + 14f;
 		TextMeshProUGUI rightText = NewGameUIElements.NewText(p.Frame, rectTransform, "right", num3, 0f, 300f, SwitchHeight, FontLoader.FontRole.Noto_Sans, 22f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
 		rightText.text = right;
-		float num4 = Mathf.Ceil(rightText.GetPreferredValues(right).x) + 2f;
+		float num4 = Mathf.Max(Mathf.Ceil(rightText.GetPreferredValues(right).x) + 2f, SwitchLabelWidth(right));
 		WildNetworkUI.SetRect(rightText.rectTransform, num3, 0f, num4, SwitchHeight);
 		Action show = delegate
 		{
