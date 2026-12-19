@@ -190,6 +190,11 @@ public static class VersusParcels
 
 	internal const int MaxItems = 6;
 
+	/// The pickup courier's answers, in order.
+	internal const int ChoiceTheseItems = 0;
+
+	internal const int ChoiceNeverMind = 1;
+
 	/// The fee: this percent of the asking total, at least MinFee. Dearer than the request board on purpose.
 	internal const int FeePercent = 15;
 
@@ -263,6 +268,12 @@ public static class VersusParcels
 	public static int PaidIn;
 
 	public static int Declined;
+
+	/// Times the player said the goods were out with nothing on the counter that could go.
+	public static int EmptyCalls;
+
+	/// What the courier said when called to an empty counter (for bots).
+	public static string EmptyLines = "";
 
 	public static int HostPicked;
 
@@ -741,7 +752,7 @@ public static class VersusParcels
 		PlayerStore store = Game.Store;
 		bool flag = store != null && store.storeState == PlayerStore.StoreState.OPEN;
 		Log.Info("versus: a courier comes for our parcel " + m.id + " to " + m.recipientName + (flag ? " now" : " at our next opening"));
-		ProbablyTogether.UI.Notices.Show(flag ? Lang.Trf("A parcel courier is on the way for your goods to {0}. Put them on your counter.", Who(m.recipientName)) : Lang.Trf("A parcel courier comes for your goods to {0} when you open. Have them on your counter.", Who(m.recipientName)), "versus");
+		ProbablyTogether.UI.Notices.Show(flag ? Lang.Trf("A courier is on the way for your goods to {0}. Put them on your counter.", Who(m.recipientName)) : Lang.Trf("A courier comes for your goods to {0} when you open. Have them on your counter.", Who(m.recipientName)), "versus");
 		if (flag)
 		{
 			QueueAll(store, couriers: false);
@@ -752,7 +763,7 @@ public static class VersusParcels
 	{
 		StoreClient storeClient = new StoreClient();
 		storeClient.identifier = identifier;
-		storeClient.displayName = Lang.Tr("Parcel Courier");
+		storeClient.displayName = Lang.Tr("Courier");
 		try
 		{
 			storeClient.spriteName = SpriteDict.GetRandomMerchantSpriteName() ?? "";
@@ -773,21 +784,25 @@ public static class VersusParcels
 	{
 		StoreClient c = Person(PickupId);
 		c.clientIntent = StoreClient.ClientIntent.DIALOGUE;
-		visits.Remove(c);
-		visits.Add(c, new Visit
+		Visit visit = new Visit
 		{
 			Id = p.id,
 			Pickup = true,
 			Other = p.recipientName
-		});
+		};
+		visits.Remove(c);
+		visits.Add(c, visit);
 		string displayName = c.displayName;
-		c.mainDialogue.SetText(displayName, Lang.Trf("Parcel service. I've got a run to {0}'s shop and room for your goods.", Who(p.recipientName))).NextDialogue().SetText(displayName, Lang.Trf("Up to {0} pieces off your counter, each with your asking price on it. My cut is {1}% of the asking total, {2} credits at least, paid now.", MaxItems.ToString(CultureInfo.InvariantCulture), FeePercent.ToString(CultureInfo.InvariantCulture), MinFee.ToString(CultureInfo.InvariantCulture)))
+		Dialogue dialogue = c.mainDialogue.SetText(displayName, Lang.Tr("Parcel service, the fixer sent me.")).NextDialogue().SetText(displayName, Lang.Trf("I've got a run to {0}'s shop with room for your goods.", Who(p.recipientName)))
+			.NextDialogue()
+			.SetText(displayName, Lang.Trf("I take up to {0} pieces off your counter, each at your asking price.", MaxItems.ToString(CultureInfo.InvariantCulture)))
+			.NextDialogue()
+			.SetText(displayName, Lang.Trf("My cut is {0}% of the asking total, {1} credits at least, paid up front.", FeePercent.ToString(CultureInfo.InvariantCulture), MinFee.ToString(CultureInfo.InvariantCulture)))
 			.NextDialogue()
 			.SetText(displayName, Lang.Tr("Whatever they don't take, I bring back the day after."))
-			.SetEndAction(delegate
-			{
-				OpenPickup(c);
-			});
+			.NextDialogue()
+			.SetText(displayName, Lang.Tr("Put the goods on your counter and tell me when."));
+		Choices(c, visit, dialogue);
 		c.OnDismiss = delegate
 		{
 			PickupLeft(c);
@@ -795,12 +810,72 @@ public static class VersusParcels
 		return c;
 	}
 
+	/// The courier waits on this line for the player: the goods on the counter go in the window, or he is sent away.
+	/// Each call makes new answers, as a line's end action runs only once.
+	private static Dialogue Choices(StoreClient c, Visit visit, Dialogue line)
+	{
+		string name = c.displayName;
+		Dialogue these = new Dialogue();
+		these.SetText("PLAYER", Lang.Tr("These are the items."));
+		Dialogue never = new Dialogue();
+		never.SetText("PLAYER", Lang.Tr("Never mind."));
+		line.AddChoice(DirectoryMaster.Item("$"), "", "", these, delegate
+		{
+			if (CounterGoods().Count == 0)
+			{
+				EmptyCalls++;
+				EmptyLines = Lang.Tr("What? Why'd you call if you have nothing to deliver?") + " | " + Lang.Tr("Don't waste my time again.");
+				Log.Info("versus: nothing on our counter can go in parcel " + visit.Id + "; the courier leaves without it, no fee");
+				these.NextDialogue().SetText(name, Lang.Tr("What? Why'd you call if you have nothing to deliver?")).NextDialogue()
+					.SetText(name, Lang.Tr("Don't waste my time again."))
+					.SetEndAction(delegate
+					{
+						Decline(visit.Id);
+					});
+			}
+			else
+			{
+				these.NextDialogue().SetText(name, Lang.Tr("Let's see what you've got.")).SetEndAction(delegate
+				{
+					OpenPickup(c);
+				});
+			}
+		}).AddChoice(DirectoryMaster.Item("$"), "", "", never, delegate
+		{
+			never.NextDialogue().SetText(name, Lang.Tr("Suit yourself.")).SetEndAction(delegate
+			{
+				Decline(visit.Id);
+			});
+		});
+		return line;
+	}
+
 	private static void OpenPickup(StoreClient c)
 	{
-		if (visits.TryGetValue(c, out var value) && !value.Done)
+		if (!visits.TryGetValue(c, out var value) || value.Done)
 		{
-			ProbablyTogether.UI.VersusParcelWindow.Open(value.Id, value.Other);
+			return;
 		}
+		ProbablyTogether.UI.VersusParcelWindow.Open(value.Id, value.Other);
+		if (!ProbablyTogether.UI.VersusParcelWindow.IsOpen && DialogUIManager.Instance?.currentDialog == null)
+		{
+			AskAgain(value.Id);
+		}
+	}
+
+	/// The parcel window closed unsent: the courier at the counter asks again, and the player can change the goods.
+	internal static void AskAgain(string id)
+	{
+		StoreClient storeClient = AtCounter(id);
+		DialogUIManager instance = DialogUIManager.Instance;
+		if (storeClient == null || instance == null || !visits.TryGetValue(storeClient, out var value) || value.Done)
+		{
+			return;
+		}
+		Log.Info("versus: the courier for parcel " + id + " waits at our counter for the goods");
+		Dialogue dialogue = new Dialogue();
+		dialogue.SetText(storeClient.displayName, Lang.Tr("Take your time, I'll wait right here."));
+		instance.StartDialogue(Choices(storeClient, value, dialogue), forcedStart: true);
 	}
 
 	/// The courier at this copy's counter for a parcel, or null.
@@ -1063,7 +1138,9 @@ public static class VersusParcels
 			Parcel = p
 		});
 		string displayName = c.displayName;
-		c.mainDialogue.SetText(displayName, Lang.Trf("Parcel service. {0} sent this over from their shop.", Who(p.from))).NextDialogue().SetText(displayName, Lang.Tr("Their asking price is on every piece, no haggling. Take what you want; whatever you leave goes back to them tomorrow."))
+		c.mainDialogue.SetText(displayName, Lang.Trf("Parcel service, sent over from {0}'s shop.", Who(p.from))).NextDialogue().SetText(displayName, Lang.Tr("Their asking price is on every piece, no haggling."))
+			.NextDialogue()
+			.SetText(displayName, Lang.Tr("Take what you want, and the rest goes back to them tomorrow."))
 			.SetEndAction(delegate
 			{
 				Unpack(c);
@@ -1423,7 +1500,7 @@ public static class VersusParcels
 
 	internal static string Describe()
 	{
-		return "parcels: hired " + ParcelsHired + ", picked up " + ParcelsPickedUp + ", delivered " + ParcelsDelivered + ", sold " + ItemsSold + ", returned " + ItemsReturned + ", fees " + FeesPaid + ", paid in " + PaidIn + ", bought " + ItemsBought + " (" + SpentOnParcels + "), declined " + Declined + ", priced " + prices.Count + ", last '" + LastParcel + "'; here: pickups " + Here.pickups.Count + ", incoming " + Here.incoming.Count + ", returning " + Returning + "; host: picked " + HostPicked + ", settled " + HostSettled;
+		return "parcels: hired " + ParcelsHired + ", picked up " + ParcelsPickedUp + ", delivered " + ParcelsDelivered + ", sold " + ItemsSold + ", returned " + ItemsReturned + ", fees " + FeesPaid + ", paid in " + PaidIn + ", bought " + ItemsBought + " (" + SpentOnParcels + "), declined " + Declined + " (empty " + EmptyCalls + "), priced " + prices.Count + ", last '" + LastParcel + "'; here: pickups " + Here.pickups.Count + ", incoming " + Here.incoming.Count + ", returning " + Returning + "; host: picked " + HostPicked + ", settled " + HostSettled;
 	}
 }
 

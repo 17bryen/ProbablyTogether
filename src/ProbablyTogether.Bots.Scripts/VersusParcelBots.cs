@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ProbablyTogether.Systems;
 
 namespace ProbablyTogether.Bots.Scripts;
 
-/// Versus parcel service: the player sends the host a parcel of two goods on day 1 (a toilet paper at 120% of its value,
-/// a stolen processed meat at its value); the courier at the player's counter takes both and the fee. After the night the
+/// Versus parcel service: the player first calls the courier with nothing on the counter, says the goods are out, and the
+/// courier leaves calling it off, with no fee. The player hires again the same day and sends the host a parcel of two
+/// goods on day 1 (a toilet paper at 120% of its value, a stolen processed meat at its value): the courier waits on his
+/// question, the window opens on the answer, closing it brings the question back, and the courier takes both and the fee. After the night the
 /// host's courier is first in line and offers both at those prices; the host buys the toilet paper with the game's own
 /// purchase and sends the courier off, and the player is paid its asking price. The meat is back on the player's counter,
 /// still hot, at the opening of day 3.
@@ -51,6 +54,23 @@ public abstract class VersusParcelBase : VersusEffectsBase
 	/// Calls the courier (alone in line) to the counter and lets it finish its talk.
 	protected void ServeCourier(string what, Func<bool> after)
 	{
+		CallCourier(what);
+		Do("the-courier's-talk-ends-" + what, delegate
+		{
+			Dialogue dialogue = LastLine(VersusParcels.LastCourier);
+			if (dialogue == null)
+			{
+				return "no last line";
+			}
+			dialogue.ExecuteEndAction();
+			return Px;
+		});
+		WaitFor("after-the-talk-" + what, 15f, after, () => Px);
+	}
+
+	/// Calls the courier (alone in line) to the counter, where it starts its talk.
+	protected void CallCourier(string what)
+	{
 		Do("only-the-courier-in-line-" + what, delegate
 		{
 			StoreClient c = VersusParcels.LastCourier;
@@ -68,17 +88,6 @@ public abstract class VersusParcelBase : VersusEffectsBase
 			return Px;
 		});
 		WaitFor("the-courier-is-at-the-counter-" + what, 30f, () => DayNightBotBase.Ps.currentClientInstance?.GetClientBlueprint() == VersusParcels.LastCourier && VersusParcels.LastCourier.isMainDialogueStarted, () => Px);
-		Do("the-courier's-talk-ends-" + what, delegate
-		{
-			Dialogue dialogue = LastLine(VersusParcels.LastCourier);
-			if (dialogue == null)
-			{
-				return "no last line";
-			}
-			dialogue.ExecuteEndAction();
-			return Px;
-		});
-		WaitFor("after-the-talk-" + what, 15f, after, () => Px);
 	}
 
 	protected static GameItem OnCounter(string kind, bool owned)
@@ -191,6 +200,66 @@ public sealed class VersusParcelB : VersusParcelBase
 
 	private int paid0;
 
+	private string firstId;
+
+	private readonly List<string> heard = new List<string>();
+
+	private float lastPush;
+
+	/// Plays the courier's talk through the game's dialogue, as a player does, taking the given answer at his question,
+	/// until after holds; the courier's lines are kept in heard.
+	private void Answer(string what, int choice, Func<bool> after)
+	{
+		Do("answer-begin-" + what, delegate
+		{
+			heard.Clear();
+			lastPush = -100f;
+			return Px;
+		});
+		Step("answer-" + what, 60f, delegate(BotStep st)
+		{
+			st.Detail = "heard '" + string.Join(" | ", heard) + "'; " + Px;
+			if (after())
+			{
+				return StepStatus.Pass;
+			}
+			if (st.Elapsed - lastPush < 1.2f)
+			{
+				return StepStatus.Running;
+			}
+			lastPush = st.Elapsed;
+			DialogUIManager instance = DialogUIManager.Instance;
+			CounterChannel counter = DialogueSystem.Counter;
+			Dialogue current = counter.Current;
+			if (current == null)
+			{
+				return StepStatus.Running;
+			}
+			if (current.title != "PLAYER" && !string.IsNullOrEmpty(current.plainText) && heard.LastOrDefault() != current.plainText)
+			{
+				heard.Add(current.plainText);
+			}
+			if (counter.LineUnfinished)
+			{
+				instance.OnCurrentTextDisplayed();
+			}
+			else if (counter.IsChoiceNow)
+			{
+				if (current.IsChoiceEnabledAt(choice))
+				{
+					instance.SelectChoice(choice);
+				}
+			}
+			else
+			{
+				// The line's end action runs before moving on, as the game's own skip does.
+				current.ExecuteEndAction();
+				instance.ContinueConversation();
+			}
+			return StepStatus.Running;
+		});
+	}
+
 	protected override void Build()
 	{
 		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
@@ -212,6 +281,40 @@ public sealed class VersusParcelB : VersusParcelBase
 			return "state " + DayNightBotBase.State;
 		});
 		WaitFor("open-day-1", 20f, () => DayNightBotBase.State == "OPEN", () => Px);
+		Do("an-empty-counter", delegate
+		{
+			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
+			if (DayNightBotBase.Ps.currentClientInstance != null)
+			{
+				DayNightBotBase.Ps.DismissCurrentClient(callNextWhenPossible: false);
+			}
+			List<GameItem> list = VersusParcels.CounterGoods();
+			foreach (GameItem item in list)
+			{
+				item.Destroy();
+			}
+			return "took " + list.Count + " off the counter";
+		});
+		Check("nothing-on-the-counter-can-go", () => VersusParcels.CounterGoods().Count == 0, () => Px);
+		Do("hire-with-nothing-to-send", delegate
+		{
+			cash0 = DayNightBotBase.Ps.playerCash;
+			return VersusFixer.Hire(VersusParcels.Service, Rival.player) ?? "sent";
+		});
+		WaitFor("the-fixer-took-it", 30f, () => VersusParcels.ParcelsHired == 1 && VersusFixer.LastAnswer == "ok", () => Px);
+		Check("nothing-paid-at-the-hire", () => DayNightBotBase.Ps.playerCash == cash0, () => Px);
+		WaitFor("a-courier-comes-at-once", 30f, () => VersusParcels.Pickups.Count == 1 && VersusParcels.LastCourier?.identifier == VersusParcels.PickupId && QueueIndex(VersusParcels.LastCourier) == 0, () => Px);
+		Check("named-courier", () => VersusParcels.LastCourier.displayName == ProbablyTogether.UI.Lang.Tr("Courier"), () => VersusParcels.LastCourier.displayName);
+		Do("the-first-parcel", delegate
+		{
+			firstId = VersusParcels.Pickups[0].id;
+			return firstId;
+		});
+		CallCourier("empty");
+		Answer("empty", VersusParcels.ChoiceTheseItems, () => VersusParcels.Declined == 1 && VersusParcels.Pickups.Count == 0 && AtCounter() == "nobody");
+		Check("the-courier-will-not-have-his-time-wasted", () => VersusParcels.EmptyLines.Contains(ProbablyTogether.UI.Lang.Tr("What? Why'd you call if you have nothing to deliver?")) && VersusParcels.EmptyLines.Contains(ProbablyTogether.UI.Lang.Tr("Don't waste my time again.")) && VersusParcels.EmptyCalls == 1, () => "said '" + VersusParcels.EmptyLines + "', heard '" + string.Join(" | ", heard) + "'; " + Px);
+		Check("no-fee-and-no-window", () => DayNightBotBase.Ps.playerCash == cash0 && VersusParcels.FeesPaid == 0 && ProbablyTogether.UI.VersusParcelWindow.Opened == 0 && !ProbablyTogether.UI.VersusParcelWindow.IsOpen, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "); " + Px);
+		Check("the-rival-is-free-again-today", () => VersusFixer.LocalRefusal(VersusFixer.Find(VersusParcels.Service), Rival) == null, () => VersusFixer.LocalRefusal(VersusFixer.Find(VersusParcels.Service), Rival) + "; " + Px);
 		Do("two-goods-on-our-counter", delegate
 		{
 			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
@@ -240,11 +343,19 @@ public sealed class VersusParcelB : VersusParcelBase
 			cash0 = DayNightBotBase.Ps.playerCash;
 			return VersusFixer.Hire(VersusParcels.Service, Rival.player) ?? "sent";
 		});
-		WaitFor("the-fixer-took-it", 30f, () => VersusParcels.ParcelsHired == 1 && VersusFixer.LastAnswer == "ok", () => Px);
-		Check("nothing-paid-at-the-hire", () => DayNightBotBase.Ps.playerCash == cash0, () => Px);
+		WaitFor("the-fixer-took-it-again", 30f, () => VersusParcels.ParcelsHired == 2 && VersusFixer.LastAnswer == "ok", () => Px);
+		Check("nothing-paid-at-the-second-hire", () => DayNightBotBase.Ps.playerCash == cash0, () => Px);
 		Check("one-parcel-a-day-to-a-rival", () => VersusFixer.LocalRefusal(VersusFixer.Find(VersusParcels.Service), Rival) != null, () => Px);
-		WaitFor("a-courier-comes-at-once", 30f, () => VersusParcels.Pickups.Count == 1 && VersusParcels.LastCourier?.identifier == VersusParcels.PickupId && QueueIndex(VersusParcels.LastCourier) == 0, () => Px);
-		ServeCourier("pickup", () => ProbablyTogether.UI.VersusParcelWindow.IsOpen && ProbablyTogether.UI.VersusParcelWindow.Parcel == VersusParcels.Pickups[0].id);
+		WaitFor("a-second-courier-comes-at-once", 30f, () => VersusParcels.Pickups.Count == 1 && VersusParcels.Pickups[0].id != firstId && VersusParcels.LastCourier?.identifier == VersusParcels.PickupId && QueueIndex(VersusParcels.LastCourier) == 0, () => Px);
+		CallCourier("pickup");
+		Answer("pickup", VersusParcels.ChoiceTheseItems, () => ProbablyTogether.UI.VersusParcelWindow.IsOpen && ProbablyTogether.UI.VersusParcelWindow.Parcel == VersusParcels.Pickups[0].id);
+		Do("close-the-window-unsent", delegate
+		{
+			ProbablyTogether.UI.VersusParcelWindow.Close();
+			return Px;
+		});
+		WaitFor("the-courier-asks-again", 15f, () => !ProbablyTogether.UI.VersusParcelWindow.IsOpen && AtCounter() == VersusParcels.PickupId && VersusParcels.Pickups.Count == 1 && VersusParcels.Declined == 1 && DialogueSystem.Counter.Current != null && DialogueSystem.Counter.Current.choices.Count == 2, () => Px);
+		Answer("again", VersusParcels.ChoiceTheseItems, () => ProbablyTogether.UI.VersusParcelWindow.IsOpen && ProbablyTogether.UI.VersusParcelWindow.Parcel == VersusParcels.Pickups[0].id);
 		Do("hand-over-both-with-prices", delegate
 		{
 			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);

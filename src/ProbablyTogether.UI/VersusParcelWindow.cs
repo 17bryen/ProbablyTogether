@@ -14,7 +14,7 @@ namespace ProbablyTogether.UI;
 /// Versus: the parcel courier's window at the sender's counter, built from the game's own Joe Wild network prefab as the
 /// requests' window is: a card of the goods on the counter (a click puts one in the parcel or takes it out), a card for
 /// the asking price of the last one clicked, a card listing the parcel; the info panel shows the fee and the button to
-/// send. Closing it without sending sends the courier away.
+/// send. Closing it without sending leaves the courier waiting at the counter with his question.
 internal static class VersusParcelWindow
 {
 	private sealed class SlotView
@@ -162,7 +162,7 @@ internal static class VersusParcelWindow
 		}
 		if (!flag && text != null)
 		{
-			VersusParcels.Decline(text);
+			VersusParcels.AskAgain(text);
 		}
 	}
 
@@ -502,7 +502,7 @@ internal static class VersusParcelWindow
 	{
 		if (picks.Count == 0)
 		{
-			return (slots.Count == 0) ? Lang.Tr("Your counter is empty. Close this to send the courier away, and put your goods on the counter before you call the fixer again.") : Lang.Tr("Pick the goods that go.");
+			return (slots.Count == 0) ? Lang.Tr("Your counter is empty. Close this, put your goods on the counter, and tell the courier.") : Lang.Tr("Pick the goods that go.");
 		}
 		PlayerStore store = Game.Store;
 		if (store == null || store.playerCash < Fee)
@@ -517,7 +517,7 @@ internal static class VersusParcelWindow
 		RefreshLines();
 		frame.infoTitle.text = Lang.Trf("Parcel for {0}", Kit.Plain(recipient));
 		frame.infoSubtitle.text = Lang.Trf("{0} of {1} pieces, asking {2} in all", picks.Count.ToString(CultureInfo.InvariantCulture), VersusParcels.MaxItems.ToString(CultureInfo.InvariantCulture), Total.ToString(CultureInfo.InvariantCulture));
-		frame.infoDescription.text = Lang.Trf("Click the goods that go, then set each asking price ({0}% to {1}% of its value). {2}'s courier offers them at their next opening; you are paid for what they buy, and the rest is back on your counter the day after. Stolen goods stay hot. Closing this sends the courier away.", VersusParcels.MinPricePercent.ToString(CultureInfo.InvariantCulture), VersusParcels.MaxPricePercent.ToString(CultureInfo.InvariantCulture), Kit.Plain(recipient));
+		frame.infoDescription.text = Lang.Trf("Click the goods that go, then set each asking price ({0}% to {1}% of its value). {2}'s courier offers them at their next opening; you are paid for what they buy, and the rest is back on your counter the day after. Stolen goods stay hot. Close this to change your counter; the courier waits.", VersusParcels.MinPricePercent.ToString(CultureInfo.InvariantCulture), VersusParcels.MaxPricePercent.ToString(CultureInfo.InvariantCulture), Kit.Plain(recipient));
 		string text = Refusal();
 		Line(frame.infoCooldown, Lang.Trf("Courier's cut: {0} ({1}% of the asking total, at least {2})", Fee.ToString(CultureInfo.InvariantCulture), VersusParcels.FeePercent.ToString(CultureInfo.InvariantCulture), VersusParcels.MinFee.ToString(CultureInfo.InvariantCulture)), WildNetworkStyle.INFO_COOLDOWN);
 		Line(frame.infoMessage, text ?? "", WildNetworkStyle.INFO_WARNING);
