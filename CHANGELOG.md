@@ -7,6 +7,13 @@ All changes to Probably Together.
 Protocol 23. Every player needs it.
 
 ### Added
+- A pregame lobby: after the new shop's screen, or when loading a save, the host and joining players gather before the
+  shop opens. The host can force random trades or perks and pick the difficulty; each player picks their own trade and
+  perks on the game's screens from the lobby, readies, and the host's Start opens the shop for everyone. A loaded save
+  lists its earlier players, offline until they join. Players can still join a shop that is already running.
+- The new shop's screen switches between Co-op and Rival Shops with a slider; Uniquely Qualified applies in both.
+- With Uniquely Qualified, a trade taken by one player is closed to the others, live in the lobby; Apprentice and Rock
+  Bottom can always be shared. In Rival Shops a trade's machines and Joe Wild entries work only in its holder's shop.
 - Rival Shops: a setting on the new shop's screen. Every player runs a shop of their own in their own save,
   with their own trade and perks on the host's difficulty.
 - Two ways to win a Rival Shops run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the

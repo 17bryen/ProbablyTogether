@@ -12,8 +12,9 @@ using Object = UnityEngine.Object;
 
 namespace ProbablyTogether.UI;
 
-/// The Random and Force checkboxes on the game's trade and perk screens: on the host's New Game screens and on the
-/// screens a joining player gets. A ticked Random greys the screen's own choices; the server deals at Continue.
+/// The Random checkboxes on the game's trade and perk screens: on the screens opened from the lobby, the host's, and
+/// those a joining player gets. A ticked Random greys the screen's own choices; the lobby deals at its Start, the
+/// server at a joiner's Continue. Random for every player is the lobby's setting.
 internal static class RandomBoxes
 {
 	private sealed class Box
@@ -72,14 +73,15 @@ internal static class RandomBoxes
 
 	internal static bool HostPerks;
 
-	internal static bool HostForceTrade;
-
-	internal static bool HostForcePerks;
-
 	/// A joining player's (or a repick's) choices on the screens up now.
 	internal static bool JoinTrade;
 
 	internal static bool JoinPerks;
+
+	/// A lobby player's own choices on the screens opened from the lobby.
+	internal static bool LobbyTrade;
+
+	internal static bool LobbyPerks;
 
 	private static Box tradeBox;
 
@@ -101,21 +103,26 @@ internal static class RandomBoxes
 
 	private static readonly MethodInfo rebuildPerks = AccessTools.Method(typeof(NewGamePerksUI), "Rebuild", Type.EmptyTypes, (Type[])null);
 
-	private static bool Hosting => HostFlow.Active;
+	private static bool InLobby => Lobby.Picking.Length > 0;
 
-	private static bool Joining => !HostFlow.Active && (PerkScreens.Covering || Versus.Picking);
+	private static bool Hosting => HostFlow.Active && !InLobby;
 
-	internal static bool TradeOn => Hosting ? HostTrade : (Joining && (JoinTrade || RandomStarts.ForceTrade));
+	private static bool Joining => !HostFlow.Active && !InLobby && (PerkScreens.Covering || Versus.Picking);
 
-	internal static bool PerksOn => Hosting ? HostPerks : (Joining && (JoinPerks || RandomStarts.ForcePerks));
+	/// The shop deals this player's trade, perks, at random: the lobby's setting, or a joined shop's rule.
+	private static bool ForcedTrade => InLobby ? (LobbyNet.View?.forceTrade ?? false) : (!Hosting && RandomStarts.ForceTrade);
+
+	private static bool ForcedPerks => InLobby ? (LobbyNet.View?.forcePerks ?? false) : (!Hosting && RandomStarts.ForcePerks);
+
+	internal static bool TradeOn => InLobby ? (LobbyTrade || ForcedTrade) : (Hosting ? HostTrade : (Joining && (JoinTrade || RandomStarts.ForceTrade)));
+
+	internal static bool PerksOn => InLobby ? (LobbyPerks || ForcedPerks) : (Hosting ? HostPerks : (Joining && (JoinPerks || RandomStarts.ForcePerks)));
 
 	/// A new shop starts with nothing random.
 	internal static void ResetHost()
 	{
 		HostTrade = false;
 		HostPerks = false;
-		HostForceTrade = false;
-		HostForcePerks = false;
 	}
 
 	internal static void ResetJoin()
@@ -193,83 +200,7 @@ internal static class RandomBoxes
 		return box;
 	}
 
-	/// "For Yourself" or "For All Players", right after the Random box's label so the two read as one phrase.
-	private sealed class Select
-	{
-		public RectTransform Root;
-
-		public TextMeshProUGUI Text;
-
-		public RectTransform List;
-
-		public readonly List<TextMeshProUGUI> Options = new List<TextMeshProUGUI>();
-
-		public CanvasGroup Group;
-
-		public bool All;
-
-		public Action<bool> Changed;
-
-		public void Set(bool all)
-		{
-			All = all;
-			Text.text = all ? Lang.Tr("For All Players") : Lang.Tr("For Yourself");
-			for (int i = 0; i < Options.Count; i++)
-			{
-				Options[i].color = ((i == 1) == all) ? NewGameStyle.BUTTON_HOVER : NewGameStyle.START_WITH;
-			}
-		}
-
-		public void Enable(bool on)
-		{
-			Group.alpha = on ? 1f : 0.4f;
-			Group.interactable = on;
-			Group.blocksRaycasts = on;
-			if (!on)
-			{
-				Open(open: false);
-			}
-		}
-
-		public void Open(bool open)
-		{
-			if ((Object)(object)List != (Object)null)
-			{
-				List.gameObject.SetActive(open);
-				if (open)
-				{
-					List.SetAsLastSibling();
-				}
-			}
-		}
-
-		public void Show(bool show)
-		{
-			Root.gameObject.SetActive(show);
-			if (!show)
-			{
-				Open(open: false);
-			}
-		}
-	}
-
-	private const float BoxGap = 8f;
-
 	private const float RowHeight = 32f;
-
-	private static Select tradeSelect;
-
-	private static Select perksSelect;
-
-	/// Lab: the trade screen's list of choices is open.
-	internal static void LabOpenSelect(bool trade)
-	{
-		Select select = trade ? tradeSelect : perksSelect;
-		if (select != null && (Object)(object)select.Root != (Object)null)
-		{
-			select.Open(open: true);
-		}
-	}
 
 	/// Where the screen's Continue button is, in the coordinates of a rect laid over the panel.
 	private static Rect ContinueRect(NewGamePanelFrame frame, RectTransform body)
@@ -293,70 +224,6 @@ internal static class RandomBoxes
 		return new Rect(427f, 890f, 256f, 40f);
 	}
 
-	/// A dark plate with the checkbox's border, as the game's own fields have.
-	private static Image Plate(RectTransform parent, NewGamePanelFrame frame, string name, float x, float y, float w, float h)
-	{
-		Image image = NewGameUIElements.NewImage(parent, name + "_bg", x, y, w, h, null, NewGameStyle.DIFF_CHECKBOX_BG, raycast: true);
-		Image image2 = NewGameUIElements.NewImage(parent, name + "_border", x, y, w, h, frame.frame2Square, NewGameStyle.DIFF_CHECKBOX_BORDER);
-		image2.type = Image.Type.Sliced;
-		return image;
-	}
-
-	private static Select NewSelect(NewGamePanelFrame frame, RectTransform parent, string id, float x, float y, float width, float size, Color color, Action<bool> changed)
-	{
-		Select select = new Select
-		{
-			Changed = changed
-		};
-		RectTransform rectTransform = NewGameUIElements.NewRect(parent, "bellun_probably_together_" + id, x, y, width, RowHeight);
-		select.Root = rectTransform;
-		select.Group = rectTransform.gameObject.AddComponent<CanvasGroup>();
-		Image image = Plate(rectTransform, frame, "field", 0f, 0f, width, RowHeight);
-		select.Text = NewGameUIElements.NewText(frame, rectTransform, "text", 10f, 0f, width - 38f, RowHeight, FontLoader.FontRole.Noto_Sans, size, color, TextAlignmentOptions.MidlineLeft, wrap: false);
-		// The game's "next" arrow, turned to point down.
-		Image image2 = NewGameUIElements.NewImage(rectTransform, "arrow", width - 26f, 8f, 16f, 16f, frame.arrowNextNormal, NewGameStyle.BULLET);
-		image2.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-		image2.rectTransform.anchoredPosition += new Vector2(8f, -8f);
-		image2.rectTransform.localEulerAngles = new Vector3(0f, 0f, -90f);
-		Button button = image.gameObject.AddComponent<Button>();
-		button.targetGraphic = image;
-		button.onClick.AddListener(delegate
-		{
-			NewGameUIElements.PlayClick();
-			select.Open(!select.List.gameObject.activeSelf);
-		});
-		// The list opens upwards: the row sits at the bottom of the panel.
-		select.List = NewGameUIElements.NewRect(parent, "bellun_probably_together_" + id + "_list", x, y - 2f * RowHeight - 4f, width, 2f * RowHeight);
-		string[] array = new string[2] { Lang.Tr("For Yourself"), Lang.Tr("For All Players") };
-		for (int i = 0; i < 2; i++)
-		{
-			bool all = i == 1;
-			Image image3 = Plate(select.List, frame, "option" + i, 0f, (float)i * RowHeight, width, RowHeight);
-			TextMeshProUGUI textMeshProUGUI = NewGameUIElements.NewText(frame, select.List, "option" + i + "_text", 10f, (float)i * RowHeight, width - 20f, RowHeight, FontLoader.FontRole.Noto_Sans, size, color, TextAlignmentOptions.MidlineLeft, wrap: false);
-			textMeshProUGUI.text = array[i];
-			textMeshProUGUI.raycastTarget = false;
-			select.Options.Add(textMeshProUGUI);
-			Button button2 = image3.gameObject.AddComponent<Button>();
-			button2.targetGraphic = image3;
-			ColorBlock colors = button2.colors;
-			colors.highlightedColor = new Color(1.6f, 1.6f, 1.6f, 1f);
-			colors.colorMultiplier = 2f;
-			button2.colors = colors;
-			button2.onClick.AddListener(delegate
-			{
-				NewGameUIElements.PlayClick();
-				select.Set(all);
-				select.Open(open: false);
-				select.Changed(all);
-			});
-		}
-		select.Text.raycastTarget = false;
-		select.Open(open: false);
-		select.Set(all: false);
-		return select;
-	}
-
-	/// The Random box and, for the host, its select, left of Continue on the button line.
 	private static void Corners(RectTransform r, RectTransform body, out float left, out float top, out float bottom)
 	{
 		Vector3[] array = new Vector3[4];
@@ -460,8 +327,8 @@ internal static class RandomBoxes
 		}
 	}
 
-	/// The Random box and, for the host, its select: in the text column, just over the line over Continue.
-	private static void Row(NewGamePanelFrame frame, RectTransform body, RectTransform column, RectTransform roomy, string id, string label, Action<bool> randomChanged, Action<bool> allChanged, out Box box, out Select select)
+	/// The Random box: in the text column, just over the line over Continue.
+	private static void Row(NewGamePanelFrame frame, RectTransform body, RectTransform column, RectTransform roomy, string id, string label, Action<bool> randomChanged, out Box box)
 	{
 		Rect rect = ContinueRect(frame, body);
 		Corners(column, body, out var left, out var _, out var _);
@@ -474,21 +341,14 @@ internal static class RandomBoxes
 			CentreSelected(perks, body, movedTop);
 		}
 		box = NewBox(body, "random_" + id, num, y, 400f, label, randomChanged);
-		select = null;
 		if (box == null || (Object)(object)box.Text == (Object)null)
 		{
 			return;
 		}
 		TextMeshProUGUI text = box.Text;
-		float fontSize = text.fontSize;
 		float num2 = 44f + Mathf.Ceil(text.GetPreferredValues(label).x) + 2f;
 		WildNetworkUI.SetRect((RectTransform)box.Root.transform, num, y, num2, RowHeight);
 		WildNetworkUI.SetRect(text.rectTransform, 44f, 0f, num2 - 44f, RowHeight);
-		if (Hosting)
-		{
-			float width = Mathf.Ceil(Mathf.Max(text.GetPreferredValues(Lang.Tr("For Yourself")).x, text.GetPreferredValues(Lang.Tr("For All Players")).x)) + 48f;
-			select = NewSelect(frame, body, "all_" + id, num + num2 + BoxGap, y, width, fontSize, text.color, allChanged);
-		}
 		Log.Info("random: the " + id + " row at " + num.ToString("0") + "," + y.ToString("0") + ", Continue at " + rect.y.ToString("0"));
 	}
 
@@ -507,7 +367,7 @@ internal static class RandomBoxes
 	{
 		CustomUIWindow customUIWindow = CustomUIManager.Instance?.GetWindow(NewGameSpecializationUI.WINDOW_ID);
 		NewGameSpecializationFrame newGameSpecializationFrame = (customUIWindow != null && customUIWindow.IsAlive) ? customUIWindow.root.GetComponent<NewGameSpecializationFrame>() : null;
-		if ((Object)(object)newGameSpecializationFrame == (Object)null || (!Hosting && !Joining))
+		if ((Object)(object)newGameSpecializationFrame == (Object)null || (!Hosting && !Joining && !InLobby))
 		{
 			return;
 		}
@@ -517,7 +377,11 @@ internal static class RandomBoxes
 			RectTransform rectTransform = Body(newGameSpecializationFrame);
 			Row(newGameSpecializationFrame, rectTransform, newGameSpecializationFrame.description.rectTransform, newGameSpecializationFrame.bulletsHost, "trade", Lang.Tr("Random trade"), delegate(bool on)
 			{
-				if (Hosting)
+				if (InLobby)
+				{
+					LobbyTrade = on;
+				}
+				else if (Hosting)
 				{
 					HostTrade = on;
 				}
@@ -526,19 +390,14 @@ internal static class RandomBoxes
 					JoinTrade = on;
 				}
 				SpecLook();
-			}, delegate(bool all)
-			{
-				HostForceTrade = all;
-			}, out tradeBox, out tradeSelect);
-			Log.Info("random: boxes on the trade screen (" + (Hosting ? "host" : "joining player") + ")");
+			}, out tradeBox);
+			Log.Info("random: boxes on the trade screen (" + (InLobby ? "lobby" : (Hosting ? "host" : "joining player")) + ")");
 		}
 		if (tradeBox != null)
 		{
-			bool flag = !Hosting && RandomStarts.ForceTrade;
 			tradeBox.Set(TradeOn);
-			tradeBox.Lock(flag);
+			tradeBox.Lock(ForcedTrade);
 		}
-		tradeSelect?.Set(HostForceTrade);
 		SpecLook();
 	}
 
@@ -546,7 +405,7 @@ internal static class RandomBoxes
 	{
 		CustomUIWindow customUIWindow = CustomUIManager.Instance?.GetWindow("new_game_perks");
 		NewGamePerksFrame newGamePerksFrame = (customUIWindow != null && customUIWindow.IsAlive) ? customUIWindow.root.GetComponent<NewGamePerksFrame>() : null;
-		if ((Object)(object)newGamePerksFrame == (Object)null || (!Hosting && !Joining))
+		if ((Object)(object)newGamePerksFrame == (Object)null || (!Hosting && !Joining && !InLobby))
 		{
 			return;
 		}
@@ -556,7 +415,11 @@ internal static class RandomBoxes
 			RectTransform rectTransform = Body(newGamePerksFrame);
 			Row(newGamePerksFrame, rectTransform, newGamePerksFrame.instruction.rectTransform, null, "perks", Lang.Tr("Random perks"), delegate(bool on)
 			{
-				if (Hosting)
+				if (InLobby)
+				{
+					LobbyPerks = on;
+				}
+				else if (Hosting)
 				{
 					HostPerks = on;
 				}
@@ -565,19 +428,14 @@ internal static class RandomBoxes
 					JoinPerks = on;
 				}
 				PerksChanged(on);
-			}, delegate(bool all)
-			{
-				HostForcePerks = all;
-			}, out perksBox, out perksSelect);
-			Log.Info("random: boxes on the perk screen (" + (Hosting ? "host" : "joining player") + ")");
+			}, out perksBox);
+			Log.Info("random: boxes on the perk screen (" + (InLobby ? "lobby" : (Hosting ? "host" : "joining player")) + ")");
 		}
 		if (perksBox != null)
 		{
-			bool flag = !Hosting && RandomStarts.ForcePerks;
 			perksBox.Set(PerksOn);
-			perksBox.Lock(flag);
+			perksBox.Lock(ForcedPerks);
 		}
-		perksSelect?.Set(HostForcePerks);
 		if (PerksOn)
 		{
 			PerksChanged(on: true);
@@ -585,41 +443,6 @@ internal static class RandomBoxes
 		else
 		{
 			PerksLook();
-		}
-	}
-
-	/// The select only for a shop of own trades; it can be changed only while the host's own is random.
-	private static void ForceShown()
-	{
-		bool flag = Hosting && HostFlow.OwnTrades;
-		// A screen closed since: its select is gone with it.
-		if (tradeSelect != null && (Object)(object)tradeSelect.Root == (Object)null)
-		{
-			tradeSelect = null;
-		}
-		if (perksSelect != null && (Object)(object)perksSelect.Root == (Object)null)
-		{
-			perksSelect = null;
-		}
-		if (tradeSelect != null)
-		{
-			tradeSelect.Show(flag);
-			tradeSelect.Enable(HostTrade);
-			if (!HostTrade || !flag)
-			{
-				HostForceTrade = false;
-				tradeSelect.Set(all: false);
-			}
-		}
-		if (perksSelect != null)
-		{
-			perksSelect.Show(flag);
-			perksSelect.Enable(HostPerks);
-			if (!HostPerks || !flag)
-			{
-				HostForcePerks = false;
-				perksSelect.Set(all: false);
-			}
 		}
 	}
 
@@ -643,7 +466,6 @@ internal static class RandomBoxes
 		{
 			return;
 		}
-		ForceShown();
 		bool tradeOn = TradeOn;
 		Grey(newGameSpecializationFrame.stripSlots, tradeOn);
 		Grey(newGameSpecializationFrame.prevButton, tradeOn);
@@ -678,10 +500,10 @@ internal static class RandomBoxes
 			SelectStartable();
 		}
 		newGameSpecializationFrame.title.text = Lang.Tr("A trade at random");
-		newGameSpecializationFrame.tag.text = Hosting ? Lang.Tr("Dealt when the shop starts") : Lang.Tr("Dealt when you continue");
+		newGameSpecializationFrame.tag.text = (Hosting || InLobby) ? Lang.Tr("Dealt when the shop starts") : Lang.Tr("Dealt when you continue");
 		newGameSpecializationFrame.tag.color = NewGameStyle.TagColor(StartingScenario.TagTone.Warning);
-		newGameSpecializationFrame.description.text = Hosting ? Lang.Tr("One of the trades is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.") : Lang.Tr("One of the trades nobody in this shop has yet is dealt to you, Rock Bottom included. You find out which once you are in the shop.");
-		newGameSpecializationFrame.warning.text = (!Hosting && RandomStarts.ForceTrade) ? Lang.Tr("This shop deals every new player's trade at random.") : "";
+		newGameSpecializationFrame.description.text = InLobby ? (((LobbyNet.View?.ownTrades) ?? true) ? Lang.Tr("One of the trades nobody else has is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.") : Lang.Tr("One of the trades is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.")) : (Hosting ? Lang.Tr("One of the trades is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.") : Lang.Tr("One of the trades nobody in this shop has yet is dealt to you, Rock Bottom included. You find out which once you are in the shop."));
+		newGameSpecializationFrame.warning.text = ForcedTrade ? Lang.Tr("This shop deals every new player's trade at random.") : "";
 		newGameSpecializationFrame.warning.color = NewGameStyle.WARNING;
 		newGameSpecializationFrame.continueButton.interactable = true;
 		NewGameUIElements.RefreshContinueLook(newGameSpecializationFrame, hovered: false);
@@ -743,7 +565,6 @@ internal static class RandomBoxes
 		{
 			return;
 		}
-		ForceShown();
 		bool perksOn = PerksOn;
 		Grey(newGamePerksFrame.availableSlots, perksOn);
 		Grey(newGamePerksFrame.selectedSlots, perksOn);
@@ -755,21 +576,20 @@ internal static class RandomBoxes
 		{
 			return;
 		}
-		newGamePerksFrame.instruction.text = (!Hosting && RandomStarts.ForcePerks) ? Lang.Tr("This shop deals every new player's perks at random: 3 points, good and bad mixed.") : Lang.Tr("Your perks are dealt at random when you continue: 3 points, good and bad mixed.");
+		newGamePerksFrame.instruction.text = ForcedPerks ? Lang.Tr("This shop deals every new player's perks at random: 3 points, good and bad mixed.") : (InLobby ? Lang.Tr("Your perks are dealt at random when the shop starts: 3 points, good and bad mixed.") : Lang.Tr("Your perks are dealt at random when you continue: 3 points, good and bad mixed."));
 		newGamePerksFrame.instruction.color = NewGameStyle.DESCRIPTION;
 		newGamePerksFrame.continueButton.interactable = true;
 		NewGameUIElements.RefreshContinueLook(newGamePerksFrame, hovered: false);
 	}
 
 	/// Lab: ticks a box as a click would.
-	internal static void LabTick(bool trade, bool force)
+	internal static void LabTick(bool trade)
 	{
 		if (trade)
 		{
-			if (force)
+			if (InLobby)
 			{
-				HostForceTrade = true;
-				tradeSelect?.Set(all: true);
+				LobbyTrade = true;
 			}
 			else if (Hosting)
 			{
@@ -782,10 +602,9 @@ internal static class RandomBoxes
 			AttachSpec();
 			return;
 		}
-		if (force)
+		if (InLobby)
 		{
-			HostForcePerks = true;
-			perksSelect?.Set(all: true);
+			LobbyPerks = true;
 		}
 		else if (Hosting)
 		{

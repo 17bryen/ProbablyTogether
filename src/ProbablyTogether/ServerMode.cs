@@ -66,6 +66,9 @@ internal static class ServerMode
 	/// Continue once from this earlier morning file of the shop.
 	internal static string MorningFile;
 
+	/// The host is in its lobby: the server listens, and the shop waits for Release.
+	internal static bool Hold;
+
 	internal static int savesSeen;
 
 	internal static ServerConfig Config => cfg;
@@ -218,7 +221,11 @@ internal static class ServerMode
 		switch (phase)
 		{
 		case Phase.WaitMenu:
-			if (Boot.Scene == "EmporiumMenu" && (Object)(object)NewGameData.Instance != (Object)null)
+			if (Hold)
+			{
+				menuSince = -1f;
+			}
+			else if (Boot.Scene == "EmporiumMenu" && (Object)(object)NewGameData.Instance != (Object)null)
 			{
 				if (menuSince < 0f)
 				{
@@ -424,6 +431,8 @@ internal static class ServerMode
 			o["rentPercentPerPlayer"] = new Newtonsoft.Json.Linq.JValue((long)cfg.rentPercentPerPlayer);
 			o["forceRandomTrade"] = new Newtonsoft.Json.Linq.JValue(cfg.forceRandomTrade);
 			o["forceRandomPerks"] = new Newtonsoft.Json.Linq.JValue(cfg.forceRandomPerks);
+			o["difficulty"] = new Newtonsoft.Json.Linq.JValue(store.difficultyId ?? "");
+			o["members"] = MembersCard();
 			if (Systems.DayNightRun.RunOver)
 			{
 				o["ended"] = new Newtonsoft.Json.Linq.JValue(Systems.DayNightRun.Ending ?? "");
@@ -447,6 +456,43 @@ internal static class ServerMode
 		{
 			Log.Warn("server: shop card not written: " + ex.Message);
 		}
+	}
+
+	/// The shop's players with their trade and perks, for the lobby of a loaded save.
+	private static Newtonsoft.Json.Linq.JArray MembersCard()
+	{
+		Newtonsoft.Json.Linq.JArray jArray = new Newtonsoft.Json.Linq.JArray();
+		try
+		{
+			Dictionary<int, string> dictionary = new Dictionary<int, string>();
+			// Perks' record is "seat=picked|ids|counters;...": read raw, so the card has no effect on it.
+			foreach (string item in Systems.Perks.Raw.Split(new char[1] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+			{
+				int num = item.IndexOf('=');
+				string[] array = (num > 0) ? item.Substring(num + 1).Split('|') : new string[0];
+				if (num > 0 && array.Length > 1 && int.TryParse(item.Substring(0, num), NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))
+				{
+					dictionary[result] = array[1];
+				}
+			}
+			foreach (Systems.Member item2 in Systems.Members.State.list)
+			{
+				string value;
+				jArray.Add(new Newtonsoft.Json.Linq.JObject
+				{
+					["seat"] = item2.s,
+					["key"] = item2.k ?? "",
+					["name"] = item2.n ?? "",
+					["trade"] = Systems.Specs.Of(item2.s) ?? "",
+					["perks"] = dictionary.TryGetValue(item2.s, out value) ? value : ""
+				});
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("server: the shop card's players were not written: " + ex.Message);
+		}
+		return jArray;
 	}
 
 	private static string PlayableScenarios()
@@ -891,6 +937,48 @@ internal static class ServerMode
 		menuSince = Time.realtimeSinceStartup - 10f;
 	}
 
+	/// The lobby's Start: the held shop loads on the next tick.
+	internal static void Release()
+	{
+		Hold = false;
+		menuSince = Time.realtimeSinceStartup - 10f;
+		Log.Info("host: the lobby starts the shop");
+	}
+
+	/// The host leaves its lobby before the shop started: the server stops, the game stays on the menu.
+	internal static void CloseLobby(string why)
+	{
+		// A server that could not listen is already stopping: it is put back all the same.
+		if (!Net.IsHost || (phase != Phase.WaitMenu && phase < Phase.Stopping))
+		{
+			return;
+		}
+		Log.Info("host: the lobby closes (" + why + "); the server stops");
+		try
+		{
+			Server.Stopping = true;
+			Server.StopListening();
+			PanelLink.WriteNow("stopping");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: closing the lobby threw: " + ex.Message);
+		}
+		ProbablyTogether.UI.LoadingScreen.HostStarting = false;
+		Server.ResetAfterHost();
+		Hold = false;
+		phase = Phase.WaitMenu;
+		menuSince = -1f;
+		quitAtMs = 0L;
+		cfg = null;
+		KeepMenuChoices = false;
+		MorningFile = null;
+		Net.Role = Role.Off;
+		Net.LocalPlayer = 0;
+		Net.Players.Clear();
+		Locks.ServerClear();
+	}
+
 	private static int awayFrameRate = -1;
 
 	private static int awayVsync;
@@ -965,6 +1053,7 @@ internal static class ServerMode
 		}
 		ProbablyTogether.UI.LoadingScreen.HostStarting = false;
 		Server.ResetAfterHost();
+		Hold = false;
 		phase = Phase.WaitMenu;
 		menuSince = -1f;
 		cfg = null;

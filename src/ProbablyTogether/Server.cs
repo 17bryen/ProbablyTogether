@@ -16,7 +16,9 @@ internal static class Server
 	{
 		Handshake,
 		Syncing,
-		Ready
+		Ready,
+		/// In the host's lobby: let in, not admitted to the shop yet (Systems.LobbyNet).
+		Lobby
 	}
 
 	internal sealed class Peer
@@ -55,6 +57,9 @@ internal static class Server
 		public string ModsNote;
 
 		public string ModVersion = "";
+
+		/// A lobby player's join request, admitted to the shop when it starts.
+		public MsgHello LobbyHello;
 
 		public int Id => Info?.Id ?? 0;
 	}
@@ -249,7 +254,15 @@ internal static class Server
 		if (ByConn.TryGetValue(c.Id, out var value))
 		{
 			ByConn.Remove(c.Id);
-			if (value.Info != null)
+			if (value.State == PeerState.Lobby)
+			{
+				if (value.Info != null)
+				{
+					Log.Info("server: " + value.Info.Name + " (player " + value.Info.Id + ") left the lobby: " + why);
+					Systems.LobbyNet.ServerLeft(value.Info);
+				}
+			}
+			else if (value.Info != null)
 			{
 				ByPlayer.Remove(value.Info.Id);
 				Dispatch.Forget(value.Info.Id);
@@ -290,6 +303,14 @@ internal static class Server
 			else if (kind != "sys.ping")
 			{
 				Refuse(value, "protocol", "Expected a join request first.");
+			}
+			return;
+		}
+		if (value.State == PeerState.Lobby)
+		{
+			if (kind.StartsWith("lobby.", StringComparison.Ordinal))
+			{
+				Systems.LobbyNet.OnServerFrame(value.Info.Id, kind, d);
 			}
 			return;
 		}
@@ -434,77 +455,100 @@ internal static class Server
 			{
 				return;
 			}
-			if (Net.Versus)
+			if (Systems.LobbyNet.Taking)
 			{
-				VersusHello(p, h);
+				LobbyHello(p, h);
 				return;
 			}
-			if (!ShopReady)
-			{
-				Refuse(p, "starting", "The server is still loading the shop. Try again in a minute.");
-				return;
-			}
-			if (!CrewCustomers.JoinOk(h.mod, out var why))
-			{
-				Refuse(p, "protocol", why);
-				return;
-			}
-			if (PlayerCount >= Config.maxPlayers)
-			{
-				Refuse(p, "full", "The server is full (" + PlayerCount + "/" + Config.maxPlayers + " players).");
-				return;
-			}
-			string text = CleanName(h.name);
-			if (text.Length == 0)
-			{
-				text = "Player";
-			}
-			string text2 = text;
-			int num = 2;
-			while (NameTaken(text))
-			{
-				text = text2 + " (" + num + ")";
-				num++;
-			}
-			ulong.TryParse(h.steamId ?? "", out var result);
-			if (!Systems.Members.Admit(result, text, out var seat, out var why2))
-			{
-				Refuse(p, "full", why2);
-				return;
-			}
-			p.Info = new PlayerInfo
-			{
-				Id = nextPlayerId++,
-				Name = text,
-				SteamId = result,
-				Seat = seat
-			};
-			p.State = PeerState.Syncing;
-			p.ModVersion = Text.Clip((h.mod ?? "").Trim(), 24);
-			ByPlayer[p.Info.Id] = p;
-			Net.Players[p.Info.Id] = p.Info;
-			Systems.Members.Bind(p.Info.Id, seat);
-			Log.Info("server: " + text + " (player " + p.Info.Id + ", " + p.Conn.Remote + ((result != 0L) ? (", steam " + result) : "") + ") joined; " + PlayerCount + "/" + Config.maxPlayers + " players");
-			p.Conn.Send("sys.welcome", new MsgWelcome
-			{
-				you = p.Info.Id,
-				server = Config.name,
-				maxPlayers = Config.maxPlayers,
-				players = PlayerList(),
-				mods = (JToken)(object)ModList.ForWelcome(),
-				modInfo = (JToken)(object)ModList.Describe(Config.WorkshopIdOf),
-				build = GameBuild.Id,
-				takeover = Locks.TakeoverSeconds,
-				outings = Systems.Outings.Individual,
-				ownership = Systems.Bays.Enabled,
-				randomTrade = Systems.RandomStarts.ForceTrade,
-				randomPerks = Systems.RandomStarts.ForcePerks
-			});
-			BroadcastRoster(p.Info.Id, -1, null);
-			Net.RaisePlayerJoined(p.Info);
-			Snapshot.SendTo(p.Info.Id, "join");
-			PanelLink.MarkDirty("join");
+			Admit(p, h);
 		}
+	}
+
+	/// Lets a lobby player into the shop once it is up: the join a player gets when the shop already runs.
+	internal static void AdmitFromLobby(Peer p)
+	{
+		if (p == null || p.State != PeerState.Lobby || p.Conn.Closed)
+		{
+			return;
+		}
+		MsgHello h = p.LobbyHello ?? new MsgHello();
+		p.State = PeerState.Handshake;
+		p.LobbyHello = null;
+		Admit(p, h);
+	}
+
+	private static void Admit(Peer p, MsgHello h)
+	{
+		if (Net.Versus)
+		{
+			VersusHello(p, h);
+			return;
+		}
+		if (!ShopReady)
+		{
+			Refuse(p, "starting", "The server is still loading the shop. Try again in a minute.");
+			return;
+		}
+		if (!CrewCustomers.JoinOk(h.mod, out var why))
+		{
+			Refuse(p, "protocol", why);
+			return;
+		}
+		if (PlayerCount >= Config.maxPlayers)
+		{
+			Refuse(p, "full", "The server is full (" + PlayerCount + "/" + Config.maxPlayers + " players).");
+			return;
+		}
+		string text = CleanName(h.name);
+		if (text.Length == 0)
+		{
+			text = "Player";
+		}
+		string text2 = text;
+		int num = 2;
+		while (NameTaken(text))
+		{
+			text = text2 + " (" + num + ")";
+			num++;
+		}
+		ulong.TryParse(h.steamId ?? "", out var result);
+		if (!Systems.Members.Admit(result, text, out var seat, out var why2))
+		{
+			Refuse(p, "full", why2);
+			return;
+		}
+		p.Info = new PlayerInfo
+		{
+			Id = (p.Info != null) ? p.Info.Id : nextPlayerId++,
+			Name = text,
+			SteamId = result,
+			Seat = seat
+		};
+		p.State = PeerState.Syncing;
+		p.ModVersion = Text.Clip((h.mod ?? "").Trim(), 24);
+		ByPlayer[p.Info.Id] = p;
+		Net.Players[p.Info.Id] = p.Info;
+		Systems.Members.Bind(p.Info.Id, seat);
+		Log.Info("server: " + text + " (player " + p.Info.Id + ", " + p.Conn.Remote + ((result != 0L) ? (", steam " + result) : "") + ") joined; " + PlayerCount + "/" + Config.maxPlayers + " players");
+		p.Conn.Send("sys.welcome", new MsgWelcome
+		{
+			you = p.Info.Id,
+			server = Config.name,
+			maxPlayers = Config.maxPlayers,
+			players = PlayerList(),
+			mods = (JToken)(object)ModList.ForWelcome(),
+			modInfo = (JToken)(object)ModList.Describe(Config.WorkshopIdOf),
+			build = GameBuild.Id,
+			takeover = Locks.TakeoverSeconds,
+			outings = Systems.Outings.Individual,
+			ownership = Systems.Bays.Enabled,
+			randomTrade = Systems.RandomStarts.ForceTrade,
+			randomPerks = Systems.RandomStarts.ForcePerks
+		});
+		BroadcastRoster(p.Info.Id, -1, null);
+		Net.RaisePlayerJoined(p.Info);
+		Snapshot.SendTo(p.Info.Id, "join");
+		PanelLink.MarkDirty("join");
 	}
 
 	/// Versus: no seat and no shop to send; the player gets the run's rules and starts a shop of their own.
@@ -530,7 +574,7 @@ internal static class Server
 		ulong.TryParse(h.steamId ?? "", out var result);
 		p.Info = new PlayerInfo
 		{
-			Id = nextPlayerId++,
+			Id = (p.Info != null) ? p.Info.Id : nextPlayerId++,
 			Name = text,
 			SteamId = result
 		};
@@ -555,6 +599,76 @@ internal static class Server
 		Net.RaisePlayerJoined(p.Info);
 		Systems.Versus.OnJoined(p.Info);
 		PanelLink.MarkDirty("join");
+	}
+
+	/// The host is in its lobby: the player waits there, on the connection, until the shop starts.
+	private static void LobbyHello(Peer p, MsgHello h)
+	{
+		if (LobbyCount() >= Config.maxPlayers)
+		{
+			Refuse(p, "full", "The server is full (" + LobbyCount() + "/" + Config.maxPlayers + " players).");
+			return;
+		}
+		string text = CleanName(h.name);
+		if (text.Length == 0)
+		{
+			text = "Player";
+		}
+		string text2 = text;
+		int num = 2;
+		while (NameTaken(text))
+		{
+			text = text2 + " (" + num + ")";
+			num++;
+		}
+		ulong.TryParse(h.steamId ?? "", out var result);
+		p.Info = new PlayerInfo
+		{
+			Id = nextPlayerId++,
+			Name = text,
+			SteamId = result
+		};
+		p.State = PeerState.Lobby;
+		p.LobbyHello = h;
+		p.ReadyMs = Clock.Ms;
+		p.ModVersion = Text.Clip((h.mod ?? "").Trim(), 24);
+		// The connection takes game messages from here on, as after a welcome.
+		p.Conn.MarkJoined();
+		Log.Info("server: " + text + " (player " + p.Info.Id + ", " + p.Conn.Remote + ((result != 0L) ? (", steam " + result) : "") + ") joined the lobby; " + LobbyCount() + "/" + Config.maxPlayers + " players");
+		Systems.LobbyNet.ServerJoined(p.Info);
+	}
+
+	/// The players in the shop and in the lobby.
+	internal static int LobbyCount()
+	{
+		int num = ByPlayer.Count;
+		foreach (Peer value in ByConn.Values)
+		{
+			if (value.State == PeerState.Lobby)
+			{
+				num++;
+			}
+		}
+		return num;
+	}
+
+	internal static List<Peer> LobbyPeers()
+	{
+		List<Peer> list = new List<Peer>();
+		foreach (Peer value in ByConn.Values)
+		{
+			if (value.State == PeerState.Lobby && value.Info != null)
+			{
+				list.Add(value);
+			}
+		}
+		return list;
+	}
+
+	/// Sends a lobby player away with the reason shown on their menu.
+	internal static void RefuseLobby(Peer p, string reason)
+	{
+		Refuse(p, "lobby", reason);
 	}
 
 	private static byte[] PasswordKey()
@@ -584,6 +698,13 @@ internal static class Server
 		foreach (Peer value in ByPlayer.Values)
 		{
 			if (string.Equals(Text.NameKey(value.Info.Name), b, StringComparison.Ordinal))
+			{
+				return true;
+			}
+		}
+		foreach (Peer value2 in ByConn.Values)
+		{
+			if (value2.State == PeerState.Lobby && value2.Info != null && string.Equals(Text.NameKey(value2.Info.Name), b, StringComparison.Ordinal))
 			{
 				return true;
 			}

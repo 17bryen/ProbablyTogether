@@ -31,7 +31,33 @@ internal static partial class HostPanels
 
 		public GameObject Mark;
 
+		public Button Button;
+
+		public CanvasGroup Group;
+
 		public Action<bool> Changed;
+
+		public void Set(bool on)
+		{
+			On = on;
+			if (Mark != null)
+			{
+				Mark.SetActive(on);
+			}
+		}
+
+		/// Read-only: shown, not clickable.
+		public void Lock(bool locked)
+		{
+			if ((Object)(object)Button != (Object)null)
+			{
+				Button.interactable = !locked;
+			}
+			if ((Object)(object)Group != (Object)null)
+			{
+				Group.alpha = locked ? 0.6f : 1f;
+			}
+		}
 	}
 
 	private sealed class Panel
@@ -153,7 +179,7 @@ internal static partial class HostPanels
 	}
 
 	/// Copies the difficulty screen's "Endless Mode" checkbox.
-	private static void Checkbox(Panel p, string id, float y, string text, bool on)
+	private static void Checkbox(Panel p, string id, float y, string text, bool on, float x = Left, float width = Width)
 	{
 		NewGameCheckbox endless = p.Frame.endless;
 		Check check = new Check
@@ -164,7 +190,7 @@ internal static partial class HostPanels
 		if (endless == null || (Object)(object)endless.root == (Object)null)
 		{
 			// No checkbox to copy in this build: show the state as text.
-			Label(p, id, y, (on ? "[x] " : "[ ] ") + text);
+			Label(p, id, y, (on ? "[x] " : "[ ] ") + text, 22f, dim: false, 30f, wrap: false, x, width);
 			return;
 		}
 		GameObject gameObject = Object.Instantiate(endless.root.gameObject, p.Body);
@@ -178,17 +204,17 @@ internal static partial class HostPanels
 		Image image2 = (num2 >= 0 && num2 < componentsInChildren2.Length) ? componentsInChildren2[num2] : null;
 		TextMeshProUGUI componentInChildren = gameObject.GetComponentInChildren<TextMeshProUGUI>(includeInactive: true);
 		Button button = gameObject.GetComponentInChildren<Button>(includeInactive: true);
-		CanvasGroup component = gameObject.GetComponent<CanvasGroup>();
+		CanvasGroup component = gameObject.GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
 		foreach (LocalizeStringEvent componentsInChild in gameObject.GetComponentsInChildren<LocalizeStringEvent>(includeInactive: true))
 		{
 			componentsInChild.enabled = false;
 		}
-		WildNetworkUI.SetRect((RectTransform)gameObject.transform, Left, y, Width, 32f);
+		WildNetworkUI.SetRect((RectTransform)gameObject.transform, x, y, width, 32f);
 		if ((Object)(object)componentInChildren != (Object)null)
 		{
 			componentInChildren.text = text;
 			componentInChildren.enableWordWrapping = false;
-			WildNetworkUI.SetRect(componentInChildren.rectTransform, 44f, 0f, Width - 44f, 32f);
+			WildNetworkUI.SetRect(componentInChildren.rectTransform, 44f, 0f, width - 44f, 32f);
 		}
 		if ((Object)(object)image2 != (Object)null)
 		{
@@ -199,6 +225,8 @@ internal static partial class HostPanels
 			component.alpha = 1f;
 		}
 		check.Mark = ((Object)(object)image != (Object)null) ? image.gameObject : null;
+		check.Button = button;
+		check.Group = component;
 		if (check.Mark != null)
 		{
 			check.Mark.SetActive(on);
@@ -375,6 +403,49 @@ internal static partial class HostPanels
 		return choice;
 	}
 
+	/// A two-position switch on a field plate: the left label or the right one, the chosen side under the knob.
+	/// Its state is kept as the Check of that id, so it reads as a checkbox ticked for the right side.
+	private static void Switch(Panel p, string id, float x, float y, float width, string left, string right, bool rightOn)
+	{
+		Check check = new Check
+		{
+			On = rightOn
+		};
+		p.Checks[id] = check;
+		float num = width / 2f;
+		RectTransform rectTransform = NewGameUIElements.NewRect(p.Body, "bellun_probably_together_" + id, x, y, width, 40f);
+		Image image = FieldPlate(p, rectTransform, "field", 0f, 0f, width, 40f);
+		Image knob = NewGameUIElements.NewImage(rectTransform, "knob", 4f, 4f, num - 8f, 32f, p.Frame.frame2Square, NewGameStyle.BUTTON_BORDER_COLOR);
+		knob.type = Image.Type.Sliced;
+		knob.raycastTarget = false;
+		TextMeshProUGUI leftText = NewGameUIElements.NewText(p.Frame, rectTransform, "left", 0f, 0f, num, 40f, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.Center, wrap: false);
+		TextMeshProUGUI rightText = NewGameUIElements.NewText(p.Frame, rectTransform, "right", num, 0f, num, 40f, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.Center, wrap: false);
+		leftText.text = left;
+		rightText.text = right;
+		leftText.raycastTarget = false;
+		rightText.raycastTarget = false;
+		Action show = delegate
+		{
+			knob.rectTransform.anchoredPosition = new Vector2(check.On ? (num + 4f) : 4f, knob.rectTransform.anchoredPosition.y);
+			leftText.color = check.On ? NewGameStyle.START_WITH : NewGameStyle.HEADER_TEXT;
+			rightText.color = check.On ? NewGameStyle.HEADER_TEXT : NewGameStyle.START_WITH;
+		};
+		Button button = image.gameObject.AddComponent<Button>();
+		button.targetGraphic = image;
+		button.onClick.AddListener(delegate
+		{
+			NewGameUIElements.PlayClick();
+			// A click on a side picks it; a click on the chosen side flips it, as a switch does.
+			Vector2 localPoint;
+			bool flag = RectTransformUtility.ScreenPointToLocalPointInRectangle(rectTransform, UnityEngine.Input.mousePosition, null, out localPoint) ? (localPoint.x - rectTransform.rect.xMin > num) : !check.On;
+			check.On = (flag == check.On) ? !check.On : flag;
+			show();
+			check.Changed?.Invoke(check.On);
+		});
+		check.Button = button;
+		show();
+	}
+
 	internal static void OpenSetup(string password, int port, Action<string, int> onContinue)
 	{
 		Close(ref setup);
@@ -449,14 +520,14 @@ internal static partial class HostPanels
 		Input(p, "max", Left, 276f, 120f, r.Players.ToString(CultureInfo.InvariantCulture), 1);
 		Label(p, "maxhint", 276f, Lang.Tr("1 to 4, you included."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
 		Rule(p, "rule1", 340f);
-		Checkbox(p, "rival", 356f, Lang.Tr("Rival Shops"), rival);
-		Label(p, "rivalhint", 390f, Lang.Tr("Every player runs a shop of their own and races the others."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		Switch(p, "rival", Left, 354f, 420f, Lang.Tr("Co-op"), Lang.Tr("Rival Shops"), rival);
+		TextMeshProUGUI modeHint = Label(p, "rivalhint", 360f, "", 18f, dim: true, 28f, wrap: false, Left + 444f, Width - 444f);
+		Checkbox(p, "own", 414f, Lang.Tr("Uniquely Qualified"), r.OwnTrades);
+		Label(p, "ownhint", 448f, Lang.Tr("Every player has a trade and perks of their own: a trade one player has is theirs alone."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
 		RectTransform body = p.Body;
 		RectTransform coop = NewGameUIElements.NewRect(body, "bellun_probably_together_coop", 0f, 0f, body.rect.width, body.rect.height);
 		RectTransform rivals = NewGameUIElements.NewRect(body, "bellun_probably_together_rival", 0f, 0f, body.rect.width, body.rect.height);
 		p.Body = coop;
-		Checkbox(p, "own", 430f, Lang.Tr("Uniquely Qualified"), r.OwnTrades);
-		Label(p, "ownhint", 464f, Lang.Tr("Every player has a storage bay, a trade and perks of their own."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
 		Checkbox(p, "solo", 500f, Lang.Tr("Solo Trips"), r.SoloTrips);
 		Label(p, "solohint", 534f, Lang.Tr("Everyone goes out at night on their own: one trip per player each night."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
 		Rule(p, "rule2", 576f);
@@ -467,25 +538,26 @@ internal static partial class HostPanels
 		Input(p, "rentper", Left, 728f, 120f, r.RentPercentPerPlayer.ToString(CultureInfo.InvariantCulture), 3);
 		Label(p, "renthint", 728f, Lang.Tr("0 to 500."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
 		p.Body = rivals;
-		Rule(p, "rule3", 430f);
-		Label(p, "bedlabel", 446f, Lang.Tr("Bedtime timer (seconds)"), 22f, dim: false, 30f, wrap: false, Left, 540f);
-		Input(p, "bed", Left, 482f, 120f, v.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "bedhint", 482f, Lang.Tr("5 to 600, from the first shop in bed."), 18f, dim: true, 46f, wrap: false, Left + 144f, 396f);
-		Label(p, "mindaylabel", 446f, Lang.Tr("Shortest day (minutes)"), 22f, dim: false, 30f, wrap: false, Left + 560f, 414f);
-		Input(p, "minday", Left + 560f, 482f, 120f, v.MinDayMinutes.ToString(CultureInfo.InvariantCulture), 2);
-		Label(p, "mindayhint", 482f, Lang.Tr("0 to 60, from the morning."), 18f, dim: true, 46f, wrap: false, Left + 704f, 270f);
+		Rule(p, "rule3", 486f);
+		Label(p, "bedlabel", 502f, Lang.Tr("Bedtime timer (seconds)"), 22f, dim: false, 30f, wrap: false, Left, 540f);
+		Input(p, "bed", Left, 538f, 120f, v.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "bedhint", 538f, Lang.Tr("5 to 600, from the first shop in bed."), 18f, dim: true, 46f, wrap: false, Left + 144f, 396f);
+		Label(p, "mindaylabel", 502f, Lang.Tr("Shortest day (minutes)"), 22f, dim: false, 30f, wrap: false, Left + 560f, 414f);
+		Input(p, "minday", Left + 560f, 538f, 120f, v.MinDayMinutes.ToString(CultureInfo.InvariantCulture), 2);
+		Label(p, "mindayhint", 538f, Lang.Tr("0 to 60, from the morning."), 18f, dim: true, 46f, wrap: false, Left + 704f, 270f);
 		RectTransform days = NewGameUIElements.NewRect(rivals, "bellun_probably_together_days", 0f, 0f, body.rect.width, body.rect.height);
 		p.Body = days;
-		Label(p, "dayslabel", 640f, Lang.Tr("Last day"));
-		Input(p, "days", Left, 676f, 120f, v.Days.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "dayshint", 676f, Lang.Tr("1 to 365."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		Label(p, "dayslabel", 696f, Lang.Tr("Last day"));
+		Input(p, "days", Left, 732f, 120f, v.Days.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "dayshint", 732f, Lang.Tr("1 to 365."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
 		p.Body = rivals;
-		Label(p, "victorylabel", 554f, Lang.Tr("Victory"));
-		Picker picker = Select(p, "victory", Left, 590f, 400f, VictoryLabels, Math.Max(0, Array.IndexOf(VictoryModes, v.Mode)));
+		Label(p, "victorylabel", 610f, Lang.Tr("Victory"));
+		Picker picker = Select(p, "victory", Left, 646f, 400f, VictoryLabels, Math.Max(0, Array.IndexOf(VictoryModes, v.Mode)));
 		p.Body = body;
 		Action show = delegate
 		{
 			bool flag = p.Checks["rival"].On;
+			modeHint.text = flag ? Lang.Tr("Every player runs a shop of their own and races the others.") : Lang.Tr("Everyone plays in one shared shop.");
 			coop.gameObject.SetActive(!flag);
 			rivals.gameObject.SetActive(flag);
 			days.gameObject.SetActive(VictoryModes[picker.Index] == "days");
@@ -531,6 +603,7 @@ internal static partial class HostPanels
 			{
 				Name = name,
 				Players = players,
+				OwnTrades = p.Checks["own"].On,
 				Mode = p.Pickers.TryGetValue("victory", out var value) ? VictoryModes[value.Index] : "buyout",
 				Days = 365
 			};
@@ -590,6 +663,9 @@ internal static partial class HostPanels
 		public int BedSeconds = 120;
 
 		public int MinDayMinutes = 5;
+
+		/// Uniquely Qualified: a trade one player has is theirs alone, across the whole run.
+		public bool OwnTrades = true;
 
 		/// One of VictoryModes: how the run is won.
 		public string Mode = "buyout";

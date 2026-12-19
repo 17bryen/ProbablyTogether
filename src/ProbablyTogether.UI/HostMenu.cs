@@ -618,8 +618,8 @@ internal static class HostMenu
 		CloseDialog();
 	}
 
-	/// Headless test: --br-ui-host --br-ui-hostflow walks the host flow; --br-ui-host-slot=new (--br-ui-host-scenario=<ID>,
-	/// --br-ui-host-perks=a,b) or =<n> (--br-ui-host-morning=<file>); --br-ui-host-go presses Host.
+	/// Headless test: --br-ui-host --br-ui-hostflow walks the host flow to the lobby and starts from it;
+	/// --br-ui-host-slot=new (--br-ui-host-scenario=<ID>, --br-ui-host-perks=a,b) or =<n> (--br-ui-host-morning=<file>).
 	private static void FlowTest()
 	{
 		try
@@ -643,7 +643,6 @@ internal static class HostMenu
 			Log.Info("ui: host flow test: list " + (LoadGameUI.IsOpen ? "up" : "NOT up") + "; shops [" + string.Join(" | ", list) + "]");
 			MainMenuUIController instance = MainMenuUIController.Instance;
 			NewGameData instance2 = NewGameData.Instance;
-			CustomUIManager instance3 = CustomUIManager.Instance;
 			string text = Args.Get("--br-ui-host-slot") ?? "new";
 			if (text == "new")
 			{
@@ -658,34 +657,18 @@ internal static class HostMenu
 				{
 					typeof(HostFlow).GetMethod("RulesDone", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, new object[1] { r });
 				});
+				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up"));
 				string want = Args.Get("--br-ui-host-scenario") ?? "WATER_MERCHANT";
-				StartingScenario startingScenario = StartingScenario.GetVisible().FirstOrDefault((StartingScenario x) => string.Equals(x.startType.ToString(), want, StringComparison.OrdinalIgnoreCase));
-				Log.Info("ui: host flow test: trade screen " + ((instance3.GetWindow("new_game_specialization") != null && instance3.GetWindow("new_game_specialization").IsAlive) ? "up" : "NOT up") + "; scenario " + ((startingScenario != null) ? startingScenario.id : "not found"));
-				if (startingScenario == null)
+				List<string> perks = (Args.Get("--br-ui-host-perks") ?? "").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select((string q) => q.Trim()).ToList();
+				string text3 = Lobby.LabPick(want, perks);
+				Log.Info("ui: host flow test: the trade and perks " + ((text3 == null) ? "picked on the game's screens from the lobby" : ("NOT picked on the game's screens: " + text3)));
+				if (text3 != null)
 				{
-					return;
+					ProbablyTogether.Systems.LobbyNet.SetChoice(want, perks, randomTrade: false, randomPerks: false);
 				}
-				instance2.startType = startingScenario.startType;
-				instance2.startScenarioId = startingScenario.id;
-				NewGameSpecializationUI.Close();
-				instance.OpenPerkInterface();
-				bool flag2 = instance3.GetWindow("new_game_perks") != null && instance3.GetWindow("new_game_perks").IsAlive;
-				foreach (string item in (Args.Get("--br-ui-host-perks") ?? "").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-				{
-					StartingPerk startingPerk = ProbablyTogether.Systems.Perks.Def(item.Trim());
-					if (startingPerk != null)
-					{
-						instance2.startingPerks.Add(startingPerk);
-					}
-				}
-				Log.Info("ui: host flow test: perk screen " + (flag2 ? "up" : "NOT up") + "; picked [" + string.Join(",", instance2.startingPerks.Select((StartingPerk q) => q.id)) + "]");
-				NewGamePerksUI.CloseWithoutReturning();
-				instance.OnPerksContinue();
-				bool flag3 = instance3.GetWindow("new_game_difficulty") != null && instance3.GetWindow("new_game_difficulty").IsAlive;
-				Log.Info("ui: host flow test: difficulty screen " + (flag3 ? "up" : "NOT up") + "; its Start hosts the shop");
-				instance2.difficultyId = "normal";
-				NewGameDifficultyUI.CloseWithoutReturning();
-				instance.OnPerkFinishedClick();
+				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
+				Log.Info("ui: host flow test: in the lobby as " + ProbablyTogether.Systems.LobbyNet.Describe(ProbablyTogether.Systems.LobbyNet.Mine) + "; its Start hosts the shop");
+				HostFlow.LobbyStart();
 			}
 			else
 			{
@@ -693,6 +676,9 @@ internal static class HostMenu
 				instance2.saveFile = Args.Get("--br-ui-host-morning");
 				LoadGameUI.Close();
 				instance.StartNewGameClick();
+				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up") + " for shop " + text);
+				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
+				HostFlow.LobbyStart();
 			}
 			Log.Info("ui: host flow test: hosted " + HostFlow.Reached + " time(s) from the flow; role " + Net.Role);
 		}

@@ -41,6 +41,9 @@ public sealed class VsRules
 	public bool randomTrade;
 
 	public bool randomPerks;
+
+	/// Uniquely Qualified: a trade one player has is theirs alone, across the run.
+	public bool ownTrades = true;
 }
 
 public sealed class VsRow
@@ -399,6 +402,7 @@ public static class Versus
 		}
 		Rules.randomTrade = cfg.forceRandomTrade;
 		Rules.randomPerks = cfg.forceRandomPerks;
+		Rules.ownTrades = cfg.playerOwnership;
 		SetHostRandom(cfg.newRun.randomTrade || cfg.forceRandomTrade, cfg.newRun.randomPerks || cfg.forceRandomPerks);
 		WriteRun();
 		autoScenario = cfg.newRun.scenario;
@@ -414,6 +418,97 @@ public static class Versus
 	private static string autoScenario;
 
 	private static string autoPerks;
+
+	/// The lobby's start: the own shop starts on the next tick, not after the menu's usual wait.
+	private static bool autoNow;
+
+	/// A lobby player's own random choices for their shop.
+	private static bool lobbyRandomTrade;
+
+	private static bool lobbyRandomPerks;
+
+	/// The host is in its lobby: neither its new shop nor its continued one starts yet.
+	internal static bool Held;
+
+	/// The run's rows: the shops on the board, those of a continued run included (offline until back).
+	internal static IEnumerable<VsRow> Rows => rows.Values;
+
+	/// The run's shops as this copy knows them: the host's rows, a player's board.
+	internal static IEnumerable<VsRow> RunRows => Net.LinkServer ? rows.Values : board;
+
+	/// The own shop's trade was dealt in the lobby: it starts with it, and shows it as dealt.
+	private static bool ownDealt;
+
+	private static bool lobbyDealt;
+
+	/// Host, the lobby's Start: its own trade was dealt in the lobby.
+	internal static void HostDealt()
+	{
+		ownDealt = true;
+	}
+
+	/// Host, the lobby's Start: a continued run's own shop loads on the next tick.
+	internal static void Release()
+	{
+		Held = false;
+		menuSince = Time.realtimeSinceStartup - 10f;
+	}
+
+	/// A lobby player: when the run's welcome comes, the own shop starts with these, without the new-game screens.
+	/// dealt: the host dealt this trade at random in the lobby.
+	internal static void StartWith(string trade, IEnumerable<string> perks, bool randomTrade, bool randomPerks, bool dealt = false)
+	{
+		lobbyDealt = dealt;
+		lobbyTrade = string.IsNullOrEmpty(trade) ? "APPRENTICE" : trade;
+		lobbyPerks = string.Join(",", perks ?? new List<string>());
+		lobbyRandomTrade = randomTrade;
+		lobbyRandomPerks = randomPerks;
+	}
+
+	private static string lobbyTrade;
+
+	private static string lobbyPerks;
+
+	/// Host: leaves the run its lobby opened, before any shop started; a new run's folder goes with it.
+	internal static void LeaveLobby(string why, bool dropFolder)
+	{
+		string text = runFolder;
+		Leave(why);
+		RestoreFolders();
+		Reset();
+		Rules = null;
+		Held = false;
+		RandomStarts.ForceTrade = false;
+		RandomStarts.ForcePerks = false;
+		if (!dropFolder || string.IsNullOrEmpty(text))
+		{
+			return;
+		}
+		try
+		{
+			DirectoryInfo directoryInfo = new DirectoryInfo(text);
+			if (directoryInfo.Exists && directoryInfo.GetFiles("save_*.es3", SearchOption.AllDirectories).Length == 0)
+			{
+				directoryInfo.Delete(recursive: true);
+				Log.Info("versus: the unstarted run's folder is gone (" + text + ")");
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: the unstarted run's folder stayed: " + ex.Message);
+		}
+	}
+
+	/// Host, the lobby's Start of a new run: the host's own shop starts with what NewGameData holds.
+	internal static void HostStartNow()
+	{
+		Held = false;
+		WriteRun();
+		if (OnStartGame())
+		{
+			LoadShopScene();
+		}
+	}
 
 	private static float menuSince = -1f;
 
@@ -542,6 +637,20 @@ public static class Versus
 			continueSlot = keyValuePair.Key;
 			return;
 		}
+		if (lobbyTrade != null)
+		{
+			autoScenario = lobbyTrade;
+			autoPerks = lobbyPerks;
+			autoNow = true;
+			ProbablyTogether.UI.RandomBoxes.JoinTrade = lobbyRandomTrade;
+			ProbablyTogether.UI.RandomBoxes.JoinPerks = lobbyRandomPerks;
+			ownDealt = lobbyDealt;
+			lobbyDealt = false;
+			lobbyTrade = null;
+			lobbyPerks = null;
+			Log.Info("versus: our own shop starts with what we chose in the lobby (" + autoScenario + ")");
+			return;
+		}
 		string text = Args.Get("--br-versus-scenario");
 		if (!string.IsNullOrEmpty(text))
 		{
@@ -591,10 +700,15 @@ public static class Versus
 		instance.isLoadFromMainMenu = false;
 		instance.disableTutorialHint = true;
 		instance.difficultyId = Rules.difficulty;
-		bool flag = Net.LinkHost ? hostRandomTrade : (ProbablyTogether.UI.RandomBoxes.TradeOn || Rules.randomTrade);
+		bool flag = !ownDealt && (Net.LinkHost ? hostRandomTrade : (ProbablyTogether.UI.RandomBoxes.TradeOn || Rules.randomTrade));
 		bool flag2 = Net.LinkHost ? hostRandomPerks : (ProbablyTogether.UI.RandomBoxes.PerksOn || Rules.randomPerks);
 		RandomStarts.DealOwn(instance, flag, flag2);
-		DealtTrade = flag ? instance.startType.ToString() : null;
+		if (ownDealt)
+		{
+			RandomStarts.ShowTrade = instance.startType.ToString();
+		}
+		DealtTrade = (flag || ownDealt) ? instance.startType.ToString() : null;
+		ownDealt = false;
 		DealtPerks = flag2 ? (instance.startingPerks ?? new List<StartingPerk>()).Select((StartingPerk p) => p.id).ToList() : null;
 		picking = false;
 		loadStarted = true;
@@ -691,6 +805,9 @@ public static class Versus
 		picking = false;
 		localReady = false;
 		nightPending = false;
+		lobbyTrade = null;
+		lobbyPerks = null;
+		lobbyDealt = false;
 	}
 
 	/// Ends this copy's part in the run: the host closes the lobby, a player disconnects.
@@ -766,6 +883,7 @@ public static class Versus
 		choiceMade = false;
 		resetDay = 0;
 		resetSlot = -1;
+		ownDealt = false;
 	}
 
 	// ---- A run that ends early, a rejoin, a resumed run
@@ -1180,6 +1298,7 @@ public static class Versus
 				owned = ((bool?)item["owned"]) ?? false,
 				retired = ((bool?)item["retired"]) ?? false,
 				resets = ((int?)item["resets"]) ?? 0,
+				perks = ((item["perks"] as JArray) ?? new JArray()).Select((JToken t) => (string)t).Where((string t) => !string.IsNullOrEmpty(t)).ToList(),
 				state = (((bool?)item["retired"]) ?? false) ? "over" : "offline"
 			};
 			// Ids of the last session are not reused: a negative key until the player is back.
@@ -2164,7 +2283,7 @@ public static class Versus
 		{
 			JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
 			jObject["hires"] = VersusFixer.HiresRecord();
-			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.owned, r.retired, r.resets, worth = r.Worth, r.state }), Wire.Serializer);
+			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.owned, r.retired, r.resets, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
 			File.WriteAllText(runFolder + "/run.json", jObject.ToString());
 		}
 		catch (Exception ex)
@@ -2205,7 +2324,13 @@ public static class Versus
 	{
 		try
 		{
-			if (autoScenario != null && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
+			if (autoScenario != null && autoNow && !Held && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
+			{
+				autoNow = false;
+				menuSince = -1f;
+				AutoStart();
+			}
+			if (autoScenario != null && !Held && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
 			{
 				// The menu's own jobs (the bot runner among them) start after 2 s on the menu.
 				if (menuSince < 0f)
@@ -2218,7 +2343,7 @@ public static class Versus
 					AutoStart();
 				}
 			}
-			if (continueSlot >= 0 && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
+			if (continueSlot >= 0 && !Held && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
 			{
 				if (menuSince < 0f)
 				{

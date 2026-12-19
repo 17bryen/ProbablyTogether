@@ -7,5 +7,7 @@ public enum ClientState
 	Handshake,
 	AwaitSnapshot,
 	Loading,
-	Ready
+	Ready,
+	/// In the host's lobby before the shop starts (Systems.LobbyNet); not in a session yet.
+	Lobby
 }

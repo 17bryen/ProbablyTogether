@@ -390,7 +390,11 @@ internal static class Client
 			break;
 		}
 		default:
-			if (Net.Versus && Systems.Versus.Owns(kind))
+			if (kind.StartsWith("lobby.", StringComparison.Ordinal))
+			{
+				Systems.LobbyNet.OnClientFrame(kind, d);
+			}
+			else if (Net.Versus && Systems.Versus.Owns(kind))
 			{
 				Systems.Versus.OnClientFrame(kind, d);
 			}

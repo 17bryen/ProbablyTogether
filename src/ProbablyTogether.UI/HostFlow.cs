@@ -12,15 +12,11 @@ using Object = UnityEngine.Object;
 
 namespace ProbablyTogether.UI;
 
-/// Hosting through the game's own screens: setup, the hosted save list, a new shop's rules, then New Game.
-/// While Active the screens use the hosted folder, and StartNewGameClick hosts the shop.
+/// Hosting through the game's own screens: setup, the hosted save list, a new shop's rules, then the lobby.
+/// While Active the screens use the hosted folder; a shop chosen on the list opens its lobby.
 internal static class HostFlow
 {
 	private const string ListWindow = "load_game";
-
-	private const string SpecWindow = "new_game_specialization";
-
-	private const string PerkWindow = "new_game_perks";
 
 	private const string DifficultyWindow = "new_game_difficulty";
 
@@ -39,13 +35,17 @@ internal static class HostFlow
 	/// The new shop's rules give every player a trade of their own.
 	internal static bool OwnTrades => pending?.OwnTrades ?? true;
 
-	/// A versus run being set up (the versus rules screen, then the game's new-game screens).
+	/// A Rival Shops run being set up on the new shop screen.
 	private static HostPanels.VersusRules versusPending;
 
-	private static bool versusFlow;
+	/// The lobby up is a Rival Shops run's.
+	private static bool lobbyVersus;
 
-	/// The host is setting up a versus run on the game's new-game screens.
-	internal static bool VersusFlow => versusFlow;
+	/// The lobby up is a new shop's (else a saved one's).
+	private static bool lobbyNew;
+
+	/// The host is in a Rival Shops run's lobby.
+	internal static bool VersusFlow => Active && lobbyVersus && LobbyNet.Hosting;
 
 	private static bool syncing;
 
@@ -331,7 +331,7 @@ internal static class HostFlow
 		}
 	}
 
-	/// New on the list: a co-op shop or a versus run.
+	/// New on the list: the new shop screen.
 	internal static void NewChoice()
 	{
 		if (!Active)
@@ -366,7 +366,7 @@ internal static class HostFlow
 			Slot = -1;
 			MorningFile = null;
 			RandomBoxes.ResetHost();
-			versusFlow = false;
+			pending = null;
 			versusPending = null;
 			NewGameData.Instance.saveSlot = -1;
 			NewGameData.Instance.saveFile = null;
@@ -384,66 +384,7 @@ internal static class HostFlow
 		}
 	}
 
-	/// A versus run: its rules first, then the game's new-game screens for the host's own shop.
-	internal static void NewVersus()
-	{
-		if (!Active)
-		{
-			return;
-		}
-		moving = true;
-		try
-		{
-			Slot = -1;
-			MorningFile = null;
-			versusFlow = true;
-			RandomBoxes.ResetHost();
-			NewGameData.Instance.saveSlot = -1;
-			NewGameData.Instance.saveFile = null;
-			LoadGameUI.Close();
-			ShowVersus(null);
-			Log.Info("host: a new versus run: its rules first");
-		}
-		catch (Exception ex)
-		{
-			Log.Warn("host: the versus rules screen did not open: " + ex.Message);
-		}
-		finally
-		{
-			moving = false;
-		}
-	}
-
-	private static void ShowVersus(string note)
-	{
-		ShowRules(note, rival: true);
-	}
-
-	private static void VersusDone(HostPanels.VersusRules r)
-	{
-		moving = true;
-		try
-		{
-			versusPending = r;
-			versusFlow = true;
-			HostPanels.CloseRules();
-			NewGameSpecializationUI.Open();
-			last = SpecWindow;
-			HookBack(SpecWindow);
-			idleSince = -1f;
-			Log.Info("host: a new versus run '" + r.Name + "': " + r.Players + " player(s), " + r.Mode + ", " + r.Days + " day(s) at most, bedtime timer " + r.BedSeconds + " s; the game's new game screens for the host's own shop");
-		}
-		catch (Exception ex)
-		{
-			Log.Warn("host: the game's new game screen did not open: " + ex.Message);
-		}
-		finally
-		{
-			moving = false;
-		}
-	}
-
-	/// Continues the versus run in that folder, from the list: the host's own shop loads from its save.
+	/// Continues the Rival Shops run in that folder, from the list: its lobby opens with the run's players.
 	/// Null when under way; else the reason it did not.
 	internal static string ContinueVersus(string folder)
 	{
@@ -466,105 +407,58 @@ internal static class HostFlow
 		{
 			ServerConfig serverConfig = ServerConfig.Load();
 			serverConfig.versus = true;
-			string text3 = Args.Data;
-			string restoreTo = null;
-			if (!string.IsNullOrEmpty(text3))
+			Systems.Versus.Held = true;
+			text2 = Systems.Versus.HostResume(serverConfig, folder, DataFolder());
+			if (text2 != null)
 			{
-				try
-				{
-					restoreTo = Path.GetFullPath(text3).Replace('\\', '/');
-				}
-				catch
-				{
-				}
+				Systems.Versus.Held = false;
 			}
-			text2 = Systems.Versus.HostResume(serverConfig, folder, restoreTo);
 		}
 		if (text2 != null)
 		{
 			Log.Warn("host: the versus run did not continue: " + text2);
 			return text2;
 		}
-		Reached++;
-		Active = false;
-		Slot = 0;
-		pending = null;
-		versusPending = null;
-		versusFlow = false;
-		last = "";
-		idleSince = -1f;
+		VsRules rules = Systems.Versus.Rules;
+		List<LobbyPlayer> list = new List<LobbyPlayer>();
+		// Every shop of the run, the host's own included: offline until its player is back.
+		foreach (VsRow item in Systems.Versus.Rows)
+		{
+			list.Add(new LobbyPlayer
+			{
+				name = item.name ?? "",
+				steam = item.steam.ToString(CultureInfo.InvariantCulture),
+				trade = item.spec ?? "",
+				perks = (item.perks ?? new List<string>()).ToList(),
+				locked = true
+			});
+		}
 		LoadGameUI.Close();
-		Log.Info("host: continuing the versus run in " + folder + " from the list");
+		lobbyVersus = true;
+		lobbyNew = false;
+		Slot = 0;
+		LobbyNet.HostOpen(rules.name, versus: true, loaded: true, Server.Config?.maxPlayers ?? 4, rules.ownTrades, rules.difficulty, list);
+		ShowLobby();
+		Log.Info("host: the Rival Shops run in " + folder + " is in its lobby (" + list.Count + " shop(s) of the run)");
 		return null;
 	}
 
-	/// Null when under way (the game then starts the host's own shop); else the reason it failed.
-	private static string LaunchVersus()
+	/// --br-data's folder, where the saves go back after a run of its own folder.
+	private static string DataFolder()
 	{
-		HostPanels.VersusRules versusRules = versusPending ?? new HostPanels.VersusRules
+		string text = Args.Data;
+		if (string.IsNullOrEmpty(text))
 		{
-			Name = HostMenu.DefaultShopName()
-		};
-		NewGameData instance = NewGameData.Instance;
-		JObject jObject = Config();
-		int port = ((int?)jObject["port"]) ?? 27700;
-		if (!HostPanels.PortFree(port))
-		{
-			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
+			return null;
 		}
-		jObject["maxPlayers"] = new JValue(versusRules.Players);
-		jObject["versusDays"] = new JValue(versusRules.Days);
-		jObject["readyTimeoutSeconds"] = new JValue(versusRules.BedSeconds);
-		jObject["versusMode"] = new JValue(versusRules.Mode);
-		jObject["versusMinDayMinutes"] = new JValue(versusRules.MinDayMinutes);
 		try
 		{
-			WriteConfig(jObject);
+			return Path.GetFullPath(text).Replace('\\', '/');
 		}
-		catch (Exception ex)
+		catch
 		{
-			return Lang.Tr("Could not write the shop settings: ") + ex.Message;
+			return null;
 		}
-		ServerConfig serverConfig = ServerConfig.Load();
-		serverConfig.name = versusRules.Name;
-		serverConfig.maxPlayers = versusRules.Players;
-		serverConfig.versus = true;
-		serverConfig.versusDays = versusRules.Days;
-		serverConfig.readyTimeoutSeconds = versusRules.BedSeconds;
-		serverConfig.versusMode = versusRules.Mode;
-		serverConfig.versusMinDayMinutes = versusRules.MinDayMinutes;
-		string text = Args.Data;
-		string text2 = null;
-		if (!string.IsNullOrEmpty(text))
-		{
-			try
-			{
-				text2 = Path.GetFullPath(text).Replace('\\', '/');
-			}
-			catch
-			{
-				text2 = null;
-			}
-		}
-		string text3 = Systems.Versus.HostBegin(serverConfig, string.IsNullOrEmpty(instance.difficultyId) ? "normal" : instance.difficultyId, HostMenu.HostFolder, text2);
-		if (text3 != null)
-		{
-			return text3;
-		}
-		Systems.Versus.Rules.randomTrade = RandomBoxes.HostTrade && RandomBoxes.HostForceTrade;
-		Systems.Versus.Rules.randomPerks = RandomBoxes.HostPerks && RandomBoxes.HostForcePerks;
-		Systems.Versus.SetHostRandom(RandomBoxes.HostTrade, RandomBoxes.HostPerks);
-		Log.Info("host: versus run: the host's own trade " + (RandomBoxes.HostTrade ? "at random" : "picked") + ", perks " + (RandomBoxes.HostPerks ? "at random" : "picked") + "; random for every player: trade " + Systems.Versus.Rules.randomTrade + ", perks " + Systems.Versus.Rules.randomPerks);
-		Reached++;
-		Active = false;
-		Slot = 0;
-		pending = null;
-		versusPending = null;
-		versusFlow = false;
-		last = "";
-		idleSince = -1f;
-		Systems.Versus.OnStartGame();
-		return null;
 	}
 
 	private static void ShowRules(string note, bool rival = false)
@@ -588,6 +482,7 @@ internal static class HostFlow
 			{
 				Name = pending.Name,
 				Players = pending.Players,
+				OwnTrades = pending.OwnTrades,
 				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
 				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
 				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 5, 0, 60),
@@ -606,26 +501,360 @@ internal static class HostFlow
 
 	private static void RulesDone(HostPanels.Rules r)
 	{
+		pending = r;
+		versusPending = null;
+		LobbyNew(versus: false);
+	}
+
+	private static void VersusDone(HostPanels.VersusRules r)
+	{
+		versusPending = r;
+		pending = new HostPanels.Rules
+		{
+			Name = r.Name,
+			Players = r.Players,
+			OwnTrades = r.OwnTrades,
+			SoloTrips = pending?.SoloTrips ?? false,
+			CustomersPerPlayer = pending?.CustomersPerPlayer ?? 2.0,
+			RentPercentPerPlayer = pending?.RentPercentPerPlayer ?? 50
+		};
+		LobbyNew(versus: true);
+	}
+
+	/// A new shop's lobby: the server listens from here; the shop itself starts at the lobby's Start.
+	private static void LobbyNew(bool versus)
+	{
 		moving = true;
 		try
 		{
-			pending = r;
-			versusFlow = false;
+			string text = versus ? ListenVersus() : ListenCoop();
+			if (text != null)
+			{
+				Log.Warn("host: the lobby did not open: " + text);
+				HostPanels.RulesNote(text);
+				return;
+			}
 			HostPanels.CloseRules();
-			NewGameSpecializationUI.Open();
-			last = SpecWindow;
-			HookBack(SpecWindow);
-			idleSince = -1f;
-			Log.Info("host: a new shop '" + r.Name + "': " + r.Players + " player(s), own trades " + r.OwnTrades + ", solo trips " + r.SoloTrips + ", +" + r.CustomersPerPlayer.ToString(CultureInfo.InvariantCulture) + " customer(s) and +" + r.RentPercentPerPlayer + "% rent per added player; the game's new game screens");
+			lobbyVersus = versus;
+			lobbyNew = true;
+			// A shared shop skips the game's intro unless the host unticks it on the difficulty screen.
+			NewGameData.Instance.skipIntro = true;
+			if (versus)
+			{
+				HostPanels.VersusRules versusRules = versusPending;
+				LobbyNet.HostOpen(versusRules.Name, versus: true, loaded: false, versusRules.Players, versusRules.OwnTrades, Systems.Versus.Rules.difficulty, null);
+				Log.Info("host: a new versus run '" + versusRules.Name + "': " + versusRules.Players + " player(s), " + versusRules.Mode + ", " + versusRules.Days + " day(s) at most, bedtime timer " + versusRules.BedSeconds + " s, own trades " + versusRules.OwnTrades + "; its lobby is up");
+			}
+			else
+			{
+				HostPanels.Rules rules = pending;
+				LobbyNet.HostOpen(rules.Name, versus: false, loaded: false, rules.Players, rules.OwnTrades, NewDifficulty(), null);
+				Log.Info("host: a new shop '" + rules.Name + "': " + rules.Players + " player(s), own trades " + rules.OwnTrades + ", solo trips " + rules.SoloTrips + ", +" + rules.CustomersPerPlayer.ToString(CultureInfo.InvariantCulture) + " customer(s) and +" + rules.RentPercentPerPlayer + "% rent per added player; its lobby is up");
+			}
+			ShowLobby();
 		}
 		catch (Exception ex)
 		{
-			Log.Warn("host: the game's new game screen did not open: " + ex.Message);
+			Log.Error("host: the lobby did not open: " + ex);
 		}
 		finally
 		{
 			moving = false;
 		}
+	}
+
+	private static string NewDifficulty()
+	{
+		string text = NewGameData.Instance?.difficultyId;
+		return (string.IsNullOrEmpty(text) || text == "custom") ? "normal" : text;
+	}
+
+	private static void ShowLobby()
+	{
+		last = HostPanels.LobbyWindow;
+		HookBack(HostPanels.LobbyWindow);
+		idleSince = -1f;
+	}
+
+	/// Writes the shared shop's settings and starts the server, held at the menu. Null when listening.
+	private static string ListenCoop()
+	{
+		NewGameData instance = NewGameData.Instance;
+		JObject jObject = Config();
+		int port = ((int?)jObject["port"]) ?? 27700;
+		if (!HostPanels.PortFree(port))
+		{
+			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
+		}
+		HostPanels.Rules rules = pending;
+		int num;
+		string text;
+		bool flag = Slot < 0;
+		if (flag)
+		{
+			num = NextSlot();
+			text = rules.Name;
+			JObject jObject2 = new JObject();
+			jObject2["scenario"] = new JValue("APPRENTICE");
+			jObject2["difficulty"] = new JValue(NewDifficulty());
+			jObject2["skipIntro"] = new JValue(instance.skipIntro);
+			jObject2["randomTrade"] = new JValue(false);
+			jObject2["randomPerks"] = new JValue(false);
+			jObject["newRun"] = jObject2;
+			jObject["forceRandomTrade"] = new JValue(false);
+			jObject["forceRandomPerks"] = new JValue(false);
+			jObject["endless"] = new JValue(instance.endlessMode);
+		}
+		else
+		{
+			num = Slot;
+			text = rules.Name;
+			// A shop's own rule; shops from before it deal nothing at random.
+			JObject jObject3 = Card(num) ?? new JObject();
+			jObject["forceRandomTrade"] = new JValue(((bool?)jObject3["forceRandomTrade"]) ?? false);
+			jObject["forceRandomPerks"] = new JValue(((bool?)jObject3["forceRandomPerks"]) ?? false);
+		}
+		jObject["name"] = new JValue(text);
+		jObject["maxPlayers"] = new JValue(rules.Players);
+		jObject["saveSlot"] = new JValue(num);
+		jObject["individualOutings"] = new JValue(rules.SoloTrips);
+		jObject["playerOwnership"] = new JValue(rules.OwnTrades);
+		jObject["customersPerPlayer"] = new JValue(rules.CustomersPerPlayer);
+		jObject["rentPercentPerPlayer"] = new JValue(rules.RentPercentPerPlayer);
+		try
+		{
+			WriteConfig(jObject);
+		}
+		catch (Exception ex)
+		{
+			return Lang.Tr("Could not write the shop settings: ") + ex.Message;
+		}
+		Paths.KeepSettings = true;
+		Net.Role = Role.Host;
+		ServerMode.Hold = true;
+		ServerMode.Start();
+		if (!Server.Listening)
+		{
+			ServerMode.CloseLobby("could not listen");
+			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
+		}
+		Log.Info("host: listening for the lobby: '" + text + "' on port " + port + ", " + rules.Players + " player(s), slot " + num + (flag ? " (new)" : ((MorningFile != null) ? (" (continue from " + MorningFile + ")") : " (continue)")));
+		return null;
+	}
+
+	/// Opens the Rival Shops run's session for its lobby. Null when listening.
+	private static string ListenVersus()
+	{
+		HostPanels.VersusRules versusRules = versusPending;
+		JObject jObject = Config();
+		int port = ((int?)jObject["port"]) ?? 27700;
+		if (!HostPanels.PortFree(port))
+		{
+			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
+		}
+		jObject["maxPlayers"] = new JValue(versusRules.Players);
+		jObject["versusDays"] = new JValue(versusRules.Days);
+		jObject["readyTimeoutSeconds"] = new JValue(versusRules.BedSeconds);
+		jObject["versusMode"] = new JValue(versusRules.Mode);
+		jObject["versusMinDayMinutes"] = new JValue(versusRules.MinDayMinutes);
+		jObject["playerOwnership"] = new JValue(versusRules.OwnTrades);
+		try
+		{
+			WriteConfig(jObject);
+		}
+		catch (Exception ex)
+		{
+			return Lang.Tr("Could not write the shop settings: ") + ex.Message;
+		}
+		ServerConfig serverConfig = ServerConfig.Load();
+		serverConfig.name = versusRules.Name;
+		serverConfig.maxPlayers = versusRules.Players;
+		serverConfig.versus = true;
+		serverConfig.versusDays = versusRules.Days;
+		serverConfig.readyTimeoutSeconds = versusRules.BedSeconds;
+		serverConfig.versusMode = versusRules.Mode;
+		serverConfig.versusMinDayMinutes = versusRules.MinDayMinutes;
+		Systems.Versus.Held = true;
+		string text = Systems.Versus.HostBegin(serverConfig, NewDifficulty(), HostMenu.HostFolder, DataFolder());
+		if (text != null)
+		{
+			Systems.Versus.Held = false;
+			return text;
+		}
+		Systems.Versus.Rules.ownTrades = versusRules.OwnTrades;
+		return null;
+	}
+
+	/// The host's own row of the lobby, as NewGameData for the shop's start.
+	private static void OwnStart(NewGameData ngd, LobbyPlayer mine, bool versus)
+	{
+		if (!Enum.TryParse<NewGameData.StartType>(mine?.dealt ?? mine?.trade ?? "", ignoreCase: true, out var result) || (int)result == 0)
+		{
+			result = NewGameData.StartType.APPRENTICE;
+		}
+		ngd.startType = result;
+		ngd.startScenarioId = StartingScenario.GetByStartType(result)?.id ?? "";
+		ngd.startingPerks = (mine?.dealtPerks ?? mine?.perks ?? new List<string>()).Select(Systems.Perks.Def).Where((StartingPerk p) => p != null).ToList();
+		ngd.saveSlot = -1;
+		ngd.saveFile = null;
+		ngd.isLoadFromMainMenu = false;
+		ngd.difficultyId = LobbyNet.View?.difficulty ?? "normal";
+		Difficulty difficulty = Difficulty.Get(ngd.difficultyId);
+		ngd.hardMode = difficulty != null && difficulty.IsAtLeast("hard");
+		if (versus)
+		{
+			ngd.endlessMode = false;
+			ngd.skipIntro = true;
+		}
+	}
+
+	/// The lobby's Start: the host's shop opens and every lobby player goes in.
+	internal static void LobbyStart()
+	{
+		MsgLobby view = LobbyNet.View;
+		if (!Active || !LobbyNet.Hosting || view == null || !LobbyNet.AllReady)
+		{
+			return;
+		}
+		moving = true;
+		try
+		{
+			// Every random trade and perks of the lobby are dealt first, the host's own among them.
+			LobbyNet.Deal();
+			LobbyPlayer mine = LobbyNet.Mine;
+			NewGameData instance = NewGameData.Instance;
+			bool flag = view.ownTrades && view.forceTrade;
+			bool flag2 = view.ownTrades && view.forcePerks;
+			if (lobbyVersus)
+			{
+				if (lobbyNew)
+				{
+					VsRules rules = Systems.Versus.Rules;
+					rules.difficulty = view.difficulty;
+					rules.randomTrade = view.forceTrade;
+					rules.randomPerks = view.forcePerks;
+					Systems.Versus.SetHostRandom(false, (mine != null && mine.randomPerks) || view.forcePerks);
+					OwnStart(instance, mine, versus: true);
+					if (mine?.dealt != null)
+					{
+						Systems.Versus.HostDealt();
+					}
+				}
+				LobbyNet.HostStart();
+				if (lobbyNew)
+				{
+					Systems.Versus.HostStartNow();
+				}
+				else
+				{
+					Systems.Versus.Release();
+				}
+				Log.Info("host: the Rival Shops run starts from its lobby" + (lobbyNew ? (" (host's own shop " + instance.startType.ToString() + ", " + instance.difficultyId + ")") : " (the host's shop continues)"));
+			}
+			else
+			{
+				ServerConfig config = ServerMode.Config;
+				if (lobbyNew)
+				{
+					OwnStart(instance, mine, versus: false);
+					bool flag3 = mine?.dealt != null;
+					bool flag4 = mine?.dealtPerks != null;
+					// The founding draw takes what the lobby dealt the host.
+					Systems.RandomStarts.FounderTrade = mine?.dealt;
+					Systems.RandomStarts.FounderPerks = mine?.dealtPerks?.ToList();
+					if (flag4)
+					{
+						instance.startingPerks = new List<StartingPerk>();
+					}
+					config.newRun.scenario = instance.startType.ToString();
+					config.newRun.difficulty = instance.difficultyId;
+					config.newRun.skipIntro = instance.skipIntro;
+					config.newRun.randomTrade = flag3;
+					config.newRun.randomPerks = flag4;
+					config.endless = instance.endlessMode;
+					config.forceRandomTrade = flag;
+					config.forceRandomPerks = flag2;
+					Systems.RandomStarts.ForceTrade = flag;
+					Systems.RandomStarts.ForcePerks = flag2;
+					try
+					{
+						JObject jObject = Config();
+						JObject jObject2 = (jObject["newRun"] as JObject) ?? new JObject();
+						jObject2["scenario"] = new JValue(config.newRun.scenario);
+						jObject2["difficulty"] = new JValue(config.newRun.difficulty);
+						jObject2["skipIntro"] = new JValue(config.newRun.skipIntro);
+						jObject2["randomTrade"] = new JValue(flag3);
+						jObject2["randomPerks"] = new JValue(flag4);
+						jObject["newRun"] = jObject2;
+						jObject["endless"] = new JValue(config.endless);
+						jObject["forceRandomTrade"] = new JValue(flag);
+						jObject["forceRandomPerks"] = new JValue(flag2);
+						WriteConfig(jObject);
+					}
+					catch (Exception ex)
+					{
+						Log.Warn("host: the new shop's start was not written to server.json: " + ex.Message);
+					}
+				}
+				// Keep the menu's choices (founder's perks, a mod's difficulty) instead of the server's defaults.
+				ServerMode.KeepMenuChoices = lobbyNew;
+				Systems.Perks.FounderPickedOnMenu = lobbyNew;
+				ServerMode.MorningFile = lobbyNew ? null : MorningFile;
+				LoadingScreen.HostStarting = true;
+				LobbyNet.HostStart();
+				ServerMode.Release();
+				Log.Info("host: the shop starts from its lobby: " + (lobbyNew ? ("new (" + instance.startType.ToString() + ", " + instance.difficultyId + ", " + ((instance.startingPerks != null) ? instance.startingPerks.Count : 0) + " perk(s); random trade " + config.newRun.randomTrade + ", perks " + config.newRun.randomPerks + "; forced trade " + flag + ", perks " + flag2 + ")") : ((MorningFile != null) ? ("continued from " + MorningFile) : "continued")));
+			}
+			Reached++;
+			Active = false;
+			Slot = 0;
+			MorningFile = null;
+			pending = null;
+			versusPending = null;
+			last = "";
+			idleSince = -1f;
+			Lobby.Closed();
+		}
+		catch (Exception ex2)
+		{
+			Log.Error("host: starting from the lobby threw: " + ex2);
+		}
+		finally
+		{
+			moving = false;
+		}
+	}
+
+	/// The host's Back from the lobby: its players are sent away, the server stops, the screen before comes back.
+	private static void LobbyBack()
+	{
+		CloseLobbySession(lobbyNew ? Lang.Tr("The host went back to change the shop's settings.") : Lang.Tr("The host closed the shop."));
+		Lobby.Closed();
+		if (lobbyNew)
+		{
+			ShowRules(null, lobbyVersus);
+		}
+		else
+		{
+			ShowList();
+		}
+	}
+
+	private static void CloseLobbySession(string why)
+	{
+		LobbyNet.HostClose(why);
+		Lobby.PickingDifficulty = false;
+		if (lobbyVersus)
+		{
+			Systems.Versus.LeaveLobby("the host left the lobby", lobbyNew);
+		}
+		else
+		{
+			ServerMode.CloseLobby("the host left the lobby");
+		}
+		Paths.SetOverride(HostMenu.HostFolder);
+		Paths.KeepSettings = true;
+		SaveUIManager.InvalidateCache();
 	}
 
 	/// True when this is not a hosted start; the game goes on by itself.
@@ -641,31 +870,20 @@ internal static class HostFlow
 			NewGameData instance = NewGameData.Instance;
 			// The first step of the game's own method, which this replaces.
 			instance.skipIntro = instance.skipIntro || ((Object)(object)menu.skipIntroLock != (Object)null && menu.skipIntroLock.activeSelf) || ((Object)(object)menu.skipToggle != (Object)null && menu.skipToggle.isOn);
-			Slot = (instance.saveSlot > 0) ? instance.saveSlot : (-1);
-			MorningFile = (Slot > 0) ? instance.saveFile : null;
-			if (versusFlow && Slot < 0)
+			if (instance.saveSlot <= 0 || LobbyNet.Hosting)
 			{
-				string text4 = LaunchVersus();
-				if (text4 == null)
-				{
-					return true;
-				}
-				Log.Warn("host: the versus run did not start: " + text4);
-				ShowVersus(text4);
 				return false;
 			}
-			string text = Launch();
+			// A shop chosen on the list: its lobby, with its settings as they were.
+			Slot = instance.saveSlot;
+			MorningFile = instance.saveFile;
+			string text = LobbyLoaded();
 			if (text != null)
 			{
 				Log.Warn("host: not hosted: " + text);
-				if (Slot < 0)
-				{
-					ShowRules(text);
-				}
-				else
-				{
-					ShowList();
-				}
+				Slot = 0;
+				MorningFile = null;
+				ShowList();
 			}
 		}
 		catch (Exception ex)
@@ -673,6 +891,55 @@ internal static class HostFlow
 			Log.Error("host: hosting from the flow threw: " + ex);
 		}
 		return false;
+	}
+
+	/// A saved shop's lobby: its rules from its card, its players listed from it until they connect.
+	private static string LobbyLoaded()
+	{
+		JObject jObject = Config();
+		JObject jObject2 = Card(Slot) ?? new JObject();
+		string text = ((string)jObject2["name"]) ?? ((string)jObject["name"]) ?? HostMenu.DefaultShopName();
+		pending = new HostPanels.Rules
+		{
+			Name = text,
+			Players = Mathf.Clamp(((int?)jObject2["maxPlayers"]) ?? ((int?)jObject["maxPlayers"]) ?? 4, 1, 4),
+			OwnTrades = ((bool?)jObject2["playerOwnership"]) ?? ((bool?)jObject["playerOwnership"]) ?? true,
+			SoloTrips = ((bool?)jObject2["individualOutings"]) ?? ((bool?)jObject["individualOutings"]) ?? false,
+			CustomersPerPlayer = ((double?)jObject2["customersPerPlayer"]) ?? ((double?)jObject["customersPerPlayer"]) ?? 2.0,
+			RentPercentPerPlayer = ((int?)jObject2["rentPercentPerPlayer"]) ?? ((int?)jObject["rentPercentPerPlayer"]) ?? 50
+		};
+		moving = true;
+		try
+		{
+			string text2 = ListenCoop();
+			if (text2 != null)
+			{
+				return text2;
+			}
+			List<LobbyPlayer> list = new List<LobbyPlayer>();
+			foreach (JToken item in (jObject2["members"] as JArray) ?? new JArray())
+			{
+				string text3 = ((string)item["key"]) ?? "";
+				list.Add(new LobbyPlayer
+				{
+					name = ((string)item["name"]) ?? "",
+					steam = text3.StartsWith("steam:", StringComparison.Ordinal) ? text3.Substring(6) : "",
+					trade = ((string)item["trade"]) ?? "",
+					perks = (((string)item["perks"]) ?? "").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries).ToList(),
+					locked = true
+				});
+			}
+			lobbyVersus = false;
+			lobbyNew = false;
+			LobbyNet.HostOpen(text, versus: false, loaded: true, pending.Players, pending.OwnTrades, (string)jObject2["difficulty"], list);
+			ShowLobby();
+			Log.Info("host: shop " + Slot + " '" + text + "' is in its lobby (" + list.Count + " player(s) on its card)");
+			return null;
+		}
+		finally
+		{
+			moving = false;
+		}
 	}
 
 	private static int NextSlot()
@@ -699,97 +966,6 @@ internal static class HostFlow
 		return num + 1;
 	}
 
-	/// Null when under way; else the reason it failed.
-	private static string Launch()
-	{
-		bool flag = Slot < 0;
-		NewGameData instance = NewGameData.Instance;
-		JObject jObject = Config();
-		int num;
-		string text;
-		HostPanels.Rules rules;
-		if (flag)
-		{
-			rules = pending ?? new HostPanels.Rules
-			{
-				Name = HostMenu.DefaultShopName()
-			};
-			string scenario = instance.startType.ToString();
-			if (!RandomBoxes.HostTrade && !ServerMode.PlayableScenarioList().Any((KeyValuePair<string, string> s) => string.Equals(s.Key, scenario, StringComparison.OrdinalIgnoreCase)))
-			{
-				return Lang.Tr("That trade cannot start a shared shop. Pick another.");
-			}
-			num = NextSlot();
-			text = rules.Name;
-			JObject jObject2 = new JObject();
-			jObject2["scenario"] = new JValue(scenario);
-			jObject2["difficulty"] = new JValue(string.IsNullOrEmpty(instance.difficultyId) ? "normal" : instance.difficultyId);
-			jObject2["skipIntro"] = new JValue(instance.skipIntro);
-			jObject2["randomTrade"] = new JValue(RandomBoxes.HostTrade);
-			jObject2["randomPerks"] = new JValue(RandomBoxes.HostPerks);
-			jObject["newRun"] = jObject2;
-			jObject["forceRandomTrade"] = new JValue(rules.OwnTrades && RandomBoxes.HostTrade && RandomBoxes.HostForceTrade);
-			jObject["forceRandomPerks"] = new JValue(rules.OwnTrades && RandomBoxes.HostPerks && RandomBoxes.HostForcePerks);
-			jObject["endless"] = new JValue(instance.endlessMode);
-		}
-		else
-		{
-			num = Slot;
-			// The rules from the shop's card; without a card, the last ones used.
-			JObject jObject3 = Card(num) ?? new JObject();
-			text = ((string)jObject3["name"]) ?? ((string)jObject["name"]) ?? HostMenu.DefaultShopName();
-			rules = new HostPanels.Rules
-			{
-				Name = text,
-				Players = Mathf.Clamp(((int?)jObject3["maxPlayers"]) ?? ((int?)jObject["maxPlayers"]) ?? 4, 1, 4),
-				OwnTrades = ((bool?)jObject3["playerOwnership"]) ?? ((bool?)jObject["playerOwnership"]) ?? true,
-				SoloTrips = ((bool?)jObject3["individualOutings"]) ?? ((bool?)jObject["individualOutings"]) ?? false,
-				CustomersPerPlayer = ((double?)jObject3["customersPerPlayer"]) ?? ((double?)jObject["customersPerPlayer"]) ?? 2.0,
-				RentPercentPerPlayer = ((int?)jObject3["rentPercentPerPlayer"]) ?? ((int?)jObject["rentPercentPerPlayer"]) ?? 50
-			};
-			// A shop's own rule; shops from before it deal nothing at random.
-			jObject["forceRandomTrade"] = new JValue(((bool?)jObject3["forceRandomTrade"]) ?? false);
-			jObject["forceRandomPerks"] = new JValue(((bool?)jObject3["forceRandomPerks"]) ?? false);
-		}
-		int port = ((int?)jObject["port"]) ?? 27700;
-		if (!HostPanels.PortFree(port))
-		{
-			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
-		}
-		jObject["name"] = new JValue(text);
-		jObject["maxPlayers"] = new JValue(rules.Players);
-		jObject["saveSlot"] = new JValue(num);
-		jObject["individualOutings"] = new JValue(rules.SoloTrips);
-		jObject["playerOwnership"] = new JValue(rules.OwnTrades);
-		jObject["customersPerPlayer"] = new JValue(rules.CustomersPerPlayer);
-		jObject["rentPercentPerPlayer"] = new JValue(rules.RentPercentPerPlayer);
-		try
-		{
-			WriteConfig(jObject);
-		}
-		catch (Exception ex)
-		{
-			return Lang.Tr("Could not write the shop settings: ") + ex.Message;
-		}
-		Reached++;
-		Paths.KeepSettings = true;
-		Net.Role = Role.Host;
-		Log.Info("host: starting from the flow: '" + text + "' on port " + port + ", " + rules.Players + " player(s), slot " + num + (flag ? (" (new: " + instance.startType.ToString() + ", " + instance.difficultyId + ", " + ((instance.startingPerks != null) ? instance.startingPerks.Count : 0) + " perk(s))") : ((MorningFile != null) ? (" (continue from " + MorningFile + ")") : " (continue)")) + ", own trades " + rules.OwnTrades + ", solo trips " + rules.SoloTrips + (flag ? (", random trade " + RandomBoxes.HostTrade + " (forced " + (bool)jObject["forceRandomTrade"] + "), random perks " + RandomBoxes.HostPerks + " (forced " + (bool)jObject["forceRandomPerks"] + ")") : ""));
-		LoadingScreen.HostStarting = true;
-		// Keep the menu's choices (founder's perks, a mod's difficulty) instead of the server's defaults.
-		ServerMode.KeepMenuChoices = flag;
-		Perks.FounderPickedOnMenu = flag;
-		ServerMode.MorningFile = flag ? null : MorningFile;
-		Active = false;
-		Slot = 0;
-		pending = null;
-		last = "";
-		idleSince = -1f;
-		ServerMode.Start();
-		ServerMode.SkipMenuWait();
-		return null;
-	}
-
 	private static void End(string why)
 	{
 		if (!Active)
@@ -799,9 +975,14 @@ internal static class HostFlow
 		Active = false;
 		Slot = 0;
 		MorningFile = null;
+		if (LobbyNet.Hosting)
+		{
+			CloseLobbySession(Lang.Tr("The host closed the shop."));
+		}
+		Lobby.Closed();
 		pending = null;
 		versusPending = null;
-		versusFlow = false;
+		lobbyVersus = false;
 		last = "";
 		idleSince = -1f;
 		HostPanels.CloseSetup();
@@ -837,7 +1018,7 @@ internal static class HostFlow
 			End("left the menu");
 			return;
 		}
-		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : ((Window(SpecWindow) != null) ? SpecWindow : ((Window(PerkWindow) != null) ? PerkWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null)))));
+		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : (HostPanels.LobbyOpen ? HostPanels.LobbyWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null))));
 		if (text != null)
 		{
 			last = text;
@@ -863,22 +1044,14 @@ internal static class HostFlow
 	{
 		try
 		{
-			if (from == SpecWindow)
+			if (from == HostPanels.LobbyWindow || (from == DifficultyWindow && LobbyNet.Hosting))
 			{
-				if (versusFlow)
-				{
-					ShowVersus(null);
-				}
-				else
-				{
-					ShowRules(null);
-				}
+				LobbyBack();
 			}
 			else if (from == HostPanels.RulesWindow)
 			{
 				pending = null;
 				versusPending = null;
-				versusFlow = false;
 				ShowList();
 			}
 			else if (from == ListWindow)

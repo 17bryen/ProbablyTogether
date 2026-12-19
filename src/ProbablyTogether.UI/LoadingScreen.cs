@@ -156,7 +156,9 @@ public static class LoadingScreen
 			break;
 		}
 		bool hosting = Net.IsHost && HostStarting;
-		bool flag = hosting || (byte)num != 0;
+		// A lobby player whose host pressed Start: covered until their shop comes.
+		bool starting = Systems.LobbyNet.ClientStarting && Ui.AtMenu;
+		bool flag = hosting || starting || (byte)num != 0;
 		if (flag != Visible)
 		{
 			Visible = flag;
@@ -167,7 +169,7 @@ public static class LoadingScreen
 			((Component)Overlay.LoadingRoot).gameObject.SetActive(flag);
 			if (flag)
 			{
-				Log.Info("ui: loading screen up (" + (hosting ? "starting a shop" : clientState.ToString()) + (GameStyle ? "" : ", the mod's plate") + ")");
+				Log.Info("ui: loading screen up (" + (hosting ? "starting a shop" : (starting ? "the lobby started" : clientState.ToString())) + (GameStyle ? "" : ", the mod's plate") + ")");
 			}
 		}
 		if (!flag)
@@ -185,7 +187,7 @@ public static class LoadingScreen
 			return;
 		}
 		string n = (string.IsNullOrEmpty(Net.ServerName) ? Net.ServerAddress : Net.ServerName);
-		string text2 = hosting ? Lang.Trf("Starting {0}...", Kit.Name(n)) : clientState switch
+		string text2 = hosting ? Lang.Trf("Starting {0}...", Kit.Name(n)) : (starting && clientState == ClientState.Lobby) ? Lang.Trf("Loading {0}...", Kit.Name(n)) : clientState switch
 		{
 			ClientState.Connecting => Lang.Trf("Connecting to {0}...", Kit.Name(Net.ServerAddress)),
 			ClientState.Handshake => Lang.Trf("Joining {0}...", Kit.Name(n)),
