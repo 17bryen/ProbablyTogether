@@ -115,11 +115,14 @@ internal static class Game
 		MainMenuUIController instance = MainMenuUIController.Instance;
 		if ((Object)(object)instance != (Object)null && instance.isActiveAndEnabled && SceneManager.GetActiveScene().name == "EmporiumMenu")
 		{
+			// Under the mod's cover (same colour) the fade is full at once, so the menu never shows between the two.
+			bool covered = ProbablyTogether.UI.LoadingScreen.Visible;
 			instance.StartBlackscreenSequence(playFullSequence: false, delegate
 			{
 				EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
 				SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
-			});
+			}, null, 0.25f, covered ? 0.001f : 0.2f);
+			Log.Info("game: the shop loads behind the menu's fade" + (covered ? " (from the loading screen)" : ""));
 			return;
 		}
 		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;

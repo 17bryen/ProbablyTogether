@@ -12,6 +12,9 @@ internal static class Core
 
 	private static float menuSince = -1f;
 
+	/// Seconds the main menu has been up, 0 off the menu.
+	internal static float MenuUpFor => (menuSince < 0f) ? 0f : (Time.realtimeSinceStartup - menuSince);
+
 	internal static void Start()
 	{
 		if (Systems.Versus.FromArgs)

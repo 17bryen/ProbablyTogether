@@ -21,7 +21,8 @@ public sealed class VsShowItem
 /// Rival Shops: reads the local display case for the status the host puts on the board.
 internal static class VersusShowcase
 {
-	private const float ReadEvery = 3f;
+	/// The status goes to the host every second while it changes; the case is read as often.
+	private const float ReadEvery = 1f;
 
 	private const int MaxItems = 40;
 
@@ -68,23 +69,35 @@ internal static class VersusShowcase
 		{
 			return list;
 		}
+		// One entry per kind of item (its id and sprite), the units added up.
+		Dictionary<string, VsShowItem> byKind = new Dictionary<string, VsShowItem>();
 		foreach (GameItem item in showcase.childItems)
 		{
 			if (item == null || item.IsTag("SHOWCASE_SPECIAL_ITEM_TAG"))
 			{
 				continue;
 			}
-			list.Add(new VsShowItem
+			string a = item.spriteAtlasPath ?? "";
+			string s = item.spritePath ?? "";
+			string key = (item.identifier ?? "") + "|" + (item.useSpriteFromMod ? "m:" : "") + a + "/" + s;
+			if (byKind.TryGetValue(key, out var value))
 			{
-				a = item.spriteAtlasPath ?? "",
-				s = item.spritePath ?? "",
-				n = Math.Max(1, item.unitCount),
-				m = item.useSpriteFromMod
-			});
+				value.n += Math.Max(1, item.unitCount);
+				continue;
+			}
 			if (list.Count >= MaxItems)
 			{
-				break;
+				continue;
 			}
+			value = new VsShowItem
+			{
+				a = a,
+				s = s,
+				n = Math.Max(1, item.unitCount),
+				m = item.useSpriteFromMod
+			};
+			byKind[key] = value;
+			list.Add(value);
 		}
 		return list;
 	}

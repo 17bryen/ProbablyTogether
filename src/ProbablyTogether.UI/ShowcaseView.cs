@@ -5,12 +5,12 @@ using ProbablyTogether.Systems;
 using TMPro;
 using UnityEngine;
 using Object = UnityEngine.Object;
-using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace ProbablyTogether.UI;
 
-/// Rival Shops: a rival's display case, view only, beside the player list. Drawn from the board (VsRow.show).
+/// Rival Shops: a rival's display case, view only, as a tooltip while the cursor is on their colour square in the
+/// player list. Drawn from the board (VsRow.show); the same kind of item shows once, with its count.
 internal static class ShowcaseView
 {
 	private sealed class Cell
@@ -22,11 +22,18 @@ internal static class ShowcaseView
 		public TextMeshProUGUI Count;
 	}
 
+	private sealed class Group
+	{
+		public VsShowItem Item;
+
+		public int Count;
+	}
+
 	private const int Columns = 7;
 
 	private const float CellSize = 36f;
 
-	private static readonly Color IconTint = new Color(0.62f, 0.62f, 0.62f, 0.85f);
+	private const float CursorGap = 16f;
 
 	private static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
 
@@ -53,15 +60,14 @@ internal static class ShowcaseView
 		cells.Clear();
 		shown = 0;
 		drawnKey = "";
-		RectTransform rosterPlate = Presence.RosterPlate;
-		window = Kit.Plate((Transform)(object)rosterPlate, "case_view", out var content, 0.94f, 8, 4f, raycast: true);
-		((Component)window).gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-		Kit.Pin(window, new Vector2(0f, 1f), Vector2.zero);
-		HorizontalLayoutGroup row = Kit.Row((Transform)(object)content, "title_row", 8f);
-		((LayoutGroup)row).childAlignment = (TextAnchor)3;
-		title = Kit.Label(((Component)row).transform, "title", 14f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
-		((Component)title).gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-		Kit.TextButton(((Component)row).transform, "close", "x", 13f, Hide, out var _);
+		Text = "";
+		if ((Object)(object)window != (Object)null)
+		{
+			Object.Destroy((Object)(object)((Component)window).gameObject);
+		}
+		// Under the overlay's root, not the list: it floats by the cursor and takes no clicks.
+		window = Kit.Plate((Transform)(object)Overlay.Root, "bellun_probably_together_case_tip", out var content, 0.96f, 8, 4f);
+		title = Kit.Label((Transform)(object)content, "title", 14f, Kit.Text, 0f, (TextAlignmentOptions)4097);
 		empty = Kit.Label((Transform)(object)content, "empty", 13f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
 		grid = Kit.Rect("grid", (Transform)(object)content);
 		GridLayoutGroup obj = ((Component)grid).gameObject.AddComponent<GridLayoutGroup>();
@@ -72,50 +78,12 @@ internal static class ShowcaseView
 		((Component)window).gameObject.SetActive(false);
 	}
 
-	/// The small square beside a rival's name that opens their display case.
-	internal static GameObject CaseButton(Transform parent, int player)
-	{
-		Image val = Kit.Box(parent, "case", new Color(Kit.Border.r, Kit.Border.g, Kit.Border.b, 0.45f), raycast: true);
-		LayoutElement obj = ((Component)val).gameObject.AddComponent<LayoutElement>();
-		obj.minWidth = 14f;
-		obj.minHeight = 14f;
-		obj.preferredWidth = 14f;
-		obj.preferredHeight = 14f;
-		Image val2 = Kit.Box(((Component)val).transform, "lid", new Color(Kit.PlateColor.r, Kit.PlateColor.g, Kit.PlateColor.b, 0.9f));
-		Kit.Stretch(((Graphic)val2).rectTransform, 3f);
-		Button val3 = ((Component)val).gameObject.AddComponent<Button>();
-		((Selectable)val3).targetGraphic = (Graphic)(object)val;
-		ColorBlock colors = ((Selectable)val3).colors;
-		colors.normalColor = Color.white;
-		colors.highlightedColor = new Color(1.3f, 1.3f, 1.3f, 1f);
-		colors.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
-		((Selectable)val3).colors = colors;
-		((UnityEvent)val3.onClick).AddListener((UnityAction)delegate
-		{
-			try
-			{
-				Toggle(player);
-			}
-			catch (Exception ex)
-			{
-				Log.Error("ui: display case button: " + ex);
-			}
-		});
-		((Object)((Component)val).gameObject).name = "bellun_probably_together_case_" + player;
-		((Component)val).gameObject.SetActive(false);
-		return ((Component)val).gameObject;
-	}
-
-	internal static void Toggle(int player)
-	{
-		shown = (shown == player) ? 0 : player;
-		drawnKey = "";
-		Log.Info("ui: display case of player " + player + (shown == 0 ? " closed" : " opened"));
-		Tick();
-	}
-
 	internal static void Hide()
 	{
+		if (shown != 0)
+		{
+			Log.Info("ui: display case of player " + shown + " closed");
+		}
 		shown = 0;
 		drawnKey = "";
 		Text = "";
@@ -127,43 +95,49 @@ internal static class ShowcaseView
 
 	internal static void Tick()
 	{
-		if (shown == 0 || (Object)(object)window == (Object)null)
+		if ((Object)(object)window == (Object)null)
 		{
-			if (shown == 0 && (Object)(object)window != (Object)null && ((Component)window).gameObject.activeSelf)
-			{
-				Hide();
-			}
 			return;
 		}
-		VsRow vsRow = Versus.Board.FirstOrDefault((VsRow r) => r.player == shown);
-		if (vsRow == null || vsRow.player == Net.LocalPlayer || RosterView.Collapsed)
+		int hover = Presence.CaseHover();
+		VsRow vsRow = (hover != 0) ? Versus.Board.FirstOrDefault((VsRow r) => r.player == hover) : null;
+		if (vsRow == null || vsRow.player == Net.LocalPlayer)
 		{
 			Hide();
 			return;
 		}
+		if (shown != hover)
+		{
+			shown = hover;
+			drawnKey = "";
+			Log.Info("ui: display case of player " + shown + " opened");
+		}
 		if (!((Component)window).gameObject.activeSelf)
 		{
 			((Component)window).gameObject.SetActive(true);
+			((Transform)window).SetAsLastSibling();
 		}
 		Place();
-		List<VsShowItem> list = vsRow.show ?? new List<VsShowItem>();
-		string text = vsRow.player + ":" + vsRow.name + ":" + string.Join(";", list.Select((VsShowItem i) => (i.m ? "m:" : "") + i.a + "/" + i.s + "*" + i.n));
+		List<Group> list = Grouped(vsRow.show);
+		string text = vsRow.player + ":" + vsRow.name + ":" + string.Join(";", list.Select((Group g) => SpriteKey(g.Item) + "*" + g.Count));
 		if (text == drawnKey)
 		{
 			return;
 		}
 		drawnKey = text;
-		Kit.SetText(title, "<color=#" + Kit.Hex(Kit.PlayerColor(vsRow.player)) + ">" + Kit.Name(vsRow.name) + "</color>  " + Lang.Tr("Display case (view only)"));
+		Kit.SetText(title, "<color=#" + Kit.Hex(Kit.PlayerColor(vsRow.player)) + ">" + Kit.Name(vsRow.name) + "</color>  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr("Display case (view only)") + "</color>");
 		Kit.SetText(empty, Lang.Tr("Nothing on display."));
 		((Component)empty).gameObject.SetActive(list.Count == 0);
 		((Component)grid).gameObject.SetActive(list.Count > 0);
+		int units = 0;
 		for (int num = 0; num < list.Count; num++)
 		{
 			Cell cell = CellAt(num);
-			Sprite sprite = SpriteOf(list[num]);
+			Sprite sprite = SpriteOf(list[num].Item);
 			cell.Icon.sprite = sprite;
 			((Behaviour)cell.Icon).enabled = (Object)(object)sprite != (Object)null;
-			Kit.SetText(cell.Count, (list[num].n > 1) ? ("x" + list[num].n) : "");
+			Kit.SetText(cell.Count, (list[num].Count > 1) ? list[num].Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+			units += list[num].Count;
 			if (!cell.Root.activeSelf)
 			{
 				cell.Root.SetActive(true);
@@ -176,31 +150,66 @@ internal static class ShowcaseView
 				cells[num2].Root.SetActive(false);
 			}
 		}
-		Text = Kit.Name(vsRow.name) + ": " + list.Count + " item(s) on display";
+		Text = Kit.Name(vsRow.name) + ": " + units + " item(s) on display, " + list.Count + " kind(s)";
 	}
 
-	/// To the left of the list, or to its right when the list sits near the left edge.
+	/// One entry per kind of item (the same sprite), counting the units, in the case's order.
+	private static List<Group> Grouped(List<VsShowItem> items)
+	{
+		List<Group> list = new List<Group>();
+		Dictionary<string, Group> byKey = new Dictionary<string, Group>();
+		foreach (VsShowItem item in items ?? new List<VsShowItem>())
+		{
+			if (item == null)
+			{
+				continue;
+			}
+			string key = SpriteKey(item);
+			if (!byKey.TryGetValue(key, out var value))
+			{
+				value = new Group
+				{
+					Item = item
+				};
+				byKey[key] = value;
+				list.Add(value);
+			}
+			value.Count += Math.Max(1, item.n);
+		}
+		return list;
+	}
+
+	private static string SpriteKey(VsShowItem item)
+	{
+		return (item.m ? "m:" : "") + item.a + "/" + item.s;
+	}
+
+	/// Beside the cursor, below and to the right, or flipped where the screen ends.
 	private static void Place()
 	{
-		RectTransform rosterPlate = Presence.RosterPlate;
-		RectTransform rectTransform = ((Object)(object)Overlay.Corner != (Object)null) ? (((Transform)Overlay.Corner).parent as RectTransform) : null;
-		if ((Object)(object)rosterPlate == (Object)null || (Object)(object)rectTransform == (Object)null)
+		RectTransform root = Overlay.Root;
+		if ((Object)(object)root == (Object)null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(root, Input.mousePosition, RosterView.CanvasCamera(root), out var local))
 		{
 			return;
 		}
-		float num = rectTransform.rect.width + Overlay.Corner.anchoredPosition.x - rosterPlate.rect.width;
-		bool flag = num >= window.rect.width + 8f;
-		Vector2 vector = (flag ? new Vector2(0f, 1f) : new Vector2(1f, 1f));
-		if (window.anchorMin != vector)
+		Rect rect = root.rect;
+		Vector2 size = window.rect.size;
+		bool left = local.x + CursorGap + size.x > rect.xMax;
+		bool up = local.y - CursorGap - size.y < rect.yMin;
+		Vector2 pivot = new Vector2(left ? 1f : 0f, up ? 0f : 1f);
+		if (window.anchorMin != root.pivot || window.anchorMax != root.pivot)
 		{
-			window.anchorMin = vector;
-			window.anchorMax = vector;
-			window.pivot = (flag ? new Vector2(1f, 1f) : new Vector2(0f, 1f));
+			window.anchorMin = root.pivot;
+			window.anchorMax = root.pivot;
 		}
-		Vector2 vector2 = new Vector2(flag ? (-6f) : 6f, 0f);
-		if (window.anchoredPosition != vector2)
+		if (window.pivot != pivot)
 		{
-			window.anchoredPosition = vector2;
+			window.pivot = pivot;
+		}
+		Vector2 vector = local + new Vector2(left ? (0f - CursorGap) : CursorGap, up ? CursorGap : (0f - CursorGap));
+		if ((window.anchoredPosition - vector).sqrMagnitude > 0.01f)
+		{
+			window.anchoredPosition = vector;
 		}
 	}
 
@@ -209,15 +218,17 @@ internal static class ShowcaseView
 		while (cells.Count <= i)
 		{
 			Image val = Kit.Box((Transform)(object)grid, "cell_" + cells.Count, new Color(0f, 0f, 0f, 0.35f));
-			Image val2 = Kit.Box(((Component)val).transform, "icon", IconTint);
+			Image val2 = Kit.Box(((Component)val).transform, "icon", Color.white);
 			Kit.Stretch(((Graphic)val2).rectTransform, 3f);
 			val2.preserveAspect = true;
-			TextMeshProUGUI val3 = Kit.Label(((Component)val).transform, "count", 11f, Kit.Dim, 0f, (TextAlignmentOptions)1028);
+			// The count in the top-right corner, over the icon.
+			TextMeshProUGUI val3 = Kit.Label(((Component)val).transform, "count", 12f, Kit.Text, 0f, (TextAlignmentOptions)260);
+			((TMP_Text)val3).fontStyle = (FontStyles)1;
 			RectTransform rectTransform = ((TMP_Text)val3).rectTransform;
 			rectTransform.anchorMin = Vector2.zero;
 			rectTransform.anchorMax = Vector2.one;
 			rectTransform.offsetMin = new Vector2(1f, 0f);
-			rectTransform.offsetMax = new Vector2(-2f, 0f);
+			rectTransform.offsetMax = new Vector2(-1f, 1f);
 			cells.Add(new Cell
 			{
 				Root = ((Component)val).gameObject,

@@ -141,7 +141,7 @@ internal static class RosterView
 		return new Vector2(Mathf.Clamp(at.x, min, 0f), Mathf.Clamp(at.y, min2, 0f));
 	}
 
-	private static Camera CanvasCamera(RectTransform rt)
+	internal static Camera CanvasCamera(RectTransform rt)
 	{
 		Canvas componentInParent = ((Component)rt).GetComponentInParent<Canvas>();
 		if ((Object)(object)componentInParent == (Object)null || (int)componentInParent.renderMode == 0)

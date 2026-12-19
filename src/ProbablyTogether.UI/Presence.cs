@@ -145,7 +145,10 @@ public static class Presence
 
 	private static readonly Dictionary<int, TextMeshProUGUI> rosterRows = new Dictionary<int, TextMeshProUGUI>();
 
-	private static readonly Dictionary<int, GameObject> rosterCaseButtons = new Dictionary<int, GameObject>();
+	/// Each row's colour square; in Rival Shops a rival's square shows their display case on hover.
+	private static readonly Dictionary<int, TextMeshProUGUI> rosterSwatches = new Dictionary<int, TextMeshProUGUI>();
+
+	private static readonly HashSet<int> rosterCaseIds = new HashSet<int>();
 
 	private static int boardsDrawn = -1;
 
@@ -576,7 +579,8 @@ public static class Presence
 	internal static void OnOverlayBuilt()
 	{
 		rosterRows.Clear();
-		rosterCaseButtons.Clear();
+		rosterSwatches.Clear();
+		rosterCaseIds.Clear();
 		lockLabels.Clear();
 		foreach (Remote value in remotes.Values)
 		{
@@ -844,12 +848,12 @@ public static class Presence
 		Kit.SetText(rosterCollapseLabel, RosterView.Collapsed ? "+" : "-");
 		foreach (int item2 in list)
 		{
-			TextMeshProUGUI value = Row(item2, num++, caseButton: false);
+			TextMeshProUGUI value = Row(item2, num++, hoverCase: false);
 			PlayerInfo playerInfo = Net.Players[item2];
 			string text = Where(item2);
 			string word;
 			string text3 = VoiceMark(item2, out word);
-			string text4 = "<color=#" + Kit.Hex(Kit.PlayerColor(item2)) + ">■</color> " + Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? (" " + Lang.Tr("(you)")) : "") + text3 + "  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr(text) + "</color>" ;
+			string text4 = Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? (" " + Lang.Tr("(you)")) : "") + text3 + "  <color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr(text) + "</color>" ;
 			Kit.SetText(value, text4);
 			rosterTexts[item2] = Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? " (you)" : "") + " | " + text + ((word.Length > 0) ? (" | " + word) : "");
 		}
@@ -880,7 +884,7 @@ public static class Presence
 			string text = VersusPanel.Status(item2);
 			bool ready = item2.ready && !Versus.Ended;
 			string text2 = (ready ? ("<color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("Ready for bed") + "</color>") : ("<color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr(text) + "</color>"));
-			Kit.SetText(value, "<color=#" + Kit.Hex(Kit.PlayerColor(item2.player)) + ">■</color> " + Kit.Name(item2.name) + (flag ? (" " + Lang.Tr("(you)")) : "") + "  " + text2);
+			Kit.SetText(value, Kit.Name(item2.name) + (flag ? (" " + Lang.Tr("(you)")) : "") + "  " + text2);
 			rosterTexts[item2.player] = Kit.Name(item2.name) + (flag ? " (you)" : "") + " | " + (ready ? "Ready for bed" : text);
 		}
 	}
@@ -901,30 +905,59 @@ public static class Presence
 					Object.Destroy((Object)(object)((Component)rosterRows[item]).transform.parent.gameObject);
 				}
 				rosterRows.Remove(item);
-				rosterCaseButtons.Remove(item);
+				rosterSwatches.Remove(item);
+				rosterCaseIds.Remove(item);
 				rosterTexts.Remove(item);
 			}
 		}
 	}
 
-	/// A row of the list: the display case button (Rival Shops, other players) and the text.
-	private static TextMeshProUGUI Row(int id, int index, bool caseButton)
+	/// A row of the list: the player's colour square and the text. hoverCase: the square shows their display case on hover.
+	private static TextMeshProUGUI Row(int id, int index, bool hoverCase)
 	{
 		if (!rosterRows.TryGetValue(id, out var value) || (Object)(object)value == (Object)null)
 		{
-			HorizontalLayoutGroup row = Kit.Row((Transform)(object)rosterPlate, "player_" + id, 6f);
+			HorizontalLayoutGroup row = Kit.Row((Transform)(object)rosterPlate, "player_" + id, 4f);
 			((LayoutGroup)row).childAlignment = (TextAnchor)3;
-			rosterCaseButtons[id] = ShowcaseView.CaseButton(((Component)row).transform, id);
+			TextMeshProUGUI swatch = Kit.Label(((Component)row).transform, "bellun_probably_together_swatch_" + id, 16f, Kit.Text, 0f, (TextAlignmentOptions)4097);
+			Kit.SetText(swatch, "<color=#" + Kit.Hex(Kit.PlayerColor(id)) + ">■</color>");
+			rosterSwatches[id] = swatch;
 			value = (rosterRows[id] = Kit.Label(((Component)row).transform, "text", 16f, Kit.Text, 340f, (TextAlignmentOptions)4097));
 		}
 		Transform parent = ((TMP_Text)value).transform.parent;
 		parent.SetSiblingIndex(index);
 		((Component)parent).gameObject.SetActive(!RosterView.Collapsed);
-		if (rosterCaseButtons.TryGetValue(id, out var value2) && (Object)(object)value2 != (Object)null && value2.activeSelf != caseButton)
+		if (hoverCase)
 		{
-			value2.SetActive(caseButton);
+			rosterCaseIds.Add(id);
+		}
+		else
+		{
+			rosterCaseIds.Remove(id);
 		}
 		return value;
+	}
+
+	/// The rival whose colour square is under the cursor, or 0.
+	internal static int CaseHover()
+	{
+		if (RosterView.Collapsed || (Object)(object)rosterPlate == (Object)null || !((Component)rosterPlate).gameObject.activeInHierarchy)
+		{
+			return 0;
+		}
+		Vector2 mouse = Input.mousePosition;
+		foreach (int id in rosterCaseIds)
+		{
+			if (rosterSwatches.TryGetValue(id, out var swatch) && (Object)(object)swatch != (Object)null && ((Component)swatch).gameObject.activeInHierarchy)
+			{
+				RectTransform rect = ((TMP_Text)swatch).rectTransform;
+				if (RectTransformUtility.RectangleContainsScreenPoint(rect, mouse, RosterView.CanvasCamera(rect)))
+				{
+					return id;
+				}
+			}
+		}
+		return 0;
 	}
 
 	private static string VoiceMark(int id, out string word)
