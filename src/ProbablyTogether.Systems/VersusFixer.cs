@@ -32,6 +32,10 @@ public sealed class FixerService
 
 	/// Aimed at the whole district, not one rival: no target, no grace, no once-per-rival rule; the buyer picks an option.
 	public bool district;
+
+	/// Trade with one rival, not a job against them (the parcel service): no weekly cap, no standing gained, one a day
+	/// per rival; VersusParcels carries it out.
+	public bool trade;
 }
 
 public sealed class MsgVsHire
@@ -93,6 +97,9 @@ public static class VersusFixer
 
 	internal const string Revolution = "FACTION_REVOLUTION";
 
+	/// Not a faction of the game: the fixer's own couriers, with no standing to keep.
+	internal const string Couriers = "FIXER_COURIERS";
+
 	/// A shop is safe from the fixer in its first days.
 	internal const int GraceDays = 3;
 
@@ -102,7 +109,7 @@ public static class VersusFixer
 	/// The buyer's standing with the faction goes up by this much per hire.
 	internal const int StandingGain = 2;
 
-	internal static readonly string[] Factions = new string[5] { BlackMarket, Security, LowerLevel, UpperLevel, Revolution };
+	internal static readonly string[] Factions = new string[6] { BlackMarket, Security, LowerLevel, UpperLevel, Revolution, Couriers };
 
 	internal static readonly List<FixerService> Services = new List<FixerService>
 	{
@@ -122,7 +129,8 @@ public static class VersusFixer
 		D(VersusEffectsTrading.Insider, UpperLevel, 0, 1, VersusEffectsTrading.InsiderStanding, VersusEffectsTrading.InsiderPrice, "JACKSON_SPECIAL_STOCK", "Insider trading", VersusEffectsTrading.InsiderEffect),
 		D(VersusEffectsTrading.Outsider, LowerLevel, 0, 1, VersusEffectsTrading.OutsiderStanding, VersusEffectsTrading.OutsiderPrice, "GUTTERFLOW_TAP", "Outsider trading", VersusEffectsTrading.OutsiderEffect),
 		S("rev_power", Revolution, 0, 0, 40, 800, "POWER_HIJACK", "Power cut", "Your rival's grid power fails tonight: their machines on the grid do not run. A shop on its own reactor is not affected."),
-		S("rev_raid", Revolution, 1, 0, 60, 1500, "TRASHCAN_UPGRADE", "Raid", "Your rival's shop is trashed tonight: items thrown about, worn down, a mod now and then broken. An alarm or cartel protection stops the raid; insurance does not.")
+		S("rev_raid", Revolution, 1, 0, 60, 1500, "TRASHCAN_UPGRADE", "Raid", "Your rival's shop is trashed tonight: items thrown about, worn down, a mod now and then broken. An alarm or cartel protection stops the raid; insurance does not."),
+		T(VersusParcels.Service, Couriers, 0, 0, "MARKETPLACE_REQUESTS", "Parcel service", "A courier comes to your counter and takes up to 6 of the goods on it to your rival's shop, each at the price you ask. Their courier offers them at their next opening; you are paid for what they buy, and the rest is back on your counter the day after. The courier's cut is 15% of the asking total, at least 50, paid at the counter. Your rival sees who sent it.")
 	};
 
 	// Host: what each buyer last hired, by lobby day.
@@ -174,6 +182,13 @@ public static class VersusFixer
 		return fixerService;
 	}
 
+	private static FixerService T(string id, string faction, int column, int row, string icon, string title, string effect)
+	{
+		FixerService fixerService = S(id, faction, column, row, -100, 0, icon, title, effect);
+		fixerService.trade = true;
+		return fixerService;
+	}
+
 	/// What a district hire shows as its target in the host's record and the dealers' talk.
 	internal const string DistrictTarget = "the whole district";
 
@@ -201,6 +216,8 @@ public static class VersusFixer
 			return Lang.Tr("Upper Levels");
 		case Revolution:
 			return Lang.Tr("Revolution");
+		case Couriers:
+			return Lang.Tr("Couriers");
 		default:
 			return faction ?? "";
 		}
@@ -231,6 +248,10 @@ public static class VersusFixer
 		if (text != null)
 		{
 			return text;
+		}
+		if (s.trade)
+		{
+			return VersusParcels.LocalHireRefusal(target) ?? (waiting.ContainsKey(s.id) ? Lang.Tr("Waiting for the fixer's answer.") : null);
 		}
 		int num = Standing(s.faction);
 		if (num < s.standing)
@@ -378,6 +399,20 @@ public static class VersusFixer
 			ServerHireDistrict(buyer, fixerService, vsRow, m.option, lobbyDay);
 			return;
 		}
+		if (fixerService.trade)
+		{
+			HiresOk++;
+			Versus.ToPlayer(buyer, KHired, new MsgVsHired
+			{
+				service = fixerService.id,
+				target = m.target,
+				price = fixerService.price,
+				ok = true,
+				lobbyDay = lobbyDay
+			});
+			VersusParcels.ServerHired(buyer, vsRow, vsRow2, lobbyDay);
+			return;
+		}
 		Map(targetDay, buyer)[m.target] = lobbyDay;
 		Map(serviceDay, buyer)[fixerService.id] = lobbyDay;
 		string text2 = Versus.Rules.run + "-" + hires.Count.ToString(CultureInfo.InvariantCulture);
@@ -484,6 +519,10 @@ public static class VersusFixer
 		{
 			return "that rival's shop is in its first " + GraceDays + " days";
 		}
+		if (s.trade)
+		{
+			return VersusParcels.ServerHireRefusal(buyer, target);
+		}
 		int value;
 		int num = (buyer.rep != null && buyer.rep.TryGetValue(s.faction, out value)) ? value : 0;
 		if (num < s.standing)
@@ -554,6 +593,13 @@ public static class VersusFixer
 			return;
 		}
 		HiresOk++;
+		LastAnswer = "ok";
+		if (fixerService != null && fixerService.trade)
+		{
+			VersusParcels.Hired(m);
+			ProbablyTogether.UI.VersusFixerWindow.Refresh();
+			return;
+		}
 		myServiceDay[m.service] = m.lobbyDay;
 		RaiseStanding(fixerService?.faction);
 		LastAnswer = "ok";
