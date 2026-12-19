@@ -403,47 +403,71 @@ internal static partial class HostPanels
 		return choice;
 	}
 
-	/// A two-position switch on a field plate: the left label or the right one, the chosen side under the knob.
-	/// Its state is kept as the Check of that id, so it reads as a checkbox ticked for the right side.
-	private static void Switch(Panel p, string id, float x, float y, float width, string left, string right, bool rightOn)
+	private const float SwitchWidth = 64f;
+
+	private const float SwitchHeight = 32f;
+
+	/// A small two-position switch between its two labels: the left label, the switch, the right label; the chosen
+	/// side's label is lit. A click on the switch flips it, a click on a label picks that side.
+	/// Its state is kept as the Check of that id, so it reads as a checkbox ticked for the right side. Returns its width.
+	private static float Switch(Panel p, string id, float x, float y, string left, string right, bool rightOn)
 	{
 		Check check = new Check
 		{
 			On = rightOn
 		};
 		p.Checks[id] = check;
-		float num = width / 2f;
-		RectTransform rectTransform = NewGameUIElements.NewRect(p.Body, "bellun_probably_together_" + id, x, y, width, 40f);
-		Image image = FieldPlate(p, rectTransform, "field", 0f, 0f, width, 40f);
-		Image knob = NewGameUIElements.NewImage(rectTransform, "knob", 4f, 4f, num - 8f, 32f, p.Frame.frame2Square, NewGameStyle.BUTTON_BORDER_COLOR);
+		RectTransform rectTransform = NewGameUIElements.NewRect(p.Body, "bellun_probably_together_" + id, x, y, 600f, SwitchHeight);
+		TextMeshProUGUI leftText = NewGameUIElements.NewText(p.Frame, rectTransform, "left", 0f, 0f, 300f, SwitchHeight, FontLoader.FontRole.Noto_Sans, 22f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
+		leftText.text = left;
+		float num = Mathf.Ceil(leftText.GetPreferredValues(left).x) + 2f;
+		WildNetworkUI.SetRect(leftText.rectTransform, 0f, 0f, num, SwitchHeight);
+		float num2 = num + 14f;
+		Image image = FieldPlate(p, rectTransform, "track", num2, 0f, SwitchWidth, SwitchHeight);
+		Image knob = NewGameUIElements.NewImage(rectTransform, "knob", num2 + 5f, 5f, SwitchHeight - 10f, SwitchHeight - 10f, p.Frame.frame2Square, NewGameStyle.BUTTON_BORDER_COLOR);
 		knob.type = Image.Type.Sliced;
 		knob.raycastTarget = false;
-		TextMeshProUGUI leftText = NewGameUIElements.NewText(p.Frame, rectTransform, "left", 0f, 0f, num, 40f, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.Center, wrap: false);
-		TextMeshProUGUI rightText = NewGameUIElements.NewText(p.Frame, rectTransform, "right", num, 0f, num, 40f, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.Center, wrap: false);
-		leftText.text = left;
+		float num3 = num2 + SwitchWidth + 14f;
+		TextMeshProUGUI rightText = NewGameUIElements.NewText(p.Frame, rectTransform, "right", num3, 0f, 300f, SwitchHeight, FontLoader.FontRole.Noto_Sans, 22f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
 		rightText.text = right;
-		leftText.raycastTarget = false;
-		rightText.raycastTarget = false;
+		float num4 = Mathf.Ceil(rightText.GetPreferredValues(right).x) + 2f;
+		WildNetworkUI.SetRect(rightText.rectTransform, num3, 0f, num4, SwitchHeight);
 		Action show = delegate
 		{
-			knob.rectTransform.anchoredPosition = new Vector2(check.On ? (num + 4f) : 4f, knob.rectTransform.anchoredPosition.y);
-			leftText.color = check.On ? NewGameStyle.START_WITH : NewGameStyle.HEADER_TEXT;
-			rightText.color = check.On ? NewGameStyle.HEADER_TEXT : NewGameStyle.START_WITH;
+			knob.rectTransform.anchoredPosition = new Vector2(num2 + (check.On ? (SwitchWidth - SwitchHeight + 5f) : 5f), knob.rectTransform.anchoredPosition.y);
+			leftText.color = check.On ? NewGameStyle.DESCRIPTION : NewGameStyle.BUTTON_HOVER;
+			rightText.color = check.On ? NewGameStyle.BUTTON_HOVER : NewGameStyle.DESCRIPTION;
+		};
+		Action<bool> pick = delegate(bool on)
+		{
+			NewGameUIElements.PlayClick();
+			if (check.On != on)
+			{
+				check.On = on;
+				show();
+				check.Changed?.Invoke(check.On);
+			}
 		};
 		Button button = image.gameObject.AddComponent<Button>();
 		button.targetGraphic = image;
 		button.onClick.AddListener(delegate
 		{
-			NewGameUIElements.PlayClick();
-			// A click on a side picks it; a click on the chosen side flips it, as a switch does.
-			Vector2 localPoint;
-			bool flag = RectTransformUtility.ScreenPointToLocalPointInRectangle(rectTransform, UnityEngine.Input.mousePosition, null, out localPoint) ? (localPoint.x - rectTransform.rect.xMin > num) : !check.On;
-			check.On = (flag == check.On) ? !check.On : flag;
-			show();
-			check.Changed?.Invoke(check.On);
+			pick(!check.On);
 		});
+		foreach (TextMeshProUGUI item in new TextMeshProUGUI[2] { leftText, rightText })
+		{
+			bool on = item == rightText;
+			item.raycastTarget = true;
+			Button button2 = item.gameObject.AddComponent<Button>();
+			button2.transition = Selectable.Transition.None;
+			button2.onClick.AddListener(delegate
+			{
+				pick(on);
+			});
+		}
 		check.Button = button;
 		show();
+		return num3 + num4;
 	}
 
 	internal static void OpenSetup(string password, int port, Action<string, int> onContinue)
@@ -520,8 +544,8 @@ internal static partial class HostPanels
 		Input(p, "max", Left, 276f, 120f, r.Players.ToString(CultureInfo.InvariantCulture), 1);
 		Label(p, "maxhint", 276f, Lang.Tr("1 to 4, you included."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
 		Rule(p, "rule1", 340f);
-		Switch(p, "rival", Left, 354f, 420f, Lang.Tr("Co-op"), Lang.Tr("Rival Shops"), rival);
-		TextMeshProUGUI modeHint = Label(p, "rivalhint", 360f, "", 18f, dim: true, 28f, wrap: false, Left + 444f, Width - 444f);
+		float num = Switch(p, "rival", Left, 358f, Lang.Tr("Co-op"), Lang.Tr("Rival Shops"), rival) + 32f;
+		TextMeshProUGUI modeHint = Label(p, "rivalhint", 358f, "", 18f, dim: true, SwitchHeight, wrap: false, Left + num, Width - num);
 		Checkbox(p, "own", 414f, Lang.Tr("Uniquely Qualified"), r.OwnTrades);
 		Label(p, "ownhint", 448f, Lang.Tr("Every player has a trade and perks of their own: a trade one player has is theirs alone."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
 		RectTransform body = p.Body;

@@ -30,6 +30,9 @@ public sealed class VsRules
 	/// The bedtime timer cannot end a day sooner than this after its morning.
 	public int minDaySeconds;
 
+	/// New shops skip the game's intro (the lobby's setting; a trade that cannot play it always skips).
+	public bool skipIntro = true;
+
 	public string difficulty = "normal";
 
 	/// Days the lobby has started: one more after every bedtime.
@@ -430,6 +433,9 @@ public static class Versus
 	/// The host is in its lobby: neither its new shop nor its continued one starts yet.
 	internal static bool Held;
 
+	/// A player whose own shop loads by itself, without the new-game screens: continued, restored from the host, or chosen ahead.
+	internal static bool OwnLoadPending => Net.Versus && !Net.LinkServer && !Held && !loadStarted && (continueSlot >= 0 || restoreSlot >= 0 || autoScenario != null);
+
 	/// The run's rows: the shops on the board, those of a continued run included (offline until back).
 	internal static IEnumerable<VsRow> Rows => rows.Values;
 
@@ -736,7 +742,7 @@ public static class Versus
 		}
 		instance.startType = result;
 		instance.startScenarioId = "";
-		instance.skipIntro = true;
+		instance.skipIntro = SkipsIntro(instance.startType);
 		instance.endlessMode = false;
 		autoScenario = null;
 		picking = true;
@@ -963,6 +969,12 @@ public static class Versus
 	private static void LoadShopScene()
 	{
 		Game.LoadShopScene();
+	}
+
+	/// Whether a new shop of this trade skips the game's intro: the run's setting, or a trade that cannot play it.
+	internal static bool SkipsIntro(NewGameData.StartType trade)
+	{
+		return Rules == null || Rules.skipIntro || (StartingScenario.GetByStartType(trade)?.skipIntro ?? false);
 	}
 
 	/// Loads this copy's shop from its save in the run's folder.
@@ -2345,9 +2357,10 @@ public static class Versus
 			}
 			if (continueSlot >= 0 && !Held && ProbablyTogether.UI.Ui.AtMenu && (Object)(object)NewGameData.Instance != (Object)null)
 			{
+				// Counted from when the menu came up: a join from a settled menu loads at once.
 				if (menuSince < 0f)
 				{
-					menuSince = Time.realtimeSinceStartup;
+					menuSince = Time.realtimeSinceStartup - Core.MenuUpFor;
 				}
 				else if (Time.realtimeSinceStartup - menuSince > 3f)
 				{

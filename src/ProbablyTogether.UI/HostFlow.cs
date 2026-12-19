@@ -537,8 +537,6 @@ internal static class HostFlow
 			HostPanels.CloseRules();
 			lobbyVersus = versus;
 			lobbyNew = true;
-			// A shared shop skips the game's intro unless the host unticks it on the difficulty screen.
-			NewGameData.Instance.skipIntro = true;
 			if (versus)
 			{
 				HostPanels.VersusRules versusRules = versusPending;
@@ -701,10 +699,10 @@ internal static class HostFlow
 		ngd.difficultyId = LobbyNet.View?.difficulty ?? "normal";
 		Difficulty difficulty = Difficulty.Get(ngd.difficultyId);
 		ngd.hardMode = difficulty != null && difficulty.IsAtLeast("hard");
+		ngd.skipIntro = LobbyNet.SkipsIntro(LobbyNet.View);
 		if (versus)
 		{
 			ngd.endlessMode = false;
-			ngd.skipIntro = true;
 		}
 	}
 
@@ -733,6 +731,7 @@ internal static class HostFlow
 					rules.difficulty = view.difficulty;
 					rules.randomTrade = view.forceTrade;
 					rules.randomPerks = view.forcePerks;
+					rules.skipIntro = LobbyNet.SkipsIntro(view);
 					Systems.Versus.SetHostRandom(false, (mine != null && mine.randomPerks) || view.forcePerks);
 					OwnStart(instance, mine, versus: true);
 					if (mine?.dealt != null)
@@ -825,9 +824,62 @@ internal static class HostFlow
 		}
 	}
 
-	/// The host's Back from the lobby: its players are sent away, the server stops, the screen before comes back.
+	private const string BackWindow = "bellun_probably_together.lobby_back";
+
+	/// The host is asked whether to leave a lobby with players in it.
+	private static bool askingBack;
+
+	/// The host's Back from the lobby: with players in it the host confirms first, as they are all disconnected.
 	private static void LobbyBack()
 	{
+		int others = LobbyNet.Others;
+		if (others == 0 || !HostPanels.Available)
+		{
+			LeaveLobby();
+			return;
+		}
+		try
+		{
+			askingBack = true;
+			Lobby.Held = true;
+			last = BackWindow;
+			idleSince = -1f;
+			string text = (others == 1) ? Lang.Tr("The player in the lobby is disconnected.") : Lang.Trf("The {0} players in the lobby are disconnected.", others.ToString(CultureInfo.InvariantCulture));
+			HostPanels.OpenMessage(BackWindow, lobbyNew ? Lang.Tr("Change the shop's settings?") : Lang.Tr("Close the shop?"), new string[1] { text }, 0, new HostPanels.Choice[2]
+			{
+				new HostPanels.Choice(Lang.Tr("Stay in the lobby"), StayInLobby),
+				new HostPanels.Choice(lobbyNew ? Lang.Tr("Change the settings") : Lang.Tr("Close the shop"), LeaveLobby)
+			});
+			Log.Info("host: Back from the lobby with " + others + " player(s) in it: asking first");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: the lobby's Back could not ask first: " + ex.Message);
+			StayInLobby();
+		}
+	}
+
+	/// The host stays: the lobby comes back as it is.
+	private static void StayInLobby()
+	{
+		askingBack = false;
+		Lobby.Held = false;
+		HostPanels.CloseMessage(BackWindow);
+		if (!LobbyNet.Hosting)
+		{
+			LeaveLobby();
+			return;
+		}
+		Lobby.Refresh();
+		ShowLobby();
+		Log.Info("host: stays in the lobby");
+	}
+
+	/// Its players are sent away, the server stops, the screen before comes back.
+	private static void LeaveLobby()
+	{
+		askingBack = false;
+		Lobby.Held = false;
 		CloseLobbySession(lobbyNew ? Lang.Tr("The host went back to change the shop's settings.") : Lang.Tr("The host closed the shop."));
 		Lobby.Closed();
 		if (lobbyNew)
@@ -975,6 +1027,9 @@ internal static class HostFlow
 		Active = false;
 		Slot = 0;
 		MorningFile = null;
+		askingBack = false;
+		Lobby.Held = false;
+		HostPanels.CloseMessage(BackWindow);
 		if (LobbyNet.Hosting)
 		{
 			CloseLobbySession(Lang.Tr("The host closed the shop."));
@@ -1018,7 +1073,7 @@ internal static class HostFlow
 			End("left the menu");
 			return;
 		}
-		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : (HostPanels.LobbyOpen ? HostPanels.LobbyWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null))));
+		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : (HostPanels.LobbyOpen ? HostPanels.LobbyWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : ((askingBack && HostPanels.MessageOpen(BackWindow)) ? BackWindow : null)))));
 		if (text != null)
 		{
 			last = text;
@@ -1044,7 +1099,12 @@ internal static class HostFlow
 	{
 		try
 		{
-			if (from == HostPanels.LobbyWindow || (from == DifficultyWindow && LobbyNet.Hosting))
+			if (from == BackWindow)
+			{
+				// Escape on the question: the host stays.
+				StayInLobby();
+			}
+			else if (from == HostPanels.LobbyWindow || (from == DifficultyWindow && LobbyNet.Hosting))
 			{
 				LobbyBack();
 			}

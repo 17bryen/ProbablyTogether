@@ -74,7 +74,7 @@ internal static class VersusSkipDifficultyPatch
 		instance.difficultyId = Versus.Rules.difficulty;
 		instance.hardMode = difficulty != null && difficulty.IsAtLeast("hard");
 		instance.endlessMode = false;
-		instance.skipIntro = true;
+		instance.skipIntro = Versus.SkipsIntro(instance.startType);
 		Log.Info("versus: the host's difficulty (" + Versus.Rules.difficulty + "); no difficulty screen");
 		__instance.OnPerkFinishedClick();
 		return false;

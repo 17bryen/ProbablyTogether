@@ -503,7 +503,7 @@ internal static class RandomBoxes
 		newGameSpecializationFrame.tag.text = (Hosting || InLobby) ? Lang.Tr("Dealt when the shop starts") : Lang.Tr("Dealt when you continue");
 		newGameSpecializationFrame.tag.color = NewGameStyle.TagColor(StartingScenario.TagTone.Warning);
 		newGameSpecializationFrame.description.text = InLobby ? (((LobbyNet.View?.ownTrades) ?? true) ? Lang.Tr("One of the trades nobody else has is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.") : Lang.Tr("One of the trades is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.")) : (Hosting ? Lang.Tr("One of the trades is dealt to you when the shop starts, Rock Bottom included. You find out which once you are in the shop.") : Lang.Tr("One of the trades nobody in this shop has yet is dealt to you, Rock Bottom included. You find out which once you are in the shop."));
-		newGameSpecializationFrame.warning.text = ForcedTrade ? Lang.Tr("This shop deals every new player's trade at random.") : "";
+		newGameSpecializationFrame.warning.text = ForcedTrade ? Lang.Tr("Every player's trade will be drawn at random.") : "";
 		newGameSpecializationFrame.warning.color = NewGameStyle.WARNING;
 		newGameSpecializationFrame.continueButton.interactable = true;
 		NewGameUIElements.RefreshContinueLook(newGameSpecializationFrame, hovered: false);
@@ -576,7 +576,7 @@ internal static class RandomBoxes
 		{
 			return;
 		}
-		newGamePerksFrame.instruction.text = ForcedPerks ? Lang.Tr("This shop deals every new player's perks at random: 3 points, good and bad mixed.") : (InLobby ? Lang.Tr("Your perks are dealt at random when the shop starts: 3 points, good and bad mixed.") : Lang.Tr("Your perks are dealt at random when you continue: 3 points, good and bad mixed."));
+		newGamePerksFrame.instruction.text = ForcedPerks ? Lang.Tr("Every player's perks will be drawn at random.") : (InLobby ? Lang.Tr("Your perks are dealt at random when the shop starts: 3 points, good and bad mixed.") : Lang.Tr("Your perks are dealt at random when you continue: 3 points, good and bad mixed."));
 		newGamePerksFrame.instruction.color = NewGameStyle.DESCRIPTION;
 		newGamePerksFrame.continueButton.interactable = true;
 		NewGameUIElements.RefreshContinueLook(newGamePerksFrame, hovered: false);

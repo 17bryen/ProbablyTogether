@@ -64,6 +64,9 @@ public sealed class MsgLobby
 
 	public string difficulty = "normal";
 
+	/// The host's Skip intro; a trade that cannot play the intro skips it whatever this says (LobbyNet.IntroForced).
+	public bool skipIntro = true;
+
 	public List<LobbyPlayer> players = new List<LobbyPlayer>();
 }
 
@@ -133,6 +136,9 @@ public static class LobbyNet
 
 	// Player
 	private static MsgLobby view;
+
+	/// The last state from the host, as it came.
+	private static string viewSent;
 
 	private static bool clientStarting;
 
@@ -574,6 +580,47 @@ public static class LobbyNet
 		}
 	}
 
+	/// The intro cannot play: a row's trade skips it (Fence, Rock Bottom, Gunsmith, Chemist), a row may be dealt such a
+	/// trade at random, or every player starts a shop of their own (Rival Shops).
+	internal static bool IntroForced(MsgLobby m)
+	{
+		if (m == null)
+		{
+			return false;
+		}
+		foreach (LobbyPlayer player in m.players)
+		{
+			if (!player.locked && (player.randomTrade || m.forceTrade))
+			{
+				return true;
+			}
+			if (Enum.TryParse<NewGameData.StartType>(player.trade ?? "", ignoreCase: true, out var result) && (int)result != 0 && (StartingScenario.GetByStartType(result)?.skipIntro ?? false))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// The shop starts without the intro.
+	internal static bool SkipsIntro(MsgLobby m)
+	{
+		return m == null || m.skipIntro || IntroForced(m);
+	}
+
+	internal static void SetSkipIntro(bool on)
+	{
+		if (Hosting && !state.loaded && state.skipIntro != on)
+		{
+			state.skipIntro = on;
+			Log.Info("lobby: skip intro " + on);
+			Changed();
+		}
+	}
+
+	/// The players in the lobby besides this copy's own.
+	internal static int Others => View?.players.Count((LobbyPlayer p) => !p.offline && p.id != Me) ?? 0;
+
 	internal static void SetDifficulty(string id)
 	{
 		if (Hosting && !state.loaded && !string.IsNullOrEmpty(id) && id != state.difficulty)
@@ -818,6 +865,10 @@ public static class LobbyNet
 			return;
 		}
 		bool flag = view == null;
+		// The host sends the state every few seconds as well: the same state again leaves the screens as they are.
+		string text = Newtonsoft.Json.JsonConvert.SerializeObject(m);
+		bool flag2 = !flag && text == viewSent;
+		viewSent = text;
 		view = m;
 		Client.ServerName = m.name ?? Client.ServerName;
 		if (flag && Client.State == ProbablyTogether.ClientState.Handshake)
@@ -834,7 +885,7 @@ public static class LobbyNet
 			{
 			}
 		}
-		if (!clientStarting)
+		if (!clientStarting && !(flag2 && ProbablyTogether.UI.Lobby.Up))
 		{
 			ProbablyTogether.UI.Lobby.Refresh();
 		}

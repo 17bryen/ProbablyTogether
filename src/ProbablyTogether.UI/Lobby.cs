@@ -14,15 +14,54 @@ namespace ProbablyTogether.UI;
 
 /// The lobby screen, on the game's new-game panel like the host screens: the shop's name, the host's settings,
 /// the players' table, and the panel's own button as Ready, Unready or Start.
+/// The table is built once for its rows and its cells change in place, so a state that changed nothing draws nothing.
 internal static partial class HostPanels
 {
 	internal const string LobbyWindow = "bellun_probably_together.lobby";
 
 	private const float RowHeight = 46f;
 
+	private const float TableTop = 290f;
+
+	private const float StatusX = Left;
+
+	private const float NameX = Left + 150f;
+
+	private const float TradeX = Left + 500f;
+
+	private const float PerksX = Left + 630f;
+
+	private const float TradeCell = 118f;
+
+	private const float PerksCell = 352f;
+
+	private const float IconBox = 32f;
+
+	/// One row of the table and what its cells show now.
+	private sealed class LobbyRow
+	{
+		public CanvasGroup Group;
+
+		public TextMeshProUGUI Status;
+
+		public TextMeshProUGUI Name;
+
+		public RectTransform Trade;
+
+		public RectTransform Perks;
+
+		public string TradeShown;
+
+		public string PerksShown;
+	}
+
 	private static Panel lobby;
 
 	private static RectTransform lobbyTable;
+
+	private static string lobbyRowsKey;
+
+	private static readonly List<LobbyRow> lobbyRows = new List<LobbyRow>();
 
 	private static NewGameCommonButton lobbyDifficulty;
 
@@ -35,26 +74,27 @@ internal static partial class HostPanels
 	internal static void OpenLobby(Action onContinue, Action onClosed)
 	{
 		Close(ref lobby);
+		ForgetTable();
 		Panel p = Open(LobbyWindow, "", onContinue);
 		lobby = p;
 		lobbyMode = Label(p, "mode", 132f, "", 20f, dim: true);
-		Checkbox(p, "forcetrade", 180f, Lang.Tr("Force random trades"), on: false, Left, 300f);
-		Checkbox(p, "forceperks", 180f, Lang.Tr("Force random perks"), on: false, Left + 320f, 300f);
+		lobbyDifficulty = NewGameCommonButton.Build(p.Frame, p.Body, "bellun_probably_together_difficulty", Left, 176f, 300f, 40f, "", (UnityAction)delegate
+		{
+			NewGameUIElements.PlayClick();
+			Lobby.OpenDifficulty();
+		});
+		Checkbox(p, "forcetrade", 180f, Lang.Tr("Force random trades"), on: false, Left + 330f, 300f);
+		Checkbox(p, "forceperks", 180f, Lang.Tr("Force random perks"), on: false, Left + 654f, 320f);
 		p.Checks["forcetrade"].Changed = delegate
 		{
 			LobbyNet.SetForce(p.Checks["forcetrade"].On, p.Checks["forceperks"].On);
 		};
 		p.Checks["forceperks"].Changed = p.Checks["forcetrade"].Changed;
-		lobbyDifficulty = NewGameCommonButton.Build(p.Frame, p.Body, "bellun_probably_together_difficulty", Left + 654f, 176f, 320f, 40f, "", (UnityAction)delegate
-		{
-			NewGameUIElements.PlayClick();
-			Lobby.OpenDifficulty();
-		});
 		Rule(p, "rule1", 236f);
-		Label(p, "hname", 252f, Lang.Tr("Player"), 18f, dim: true, 30f, wrap: false, Left, 250f);
-		Label(p, "htrade", 252f, Lang.Tr("Trade"), 18f, dim: true, 30f, wrap: false, Left + 260f, 220f);
-		Label(p, "hperks", 252f, Lang.Tr("Perks"), 18f, dim: true, 30f, wrap: false, Left + 490f, 330f);
-		Label(p, "hstatus", 252f, Lang.Tr("Status"), 18f, dim: true, 30f, wrap: false, Left + 830f, 144f);
+		Label(p, "hstatus", 252f, Lang.Tr("Status"), 18f, dim: true, 30f, wrap: false, StatusX, 140f);
+		Label(p, "hname", 252f, Lang.Tr("Player"), 18f, dim: true, 30f, wrap: false, NameX, 330f);
+		Label(p, "htrade", 252f, Lang.Tr("Trade"), 18f, dim: true, 30f, wrap: false, TradeX, 120f);
+		Label(p, "hperks", 252f, Lang.Tr("Perks"), 18f, dim: true, 30f, wrap: false, PerksX, 344f);
 		lobbyForced = Label(p, "forced", 640f, "", 18f, dim: true, 120f, wrap: true);
 		lobbyForced.color = NewGameStyle.WARNING;
 		p.Window.onClose = delegate
@@ -62,21 +102,31 @@ internal static partial class HostPanels
 			if (lobby == p)
 			{
 				lobby = null;
-				lobbyTable = null;
+				ForgetTable();
 				onClosed?.Invoke();
 			}
 		};
 		p.Window.Show();
 	}
 
-	/// A field plate under a cell of the table: a click on it runs the action.
-	private static void Cell(Panel p, string name, float x, float y, float width, Action onClick)
+	private static void ForgetTable()
 	{
-		Image image = FieldPlate(p, p.Body, name, x, y, width, 36f);
+		lobbyTable = null;
+		lobbyRowsKey = null;
+		lobbyRows.Clear();
+	}
+
+	/// A field plate under a cell of the table: a click on it, or on what it shows, runs the action.
+	/// Returns the plate; what the cell shows goes in it.
+	private static RectTransform Cell(Panel p, RectTransform parent, string name, float x, float width, Action onClick)
+	{
+		Image image = FieldPlate(p, parent, name, x, -3f, width, 36f);
 		Button button = image.gameObject.AddComponent<Button>();
 		button.targetGraphic = image;
 		ColorBlock colors = button.colors;
 		colors.highlightedColor = new Color(1.6f, 1.6f, 1.6f, 1f);
+		// The cell stays as it was once its screen closes, not in the clicked button's look.
+		colors.selectedColor = colors.normalColor;
 		colors.colorMultiplier = 2f;
 		button.colors = colors;
 		button.onClick.AddListener(delegate
@@ -84,12 +134,13 @@ internal static partial class HostPanels
 			NewGameUIElements.PlayClick();
 			onClick();
 		});
+		return image.rectTransform;
 	}
 
 	internal static void CloseLobby()
 	{
 		Close(ref lobby);
-		lobbyTable = null;
+		ForgetTable();
 	}
 
 	internal static void LobbyShow(bool show)
@@ -138,58 +189,190 @@ internal static partial class HostPanels
 		List<string> list = new List<string>();
 		if (m.forceTrade)
 		{
-			list.Add(Lang.Tr("This shop deals every new player's trade at random."));
+			list.Add(Lang.Tr("Every player's trade will be drawn at random."));
 		}
 		if (m.forcePerks)
 		{
-			list.Add(Lang.Tr("This shop deals every new player's perks at random: 3 points, good and bad mixed."));
+			list.Add(Lang.Tr("Every player's perks will be drawn at random."));
 		}
 		lobbyForced.text = string.Join("\n", list);
+		string text = string.Join(";", m.players.Select((LobbyPlayer x) => x.id + "/" + x.steam + "/" + (Editable(x, me) ? "1" : "0")));
+		if ((Object)(object)lobbyTable == (Object)null || text != lobbyRowsKey)
+		{
+			BuildTable(p, m, me);
+			lobbyRowsKey = text;
+		}
+		for (int i = 0; i < m.players.Count && i < lobbyRows.Count; i++)
+		{
+			DrawRow(p, lobbyRows[i], m.players[i], m, me);
+		}
+		LobbyPlayer lobbyPlayer = m.players.FirstOrDefault((LobbyPlayer x) => x.id == me && me != 0);
+		string text2 = (host && LobbyNet.AllReady) ? Lang.Tr("Start") : ((lobbyPlayer != null && lobbyPlayer.ready) ? Lang.Tr("Unready") : Lang.Tr("Ready"));
+		if (p.Frame.continueLabel.text != text2)
+		{
+			ContinueSays(p, text2);
+		}
+	}
+
+	/// The player's own cells open the game's trade and perk screens.
+	private static bool Editable(LobbyPlayer player, int me)
+	{
+		return player.id == me && me != 0 && !player.locked && !player.offline;
+	}
+
+	/// The rows' frames, empty: their cells are drawn next.
+	private static void BuildTable(Panel p, MsgLobby m, int me)
+	{
 		if ((Object)(object)lobbyTable != (Object)null)
 		{
 			Object.Destroy(lobbyTable.gameObject);
 		}
+		lobbyRows.Clear();
 		RectTransform body = p.Body;
 		lobbyTable = NewGameUIElements.NewRect(body, "bellun_probably_together_table", 0f, 0f, body.rect.width, body.rect.height);
-		p.Body = lobbyTable;
-		try
+		float num = TableTop;
+		int num2 = 0;
+		foreach (LobbyPlayer player in m.players)
 		{
-			float num = 290f;
-			int num2 = 0;
-			foreach (LobbyPlayer player in m.players)
+			string text = "row" + num2++;
+			RectTransform rectTransform = NewGameUIElements.NewRect(lobbyTable, text, 0f, num, body.rect.width, RowHeight);
+			LobbyRow lobbyRow = new LobbyRow
 			{
-				string text = "row" + num2++;
-				bool flag2 = player.id == me && me != 0;
-				if (flag2 && !player.locked && !player.offline)
-				{
-					// The player's own cells open the game's trade and perk screens.
-					Cell(p, text + "_tradecell", Left + 252f, num - 3f, 222f, Lobby.OnTradeCellClicked);
-					Cell(p, text + "_perkscell", Left + 482f, num - 3f, 334f, Lobby.OnPerksCellClicked);
-				}
-				TextMeshProUGUI textMeshProUGUI = Label(p, text + "_name", num, Kit.Name(player.name) + (flag2 ? (" " + Lang.Tr("(you)")) : ""), 20f, player.offline, 30f, wrap: false, Left, 250f);
-				TextMeshProUGUI textMeshProUGUI2 = Label(p, text + "_trade", num, Lobby.TradeText(player, m), 20f, player.offline, 30f, wrap: false, Left + 260f, 210f);
-				TextMeshProUGUI textMeshProUGUI3 = Label(p, text + "_perks", num, Lobby.PerksText(player, m), 18f, player.offline, 30f, wrap: false, Left + 490f, 318f);
-				textMeshProUGUI2.raycastTarget = false;
-				textMeshProUGUI3.raycastTarget = false;
-				textMeshProUGUI2.overflowMode = TextOverflowModes.Ellipsis;
-				textMeshProUGUI3.overflowMode = TextOverflowModes.Ellipsis;
-				TextMeshProUGUI textMeshProUGUI4 = Label(p, text + "_status", num, player.offline ? Lang.Tr("Offline") : (player.ready ? Lang.Tr("Ready") : Lang.Tr("Not Ready")), 20f, dim: false, 30f, wrap: false, Left + 830f, 144f);
-				textMeshProUGUI4.color = player.offline ? NewGameStyle.PERK_LOCKED : (player.ready ? NewGameStyle.TAG_POSITIVE : NewGameStyle.WARNING_DANGER);
-				if (player.offline)
-				{
-					textMeshProUGUI.color = NewGameStyle.PERK_LOCKED;
-					textMeshProUGUI2.color = NewGameStyle.PERK_LOCKED;
-					textMeshProUGUI3.color = NewGameStyle.PERK_LOCKED;
-				}
-				num += RowHeight;
+				Group = rectTransform.gameObject.AddComponent<CanvasGroup>()
+			};
+			lobbyRow.Status = NewGameUIElements.NewText(p.Frame, rectTransform, "status", StatusX, 0f, 140f, 30f, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.WARNING_DANGER, TextAlignmentOptions.MidlineLeft, wrap: false);
+			lobbyRow.Name = NewGameUIElements.NewText(p.Frame, rectTransform, "name", NameX, 0f, 330f, 30f, FontLoader.FontRole.Noto_Sans, 20f, NewGameStyle.START_WITH, TextAlignmentOptions.MidlineLeft, wrap: false);
+			lobbyRow.Name.overflowMode = TextOverflowModes.Ellipsis;
+			if (Editable(player, me))
+			{
+				lobbyRow.Trade = Cell(p, rectTransform, "tradecell", TradeX - 8f, TradeCell, Lobby.OnTradeCellClicked);
+				lobbyRow.Perks = Cell(p, rectTransform, "perkscell", PerksX - 8f, PerksCell, Lobby.OnPerksCellClicked);
+			}
+			else
+			{
+				lobbyRow.Trade = NewGameUIElements.NewRect(rectTransform, "trade", TradeX - 8f, -3f, TradeCell, 36f);
+				lobbyRow.Perks = NewGameUIElements.NewRect(rectTransform, "perks", PerksX - 8f, -3f, PerksCell, 36f);
+			}
+			lobbyRows.Add(lobbyRow);
+			num += RowHeight;
+		}
+	}
+
+	private static void DrawRow(Panel p, LobbyRow row, LobbyPlayer player, MsgLobby m, int me)
+	{
+		row.Group.alpha = player.offline ? 0.55f : 1f;
+		row.Name.text = Kit.Name(player.name) + ((player.id == me && me != 0) ? (" " + Lang.Tr("(you)")) : "");
+		row.Status.text = player.offline ? Lang.Tr("Offline") : (player.ready ? Lang.Tr("Ready") : Lang.Tr("Not Ready"));
+		row.Status.color = player.offline ? NewGameStyle.PERK_LOCKED : (player.ready ? NewGameStyle.TAG_POSITIVE : NewGameStyle.WARNING_DANGER);
+		string text = Lobby.TradeKey(player, m);
+		if (text != row.TradeShown)
+		{
+			row.TradeShown = text;
+			Clear(row.Trade);
+			DrawTrade(p, row.Trade, text);
+		}
+		string text2 = Lobby.PerksKey(player, m);
+		if (text2 != row.PerksShown)
+		{
+			row.PerksShown = text2;
+			Clear(row.Perks);
+			DrawPerks(p, row.Perks, player, text2);
+		}
+	}
+
+	/// Only what this code put in a cell; a plate keeps its own pieces.
+	private static void Clear(RectTransform cell)
+	{
+		for (int num = cell.childCount - 1; num >= 0; num--)
+		{
+			Transform child = cell.GetChild(num);
+			if (child.name.StartsWith("shown", StringComparison.Ordinal))
+			{
+				Object.Destroy(child.gameObject);
 			}
 		}
-		finally
+	}
+
+	/// A mark in a cell instead of an icon: "?" for a random choice, "-" for none.
+	private static void Mark(Panel p, RectTransform cell, string text, string tooltip, Color color)
+	{
+		TextMeshProUGUI textMeshProUGUI = NewGameUIElements.NewText(p.Frame, cell, "shown_mark", 8f, 2f, IconBox, IconBox, FontLoader.FontRole.Noto_Sans, 24f, color, TextAlignmentOptions.Center, wrap: false);
+		textMeshProUGUI.text = text;
+		textMeshProUGUI.raycastTarget = true;
+		NewGameUIElements.SetTooltip(textMeshProUGUI.gameObject, tooltip);
+	}
+
+	/// A pixel-art icon as big as fits the box, at whole steps when it grows; centred in it.
+	private static void Fit(Image image, float x, float y, float box)
+	{
+		if ((Object)(object)image.sprite == (Object)null)
 		{
-			p.Body = body;
+			return;
 		}
-		LobbyPlayer lobbyPlayer = m.players.FirstOrDefault((LobbyPlayer x) => x.id == me && me != 0);
-		ContinueSays(p, (host && LobbyNet.AllReady) ? Lang.Tr("Start") : ((lobbyPlayer != null && lobbyPlayer.ready) ? Lang.Tr("Unready") : Lang.Tr("Ready")));
+		float width = image.sprite.rect.width;
+		float height = image.sprite.rect.height;
+		float num = box / Mathf.Max(1f, Mathf.Max(width, height));
+		if (num >= 1f)
+		{
+			num = Mathf.Floor(num);
+		}
+		float num2 = width * num;
+		float num3 = height * num;
+		WildNetworkUI.SetRect(image.rectTransform, x + Mathf.Floor((box - num2) / 2f), y + Mathf.Floor((box - num3) / 2f), num2, num3);
+		image.preserveAspect = false;
+		image.type = Image.Type.Simple;
+	}
+
+	private static void DrawTrade(Panel p, RectTransform cell, string trade)
+	{
+		if (trade == Lobby.RandomKey)
+		{
+			Mark(p, cell, "?", Lang.Tr("Random"), NewGameStyle.BULLET);
+			return;
+		}
+		StartingScenario startingScenario = null;
+		if (Enum.TryParse<NewGameData.StartType>(trade ?? "", ignoreCase: true, out var result) && (int)result != 0)
+		{
+			startingScenario = StartingScenario.GetByStartType(result);
+		}
+		Sprite sprite = (startingScenario != null) ? TradeIcon(startingScenario) : null;
+		if ((Object)(object)sprite == (Object)null)
+		{
+			Mark(p, cell, "-", (startingScenario?.GetTitle() ?? trade) ?? "", NewGameStyle.DESCRIPTION);
+			return;
+		}
+		// The trade icons are dark: on the slot the game's trade strip draws them on.
+		CustomUIManager instance = CustomUIManager.Instance;
+		NewGameSpecializationFrame newGameSpecializationFrame = ((Object)(object)instance != (Object)null && (Object)(object)instance.newGameSpecializationPrefab != (Object)null) ? instance.newGameSpecializationPrefab.GetComponent<NewGameSpecializationFrame>() : null;
+		Sprite sprite2 = ((Object)(object)newGameSpecializationFrame != (Object)null) ? newGameSpecializationFrame.slotSelected : null;
+		Image image = NewGameUIElements.NewImage(cell, "shown_slot", 8f, 2f, IconBox, IconBox, sprite2, ((Object)(object)sprite2 != (Object)null) ? Color.white : NewGameStyle.DIFF_CHECKBOX_BG, raycast: true);
+		NewGameUIElements.SetTooltip(image.gameObject, startingScenario.GetTitle());
+		Image image2 = NewGameUIElements.NewImage(cell, "shown_icon", 8f, 2f, IconBox, IconBox, sprite, Color.white);
+		Fit(image2, 13f, 7f, IconBox - 10f);
+	}
+
+	private static void DrawPerks(Panel p, RectTransform cell, LobbyPlayer player, string key)
+	{
+		if (key == Lobby.RandomKey)
+		{
+			Mark(p, cell, "?", Lang.Tr("Random"), NewGameStyle.BULLET);
+			return;
+		}
+		List<StartingPerk> list = (player.perks ?? new List<string>()).Select(Systems.Perks.Def).Where((StartingPerk x) => x != null).ToList();
+		if (list.Count == 0)
+		{
+			Mark(p, cell, "-", Lang.Tr("No perks"), NewGameStyle.DESCRIPTION);
+			return;
+		}
+		// Up to nine side by side; more close up.
+		float num = Mathf.Min(IconBox + 4f, (PerksCell - 16f - IconBox) / Mathf.Max(1f, (float)(list.Count - 1)));
+		for (int i = 0; i < list.Count; i++)
+		{
+			StartingPerk startingPerk = list[i];
+			Image image = NewGameUIElements.NewImage(cell, "shown_perk" + i, 8f + (float)i * num, 2f, IconBox, IconBox, StartingPerkIconLoader.GetIcon(startingPerk), NewGameStyle.PerkColor(startingPerk.type), raycast: true);
+			Fit(image, 8f + (float)i * num, 2f, IconBox);
+			NewGameUIElements.SetTooltip(image.gameObject, startingPerk.GetLocalizedDisplayName());
+		}
 	}
 }
 
@@ -204,6 +387,9 @@ internal static class Lobby
 	private static bool closing;
 
 	internal static int Opened;
+
+	/// The host is asked whether to leave the lobby: the screen stays closed meanwhile.
+	internal static bool Held;
 
 	internal static bool Up => HostPanels.LobbyOpen;
 
@@ -223,44 +409,27 @@ internal static class Lobby
 		return string.IsNullOrEmpty(id) ? Lang.Tr("As saved") : id;
 	}
 
-	internal static string TradeText(LobbyPlayer p, MsgLobby m)
+	/// What a cell shows for a choice left to the draw.
+	internal const string RandomKey = "?";
+
+	/// What the row's trade cell shows: RandomKey, else the trade.
+	internal static string TradeKey(LobbyPlayer p, MsgLobby m)
 	{
 		if (!p.locked && (p.randomTrade || m.forceTrade))
 		{
-			return Lang.Tr("Random");
+			return RandomKey;
 		}
-		if (string.IsNullOrEmpty(p.trade))
-		{
-			return "-";
-		}
-		try
-		{
-			if (Enum.TryParse<NewGameData.StartType>(p.trade, ignoreCase: true, out var result))
-			{
-				string text = StartingScenario.GetByStartType(result)?.GetTitle();
-				if (!string.IsNullOrEmpty(text))
-				{
-					return text;
-				}
-			}
-		}
-		catch
-		{
-		}
-		return p.trade;
+		return p.trade ?? "";
 	}
 
-	internal static string PerksText(LobbyPlayer p, MsgLobby m)
+	/// What the row's perks cell shows: RandomKey, else the perks.
+	internal static string PerksKey(LobbyPlayer p, MsgLobby m)
 	{
 		if (!p.locked && (p.randomPerks || m.forcePerks))
 		{
-			return Lang.Tr("Random");
+			return RandomKey;
 		}
-		if (p.perks == null || p.perks.Count == 0)
-		{
-			return Lang.Tr("No perks");
-		}
-		return string.Join(", ", p.perks.Select(Perks.NameOfPerk));
+		return string.Join(",", p.perks ?? new List<string>());
 	}
 
 	/// The lobby's state changed: open, redraw or close the screen.
@@ -274,6 +443,10 @@ internal static class Lobby
 				Closed();
 				return;
 			}
+			if (Held)
+			{
+				return;
+			}
 			if (!Up)
 			{
 				HostPanels.OpenLobby(Pressed, WindowClosed);
@@ -281,6 +454,10 @@ internal static class Lobby
 				Log.Info("ui: the lobby is up (" + (LobbyNet.Hosting ? "host" : "player") + ")");
 			}
 			HostPanels.DrawLobby(view, LobbyNet.Me, LobbyNet.Hosting);
+			if (PickingDifficulty)
+			{
+				DifficultyLook(opened: false);
+			}
 			if (Picking.Length > 0)
 			{
 				LobbyPlayer mine = LobbyNet.Mine;
@@ -791,6 +968,8 @@ internal static class Lobby
 		NewGameData instance = NewGameData.Instance;
 		difficultyBefore = view.difficulty;
 		instance.difficultyId = view.difficulty;
+		instance.skipIntro = view.skipIntro;
+		introLocked = false;
 		PickingDifficulty = true;
 		HostPanels.LobbyShow(show: false);
 		NewGameDifficultyUI.Open();
@@ -807,11 +986,83 @@ internal static class Lobby
 		PickingDifficulty = false;
 		NewGameData instance = NewGameData.Instance;
 		string text = keep ? Difficulty.ResolveId(instance.difficultyId, instance.hardMode) : difficultyBefore;
+		bool flag = introLocked ? introChoice : instance.skipIntro;
+		introLocked = false;
 		instance.difficultyId = text;
 		LobbyNet.SetDifficulty(text);
+		if (keep)
+		{
+			LobbyNet.SetSkipIntro(flag);
+		}
 		HostPanels.LobbyShow(show: true);
 		Refresh();
-		Log.Info("ui: lobby: back from the difficulty screen (" + text + (keep ? ", chosen" : ", unchanged") + ")");
+		Log.Info("ui: lobby: back from the difficulty screen (" + text + (keep ? ", chosen" : ", unchanged") + "; skip intro " + LobbyNet.SkipsIntro(LobbyNet.View) + ")");
+	}
+
+	/// The host's own Skip intro while the difficulty screen is up; the screen shows it ticked while a trade forces it.
+	private static bool introChoice = true;
+
+	/// The screen's box is ticked and locked by the lobby's trades now.
+	private static bool introLocked;
+
+	private static readonly FieldInfo introForcedField = AccessTools.Field(typeof(NewGameDifficultyUI), "skipIntroForced");
+
+	private static readonly FieldInfo difficultyFrameField = AccessTools.Field(typeof(NewGameDifficultyUI), "frame");
+
+	private static readonly MethodInfo refreshOptions = AccessTools.Method(typeof(NewGameDifficultyUI), "RefreshOptions", Type.EmptyTypes, (Type[])null);
+
+	/// The difficulty screen is about to open (again, after the game's first-run question): its box holds the host's choice.
+	internal static void DifficultyOpening()
+	{
+		if (PickingDifficulty && !introLocked)
+		{
+			introChoice = NewGameData.Instance.skipIntro;
+		}
+	}
+
+	/// The difficulty screen opened from the lobby, or the lobby changed under it: Skip intro is the lobby's, ticked and
+	/// locked when a player's trade cannot play the intro; Start says Select.
+	internal static void DifficultyLook(bool opened)
+	{
+		if (!PickingDifficulty)
+		{
+			return;
+		}
+		try
+		{
+			NewGameData instance = NewGameData.Instance;
+			bool flag = LobbyNet.IntroForced(LobbyNet.View);
+			if (flag && !introLocked && !opened)
+			{
+				introChoice = instance.skipIntro;
+			}
+			instance.skipIntro = flag || ((opened || introLocked) ? introChoice : instance.skipIntro);
+			introLocked = flag;
+			introForcedField?.SetValue(null, flag);
+			if (difficultyFrameField?.GetValue(null) is NewGameDifficultyFrame)
+			{
+				refreshOptions?.Invoke(null, null);
+			}
+			SelectLabel();
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("ui: lobby: the difficulty screen's Skip intro threw: " + (ex.InnerException ?? ex).Message);
+		}
+	}
+
+	/// From the lobby the difficulty screen's Start only picks: it says Select (Continue still leads to a custom one).
+	internal static void SelectLabel()
+	{
+		if (!PickingDifficulty || !(difficultyFrameField?.GetValue(null) is NewGameDifficultyFrame newGameDifficultyFrame) || (Object)(object)newGameDifficultyFrame.continueLabel == (Object)null)
+		{
+			return;
+		}
+		Difficulty selected = NewGameDifficultyUI.Selected;
+		if (selected == null || selected.id != "custom")
+		{
+			newGameDifficultyFrame.continueLabel.text = Lang.Tr("Select");
+		}
 	}
 }
 
@@ -843,6 +1094,50 @@ internal static class LobbyDifficultyBackPatch
 		}
 		Lobby.DifficultyDone(keep: false);
 		return false;
+	}
+}
+
+/// The difficulty screen opened from the lobby: the lobby's Skip intro, and Select on its button.
+[HarmonyPatch(typeof(NewGameDifficultyUI), "Open")]
+internal static class LobbyDifficultyOpenPatch
+{
+	private static void Prefix()
+	{
+		Lobby.DifficultyOpening();
+	}
+
+	[HarmonyPriority(Priority.Low)]
+	private static void Postfix()
+	{
+		Lobby.DifficultyLook(opened: true);
+	}
+}
+
+/// Picking another difficulty plate puts the game's label back: from the lobby it says Select again.
+[HarmonyPatch]
+internal static class LobbyDifficultyLabelPatch
+{
+	private static readonly MethodBase target = AccessTools.Method(typeof(NewGameDifficultyUI), "RefreshContinueLabel", Type.EmptyTypes, (Type[])null);
+
+	private static bool Prepare()
+	{
+		return target != null;
+	}
+
+	private static MethodBase TargetMethod()
+	{
+		return target;
+	}
+
+	private static void Postfix()
+	{
+		try
+		{
+			Lobby.SelectLabel();
+		}
+		catch
+		{
+		}
 	}
 }
 
