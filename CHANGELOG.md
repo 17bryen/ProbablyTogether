@@ -7,18 +7,18 @@ All changes to Probably Together.
 Protocol 23. Every player needs it.
 
 ### Added
-- Versus runs: "New shop" on the host's list of shops offers co-op or versus. Every player runs a shop of their own in their own save,
+- Rival Shops runs: "New shop" on the host's list of shops offers Co-op or Rival Shops. Every player runs a shop of their own in their own save,
   with their own trade and perks on the host's difficulty.
-- Two ways to win a versus run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the
+- Two ways to win a Rival Shops run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the
   best score at the bedtime of a last day the host sets. A buyout race also ends on its last day, on score.
-- In a versus run the buyout costs the same for every shop on the same day, a player who joined late included.
-- The versus score counts what a shop has gained since its start: cash, owned items at half their value and contraband
+- In a Rival Shops run the buyout costs the same for every shop on the same day, a player who joined late included.
+- The Rival Shops score counts what a shop has gained since its start: cash, owned items at half their value and contraband
   at a quarter, less debt, less everything the shop started with at full value.
 - A board over the shop ranks every player, with each rival's day, trade, cash, stock, debt, reputation and state.
-- Versus bedtime: every shop goes to sleep together once all are ready, or when the host's bedtime timer runs out; a
+- Rival Shops bedtime: every shop goes to sleep together once all are ready, or when the host's bedtime timer runs out; a
   shop still open then is closed.
 - The host keeps a checked copy of every player's latest save.
-- The Fixer, in every player's phone book in a versus run, hires out jobs against a rival, each behind a standing with a
+- The Fixer, in every player's phone book in a Rival Shops run, hires out jobs against a rival, each behind a standing with a
   faction and a price: a vandal, a petty thief, a burglar or a crew (Black Market); a tip, a formal complaint or a
   watchlist (Security); a discount hunter, time-wasters or a poached regular (Lower Levels); false advertisement, a
   poached patron or a false informant (Upper Levels); a power cut or a raid (Revolution). The buyer pays up front.
@@ -26,31 +26,42 @@ Protocol 23. Every player needs it.
 - Stolen goods from a hired theft arrive on the buyer's counter at their next opening, marked stolen; insurance
   replaces them for the victim at their next opening, and an alarm, cartel protection or Alert can stop the thieves. Thieves never take a
   machine or a container. Insurance also replaces any mod a raid breaks.
-- When a run ends early in versus, the player can stop and keep their score on the board, or start their shop again
+- When a run ends early in Rival Shops, the player can stop and keep their score on the board, or start their shop again
   with the same trade and perks.
-- A player who rejoins a versus run gets their shop back from the host's copy if their own save is missing or differs.
-- Versus runs are on the host's list of shops with the co-op shops, each with its day, victory, players and whether it
+- A player who rejoins a Rival Shops run gets their shop back from the host's copy if their own save is missing or differs.
+- Rival Shops runs are on the host's list of shops with the co-op shops, each with its day, victory, players and whether it
   ended; an unfinished run continues from its entry, and any run can be deleted there.
 - On each shop's first day a go-between comes to the counter and leaves the fixer's number.
 - Customers sometimes gossip about rivals' doings; a shop hit by a fixer job may hear who ordered it from customers of a faction that likes it, from the second day on.
 - The morning after a fixer job, an information dealer offers the shop the name of whoever ordered it, for a price.
-  Information dealers in versus also sell intel on rivals: their figures, trade and perks, recent hires and open requests.
+  Information dealers in Rival Shops also sell intel on rivals: their figures, trade and perks, recent hires and open requests.
   A False informant job makes the next intel its target buys false.
-- In versus the city's market events are the same for every shop on the same lobby day.
+- In Rival Shops the city's market events are the same for every shop on the same lobby day.
 - With the Marketplace Requests upgrade, players can post requests on their PC board for rivals to fill. The offer and a
   daily tax are paid up front; the offer comes back if the request runs out, and the items reach the poster's counter.
-- A cheated customer in versus walks out for the rival their faction likes most, whether refunded or not, and for a week
+- A cheated customer in Rival Shops walks out for the rival their faction likes most, whether refunded or not, and for a week
   one customer of that faction a day goes there instead.
-- A Scoreboard tab on the calendar screen in versus lists each shop's cash, starting trade, perks, yesterday's profit
+- A Scoreboard tab on the calendar screen in Rival Shops lists each shop's cash, starting trade, perks, yesterday's profit
   and score.
-- A district mood in versus: feuds between shops push the district toward turmoil, good trade toward prosperity. While in turmoil
+- A district mood in Rival Shops: feuds between shops push the district toward turmoil, good trade toward prosperity. While in turmoil
   or prosperity, prices for every shop move each day by 10 to 25%, more the further the mood has gone; many thefts bring a crackdown, a run of raids makes the Revolution bolder. The
   city news in the morning report and the newspaper tells of it, never naming who hired the fixer.
-- Competing faction orders in versus: two opposed orders on every shop's request board; the first filled wins, the other
+- Competing faction orders in Rival Shops: two opposed orders on every shop's request board; the first filled wins, the other
   is called off, a market event follows and the news reports it.
 - Insider Trading (Upper Levels) and Outsider Trading (Lower Levels) at the fixer: a price surge or a boycott on goods
   chosen on the phone, starting two days later; the day before, a dealer offers the other shops the tip.
-- Random trade and Random perks work in versus runs: each player's own game draws for their shop, and For All Players
+- In Rival Shops every player plays on the host's difficulty without the difficulty screen, and endless mode is not offered.
+- A Rival Shops run has a shortest day (5 minutes unless the host sets it): the bedtime timer cannot end a day sooner than
+  that after its morning.
+- A shop started again after its run ended early starts on the lobby's current day, in its old save slot.
+- The fixer's parcel service, from day 1: a courier takes goods with your asking prices to a rival's next opening, where
+  they are offered like any seller's; what is not bought comes back the next day, for a cut of 15% (at least 50).
+- The co-op player list shows in Rival Shops too, with each player's status and a view-only look at their display case.
+  It can be dragged anywhere, and the bedtime timer and ready button now sit inside it instead of in a bar of their own.
+- Getting ready for the night goes through the sleeping bag menu in co-op and Rival Shops: End the night readies you, and
+  closing the menu takes it back.
+- Hosting, joining and continuing a multiplayer shop show the game's own fade to black, as loading a save does.
+- Random trade and Random perks work in Rival Shops runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
 ## 0.10.4 - 2026-12-17

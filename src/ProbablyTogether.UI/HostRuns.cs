@@ -195,7 +195,7 @@ internal static class HostRuns
 
 	private static string Title(Run run)
 	{
-		return (run.Name.Length > 0) ? run.Name : Lang.Tr("Versus run");
+		return (run.Name.Length > 0) ? run.Name : Lang.Tr("Rival Shops run");
 	}
 
 	private static string ModeLabel(Run run)
@@ -243,7 +243,7 @@ internal static class HostRuns
 			if ((Object)(object)textMeshProUGUI2 != (Object)null)
 			{
 				string text = (value.Days > 0) ? Lang.Trf("Day {0} of {1}", value.LobbyDay, value.Days) : Lang.Trf("Day {0}", value.LobbyDay);
-				textMeshProUGUI2.text = Lang.Tr("Versus") + " | " + text + ((value.Players.Count > 0) ? (" | " + string.Join(", ", value.Players)) : "");
+				textMeshProUGUI2.text = Lang.Tr("Rival Shops") + " | " + text + ((value.Players.Count > 0) ? (" | " + string.Join(", ", value.Players)) : "");
 			}
 			if ((Object)(object)textMeshProUGUI3 != (Object)null)
 			{
@@ -286,7 +286,7 @@ internal static class HostRuns
 		NewGameUIElements.PlayClick();
 		if (value.Ended)
 		{
-			Say(Lang.Tr("That versus run is over."));
+			Say(Lang.Tr("That Rival Shops run is over."));
 			return true;
 		}
 		string text = HostFlow.ContinueVersus(value.Folder);
@@ -326,7 +326,7 @@ internal static class HostRuns
 		catch (Exception ex)
 		{
 			Log.Warn("host: versus run '" + value.Name + "' could not be deleted: " + ex.Message);
-			Say(Lang.Tr("The versus run could not be deleted: ") + ex.Message);
+			Say(Lang.Tr("The Rival Shops run could not be deleted: ") + ex.Message);
 		}
 		return true;
 	}

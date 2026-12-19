@@ -585,7 +585,7 @@ public static class VersusRequests
 	{
 		if (!Net.Versus || Versus.Rules == null)
 		{
-			return Lang.Tr("Not in a versus run.");
+			return Lang.Tr("Not in a Rival Shops run.");
 		}
 		if (Versus.Ended)
 		{

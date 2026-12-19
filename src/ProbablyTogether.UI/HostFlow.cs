@@ -361,11 +361,11 @@ internal static class HostFlow
 		HostPanels.OpenMessage(ChoiceWindow, Lang.Tr("New shop"), new string[2]
 		{
 			Lang.Tr("Co-op: everyone plays in one shared shop."),
-			Lang.Tr("Versus: every player runs a shop of their own and races the others.")
+			Lang.Tr("Rival Shops: every player runs a shop of their own and races the others.")
 		}, -1, new HostPanels.Choice[2]
 		{
 			new HostPanels.Choice(Lang.Tr("Co-op"), NewShop),
-			new HostPanels.Choice(Lang.Tr("Versus"), NewVersus)
+			new HostPanels.Choice(Lang.Tr("Rival Shops"), NewVersus)
 		});
 		last = ChoiceWindow;
 		HookBack(ChoiceWindow);
@@ -493,7 +493,7 @@ internal static class HostFlow
 		string text2 = null;
 		if (string.IsNullOrEmpty(folder) || !File.Exists(folder + "/run.json"))
 		{
-			text2 = Lang.Tr("That versus run is no longer in the folder.");
+			text2 = Lang.Tr("That Rival Shops run is no longer in the folder.");
 		}
 		else if (!HostPanels.PortFree(port))
 		{

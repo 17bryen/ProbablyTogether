@@ -531,7 +531,7 @@ internal static partial class HostPanels
 	internal static void OpenVersus(VersusRules r, Action<VersusRules> onContinue)
 	{
 		Close(ref versus);
-		Panel p = Open(VersusWindow, Lang.Tr("New versus run"), delegate
+		Panel p = Open(VersusWindow, Lang.Tr("New Rival Shops run"), delegate
 		{
 			VersusContinue(onContinue);
 		});

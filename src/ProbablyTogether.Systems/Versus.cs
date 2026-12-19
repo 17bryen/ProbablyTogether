@@ -99,6 +99,9 @@ public sealed class VsRow
 
 	public string copyHash = "";
 
+	/// Rival Shops: the shop's display case, for the others' view-only look (VersusShowcase).
+	public List<VsShowItem> show = new List<VsShowItem>();
+
 	/// The score: cash, stock at half value and contraband at a quarter, less debt and the start.
 	public int Worth => cash + stock / 2 + contraband / 4 - debt - start;
 
@@ -146,6 +149,8 @@ public sealed class MsgVsStatus
 	public int saveDay;
 
 	public string saveHash = "";
+
+	public List<VsShowItem> show = new List<VsShowItem>();
 }
 
 public sealed class MsgVsBoard
@@ -558,7 +563,7 @@ public static class Versus
 			NewGameSpecializationUI.Open();
 			picking = true;
 			pickIdleSince = -1f;
-			ProbablyTogether.UI.Notices.Show(Lang.Trf("Versus run '{0}': pick your trade and perks for your own shop. The difficulty is the host's ({1}).", Rules.name, Rules.difficulty), "versus");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("Rival Shops run '{0}': pick your trade and perks for your own shop. The difficulty is the host's ({1}).", Rules.name, Rules.difficulty), "versus");
 			Log.Info("versus: the game's new-game screens are up for our own shop");
 		}
 		catch (Exception ex)
@@ -680,7 +685,7 @@ public static class Versus
 			Log.Info("versus: the link to the host is gone (" + why + "); our shop goes on as a game of its own");
 			if (shopUp)
 			{
-				ProbablyTogether.UI.Notices.Show(Lang.Tr("The versus host is gone. Your shop is your own save and carries on."), "versus");
+				ProbablyTogether.UI.Notices.Show(Lang.Tr("The Rival Shops host is gone. Your shop is your own save and carries on."), "versus");
 			}
 		}
 		picking = false;
@@ -839,18 +844,7 @@ public static class Versus
 	/// The shop scene, behind the menu's own fade to black when the menu is up, as the game's own start does.
 	private static void LoadShopScene()
 	{
-		MainMenuUIController instance = MainMenuUIController.Instance;
-		if (ProbablyTogether.UI.Ui.AtMenu && (Object)(object)instance != (Object)null)
-		{
-			instance.StartBlackscreenSequence(playFullSequence: false, delegate
-			{
-				EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-				SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
-			});
-			return;
-		}
-		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+		Game.LoadShopScene();
 	}
 
 	/// Loads this copy's shop from its save in the run's folder.
@@ -1432,6 +1426,7 @@ public static class Versus
 		msgVsStatus.pnlToday = store.playerCash - dayStartCash;
 		msgVsStatus.pnlYesterday = pnlYesterday;
 		msgVsStatus.state = LocalState(store);
+		msgVsStatus.show = VersusShowcase.Current();
 		return msgVsStatus;
 	}
 
@@ -1669,6 +1664,7 @@ public static class Versus
 		value.perks = m.perks ?? new List<string>();
 		value.pnlToday = m.pnlToday;
 		value.pnlYesterday = m.pnlYesterday;
+		value.show = m.show ?? new List<VsShowItem>();
 		if (value.state != "closed" && value.ready && !NightAllowed)
 		{
 			value.ready = false;
@@ -1938,7 +1934,7 @@ public static class Versus
 		VsRow vsRow = board.FirstOrDefault();
 		if (vsRow != null)
 		{
-			ProbablyTogether.UI.Notices.Show(Lang.Trf("The versus run is over. {0} wins with {1}.", vsRow.name, vsRow.Worth.ToString(CultureInfo.InvariantCulture)), "versus");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("The Rival Shops run is over. {0} wins with {1}.", vsRow.name, vsRow.Worth.ToString(CultureInfo.InvariantCulture)), "versus");
 		}
 	}
 
