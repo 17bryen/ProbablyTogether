@@ -31,11 +31,22 @@ internal static partial class HostPanels
 
 	private const float PerksX = Left + 630f;
 
-	private const float TradeCell = 118f;
+	private const float TradeCell = 120f;
 
-	private const float PerksCell = 352f;
+	private const float PerksCell = 344f;
 
 	private const float IconBox = 32f;
+
+	/// The trade icons are 19 px: twice that.
+	private const float TradeIconBox = 38f;
+
+	/// The gap between perk icons: the perk screen's 12 between its 64 slots, at the table's half size.
+	private const float IconGap = 6f;
+
+	/// The game's own perk tooltip, made for the lobby screen; the trade's shows in it too.
+	private static NewGamePerkTooltip lobbyTip;
+
+	private static readonly FieldInfo tipCost = AccessTools.Field(typeof(NewGamePerkTooltip), "costText");
 
 	/// One row of the table and what its cells show now.
 	private sealed class LobbyRow
@@ -53,6 +64,11 @@ internal static partial class HostPanels
 		public string TradeShown;
 
 		public string PerksShown;
+
+		/// The trade and perks cells' clicks, for the player's own row; null for the others.
+		public Action TradeClick;
+
+		public Action PerksClick;
 	}
 
 	private static Panel lobby;
@@ -93,10 +109,11 @@ internal static partial class HostPanels
 		Rule(p, "rule1", 236f);
 		Label(p, "hstatus", 252f, Lang.Tr("Status"), 18f, dim: true, 30f, wrap: false, StatusX, 140f);
 		Label(p, "hname", 252f, Lang.Tr("Player"), 18f, dim: true, 30f, wrap: false, NameX, 330f);
-		Label(p, "htrade", 252f, Lang.Tr("Trade"), 18f, dim: true, 30f, wrap: false, TradeX, 120f);
+		Label(p, "htrade", 252f, Lang.Tr("Trade"), 18f, dim: true, 30f, wrap: false, TradeX, TradeCell).alignment = TextAlignmentOptions.Midline;
 		Label(p, "hperks", 252f, Lang.Tr("Perks"), 18f, dim: true, 30f, wrap: false, PerksX, 344f);
 		lobbyForced = Label(p, "forced", 640f, "", 18f, dim: true, 120f, wrap: true);
 		lobbyForced.color = NewGameStyle.WARNING;
+		lobbyTip = NewGamePerkTooltip.Create(p.Frame, p.Window.root.transform, null);
 		p.Window.onClose = delegate
 		{
 			if (lobby == p)
@@ -116,25 +133,120 @@ internal static partial class HostPanels
 		lobbyRows.Clear();
 	}
 
-	/// A field plate under a cell of the table: a click on it, or on what it shows, runs the action.
-	/// Returns the plate; what the cell shows goes in it.
-	private static RectTransform Cell(Panel p, RectTransform parent, string name, float x, float width, Action onClick)
+	/// An invisible hit area over a cell of the table: a click on it, or on what it shows, runs the action,
+	/// and a hover lights a thin line under what it shows. Returns the area; what the cell shows goes in it.
+	private static RectTransform Cell(RectTransform parent, string name, float x, float width, Action onClick)
 	{
-		Image image = FieldPlate(p, parent, name, x, -3f, width, 36f);
-		Button button = image.gameObject.AddComponent<Button>();
-		button.targetGraphic = image;
-		ColorBlock colors = button.colors;
-		colors.highlightedColor = new Color(1.6f, 1.6f, 1.6f, 1f);
-		// The cell stays as it was once its screen closes, not in the clicked button's look.
-		colors.selectedColor = colors.normalColor;
-		colors.colorMultiplier = 2f;
-		button.colors = colors;
-		button.onClick.AddListener(delegate
+		Image image = NewGameUIElements.NewImage(parent, name, x, -3f, width, 36f, null, Color.clear, raycast: true);
+		Image cue = NewGameUIElements.NewImage(image.rectTransform, "cue", 0f, 35f, width, 1f, null, NewGameStyle.DIFF_CHECKBOX_BORDER_HOVER);
+		cue.gameObject.SetActive(false);
+		WildNetworkSlot wildNetworkSlot = image.gameObject.AddComponent<WildNetworkSlot>();
+		wildNetworkSlot.id = name;
+		wildNetworkSlot.onClick = delegate
+		{
+			onClick();
+		};
+		wildNetworkSlot.onHover = delegate(string _, bool entering)
+		{
+			if ((Object)(object)cue != (Object)null)
+			{
+				cue.gameObject.SetActive(entering);
+			}
+		};
+		return image.rectTransform;
+	}
+
+	/// The cell's click, as a cell's own icons pass it on: they catch the click before the cell.
+	private static Action Clicks(Action onClick)
+	{
+		return delegate
 		{
 			NewGameUIElements.PlayClick();
 			onClick();
-		});
-		return image.rectTransform;
+		};
+	}
+
+	/// The hover line spans what the cell shows, from x for width.
+	private static void Cue(RectTransform cell, float x, float width)
+	{
+		Transform transform = cell.Find("cue");
+		if ((Object)(object)transform != (Object)null)
+		{
+			WildNetworkUI.SetRect((RectTransform)transform, x, 35f, width, 1f);
+		}
+	}
+
+	/// A hover over a shown icon: the game's perk tooltip, and the cell's click.
+	private static void Hover(GameObject target, Action onClick, Action show)
+	{
+		WildNetworkSlot wildNetworkSlot = target.AddComponent<WildNetworkSlot>();
+		wildNetworkSlot.id = target.name;
+		wildNetworkSlot.onClick = delegate
+		{
+			onClick?.Invoke();
+		};
+		wildNetworkSlot.onHover = delegate(string _, bool entering)
+		{
+			if (entering)
+			{
+				show();
+			}
+			else
+			{
+				HideTip();
+			}
+		};
+	}
+
+	/// Shows the perk tooltip for perk; cost, if given, takes the place of its point cost, in color.
+	private static void ShowTip(StartingPerk perk, string cost, Color color)
+	{
+		if ((Object)(object)lobbyTip == (Object)null || perk == null)
+		{
+			return;
+		}
+		lobbyTip.Show(perk, null);
+		TextMeshProUGUI textMeshProUGUI = tipCost?.GetValue(lobbyTip) as TextMeshProUGUI;
+		if ((Object)(object)textMeshProUGUI != (Object)null)
+		{
+			if (cost != null)
+			{
+				textMeshProUGUI.text = cost;
+			}
+			textMeshProUGUI.color = color;
+		}
+	}
+
+	private static void HideTip()
+	{
+		if ((Object)(object)lobbyTip != (Object)null)
+		{
+			lobbyTip.Hide();
+		}
+	}
+
+	/// A trade in the perk tooltip's frame: its title, its tag where the cost goes, then its description
+	/// and what it starts with, a bullet each, as the trade screen lists them.
+	private static void ShowTradeTip(StartingScenario scenario)
+	{
+		List<string> list = new List<string>();
+		string tag = "";
+		try
+		{
+			list.Add(scenario.GetDescription() ?? "");
+			list.AddRange(scenario.GetStartWith() ?? new List<string>());
+			tag = scenario.GetTag() ?? "";
+		}
+		catch
+		{
+		}
+		StartingPerk perk = new StartingPerk
+		{
+			id = "bellun_probably_together_trade_" + scenario.id,
+			rawName = scenario.GetTitle(),
+			rawDescription = string.Join("\n", list.Select((string x) => (x ?? "").Replace('\n', ' ')))
+		};
+		ShowTip(perk, tag, NewGameStyle.TagColor(scenario.tagTone));
 	}
 
 	internal static void CloseLobby()
@@ -155,6 +267,7 @@ internal static partial class HostPanels
 		}
 		else
 		{
+			HideTip();
 			lobby.Window.Hide();
 		}
 	}
@@ -245,13 +358,15 @@ internal static partial class HostPanels
 			lobbyRow.Name.overflowMode = TextOverflowModes.Ellipsis;
 			if (Editable(player, me))
 			{
-				lobbyRow.Trade = Cell(p, rectTransform, "tradecell", TradeX - 8f, TradeCell, Lobby.OnTradeCellClicked);
-				lobbyRow.Perks = Cell(p, rectTransform, "perkscell", PerksX - 8f, PerksCell, Lobby.OnPerksCellClicked);
+				lobbyRow.TradeClick = Clicks(Lobby.OnTradeCellClicked);
+				lobbyRow.PerksClick = Clicks(Lobby.OnPerksCellClicked);
+				lobbyRow.Trade = Cell(rectTransform, "tradecell", TradeX, TradeCell, lobbyRow.TradeClick);
+				lobbyRow.Perks = Cell(rectTransform, "perkscell", PerksX, PerksCell, lobbyRow.PerksClick);
 			}
 			else
 			{
-				lobbyRow.Trade = NewGameUIElements.NewRect(rectTransform, "trade", TradeX - 8f, -3f, TradeCell, 36f);
-				lobbyRow.Perks = NewGameUIElements.NewRect(rectTransform, "perks", PerksX - 8f, -3f, PerksCell, 36f);
+				lobbyRow.Trade = NewGameUIElements.NewRect(rectTransform, "trade", TradeX, -3f, TradeCell, 36f);
+				lobbyRow.Perks = NewGameUIElements.NewRect(rectTransform, "perks", PerksX, -3f, PerksCell, 36f);
 			}
 			lobbyRows.Add(lobbyRow);
 			num += RowHeight;
@@ -269,18 +384,18 @@ internal static partial class HostPanels
 		{
 			row.TradeShown = text;
 			Clear(row.Trade);
-			DrawTrade(p, row.Trade, text);
+			DrawTrade(p, row, text);
 		}
 		string text2 = Lobby.PerksKey(player, m);
 		if (text2 != row.PerksShown)
 		{
 			row.PerksShown = text2;
 			Clear(row.Perks);
-			DrawPerks(p, row.Perks, player, text2);
+			DrawPerks(p, row, player, text2);
 		}
 	}
 
-	/// Only what this code put in a cell; a plate keeps its own pieces.
+	/// Only what this code put in a cell; the hover line stays.
 	private static void Clear(RectTransform cell)
 	{
 		for (int num = cell.childCount - 1; num >= 0; num--)
@@ -293,13 +408,14 @@ internal static partial class HostPanels
 		}
 	}
 
-	/// A mark in a cell instead of an icon: "?" for a random choice, "-" for none.
-	private static void Mark(Panel p, RectTransform cell, string text, string tooltip, Color color)
+	/// A mark in a cell instead of an icon, at x: "?" for a random choice, "-" for none.
+	private static void Mark(Panel p, RectTransform cell, float x, string text, string tooltip, Color color)
 	{
-		TextMeshProUGUI textMeshProUGUI = NewGameUIElements.NewText(p.Frame, cell, "shown_mark", 8f, 2f, IconBox, IconBox, FontLoader.FontRole.Noto_Sans, 24f, color, TextAlignmentOptions.Center, wrap: false);
+		TextMeshProUGUI textMeshProUGUI = NewGameUIElements.NewText(p.Frame, cell, "shown_mark", x, 2f, IconBox, IconBox, FontLoader.FontRole.Noto_Sans, 24f, color, TextAlignmentOptions.Center, wrap: false);
 		textMeshProUGUI.text = text;
 		textMeshProUGUI.raycastTarget = true;
 		NewGameUIElements.SetTooltip(textMeshProUGUI.gameObject, tooltip);
+		Cue(cell, x, IconBox);
 	}
 
 	/// A pixel-art icon as big as fits the box, at whole steps when it grows; centred in it.
@@ -323,11 +439,69 @@ internal static partial class HostPanels
 		image.type = Image.Type.Simple;
 	}
 
-	private static void DrawTrade(Panel p, RectTransform cell, string trade)
+	private static readonly Dictionary<Sprite, Sprite> lightIcons = new Dictionary<Sprite, Sprite>();
+
+	/// Trade icons are dark shapes made for the trade strip's light slot: a copy of the shape in the panel's light ink.
+	private static Sprite LightIcon(Sprite sprite)
 	{
+		if ((Object)(object)sprite == (Object)null)
+		{
+			return null;
+		}
+		if (lightIcons.TryGetValue(sprite, out var value) && (Object)(object)value != (Object)null)
+		{
+			return value;
+		}
+		Sprite sprite2 = sprite;
+		RenderTexture active = RenderTexture.active;
+		RenderTexture temporary = null;
+		try
+		{
+			Texture2D texture = sprite.texture;
+			temporary = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
+			Graphics.Blit(texture, temporary);
+			RenderTexture.active = temporary;
+			Rect textureRect = sprite.textureRect;
+			int num = Mathf.RoundToInt(textureRect.width);
+			int num2 = Mathf.RoundToInt(textureRect.height);
+			Texture2D texture2D = new Texture2D(num, num2, TextureFormat.RGBA32, mipChain: false);
+			texture2D.ReadPixels(new Rect(textureRect.x, textureRect.y, num, num2), 0, 0);
+			Color[] pixels = texture2D.GetPixels();
+			Color sTART_WITH = NewGameStyle.START_WITH;
+			for (int i = 0; i < pixels.Length; i++)
+			{
+				pixels[i] = new Color(sTART_WITH.r, sTART_WITH.g, sTART_WITH.b, pixels[i].a);
+			}
+			texture2D.SetPixels(pixels);
+			texture2D.filterMode = FilterMode.Point;
+			texture2D.Apply();
+			sprite2 = Sprite.Create(texture2D, new Rect(0f, 0f, num, num2), new Vector2(0.5f, 0.5f), sprite.pixelsPerUnit);
+			sprite2.name = sprite.name + "_light";
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("ui: lobby: the trade icon could not be lightened: " + ex.Message);
+		}
+		finally
+		{
+			RenderTexture.active = active;
+			if ((Object)(object)temporary != (Object)null)
+			{
+				RenderTexture.ReleaseTemporary(temporary);
+			}
+		}
+		lightIcons[sprite] = sprite2;
+		return sprite2;
+	}
+
+	/// The one trade icon, centred in the column under its header, raw as the trade strip draws it.
+	private static void DrawTrade(Panel p, LobbyRow row, string trade)
+	{
+		RectTransform cell = row.Trade;
+		float num = Mathf.Floor((TradeCell - IconBox) / 2f);
 		if (trade == Lobby.RandomKey)
 		{
-			Mark(p, cell, "?", Lang.Tr("Random"), NewGameStyle.BULLET);
+			Mark(p, cell, num, "?", Lang.Tr("Random"), NewGameStyle.BULLET);
 			return;
 		}
 		StartingScenario startingScenario = null;
@@ -335,44 +509,55 @@ internal static partial class HostPanels
 		{
 			startingScenario = StartingScenario.GetByStartType(result);
 		}
-		Sprite sprite = (startingScenario != null) ? TradeIcon(startingScenario) : null;
+		// The load screen's trade icon reads on a dark panel; the trade strip's needs its light slot.
+		Sprite sprite = (startingScenario != null && (Object)(object)IconProvider.Instance != (Object)null) ? IconProvider.Instance.GetIcon(result, startingScenario.id) : null;
+		if ((Object)(object)sprite == (Object)null && startingScenario != null)
+		{
+			sprite = TradeIcon(startingScenario);
+		}
 		if ((Object)(object)sprite == (Object)null)
 		{
-			Mark(p, cell, "-", (startingScenario?.GetTitle() ?? trade) ?? "", NewGameStyle.DESCRIPTION);
+			Mark(p, cell, num, "-", (startingScenario?.GetTitle() ?? trade) ?? "", NewGameStyle.DESCRIPTION);
 			return;
 		}
-		// The trade icons are dark: on the slot the game's trade strip draws them on.
-		CustomUIManager instance = CustomUIManager.Instance;
-		NewGameSpecializationFrame newGameSpecializationFrame = ((Object)(object)instance != (Object)null && (Object)(object)instance.newGameSpecializationPrefab != (Object)null) ? instance.newGameSpecializationPrefab.GetComponent<NewGameSpecializationFrame>() : null;
-		Sprite sprite2 = ((Object)(object)newGameSpecializationFrame != (Object)null) ? newGameSpecializationFrame.slotSelected : null;
-		Image image = NewGameUIElements.NewImage(cell, "shown_slot", 8f, 2f, IconBox, IconBox, sprite2, ((Object)(object)sprite2 != (Object)null) ? Color.white : NewGameStyle.DIFF_CHECKBOX_BG, raycast: true);
-		NewGameUIElements.SetTooltip(image.gameObject, startingScenario.GetTitle());
-		Image image2 = NewGameUIElements.NewImage(cell, "shown_icon", 8f, 2f, IconBox, IconBox, sprite, Color.white);
-		Fit(image2, 13f, 7f, IconBox - 10f);
+		float num2 = Mathf.Floor((TradeCell - TradeIconBox) / 2f);
+		Image image = NewGameUIElements.NewImage(cell, "shown_icon", num2, -1f, TradeIconBox, TradeIconBox, LightIcon(sprite), Color.white, raycast: true);
+		Fit(image, num2, -1f, TradeIconBox);
+		Hover(image.gameObject, row.TradeClick, delegate
+		{
+			ShowTradeTip(startingScenario);
+		});
+		Cue(cell, num, IconBox);
 	}
 
-	private static void DrawPerks(Panel p, RectTransform cell, LobbyPlayer player, string key)
+	/// The perk icons in a row, spaced as on the perk screen and tinted as it tints them; closer only if they don't fit.
+	private static void DrawPerks(Panel p, LobbyRow row, LobbyPlayer player, string key)
 	{
+		RectTransform cell = row.Perks;
 		if (key == Lobby.RandomKey)
 		{
-			Mark(p, cell, "?", Lang.Tr("Random"), NewGameStyle.BULLET);
+			Mark(p, cell, 0f, "?", Lang.Tr("Random"), NewGameStyle.BULLET);
 			return;
 		}
 		List<StartingPerk> list = (player.perks ?? new List<string>()).Select(Systems.Perks.Def).Where((StartingPerk x) => x != null).ToList();
 		if (list.Count == 0)
 		{
-			Mark(p, cell, "-", Lang.Tr("No perks"), NewGameStyle.DESCRIPTION);
+			Mark(p, cell, 0f, "-", Lang.Tr("No perks"), NewGameStyle.DESCRIPTION);
 			return;
 		}
-		// Up to nine side by side; more close up.
-		float num = Mathf.Min(IconBox + 4f, (PerksCell - 16f - IconBox) / Mathf.Max(1f, (float)(list.Count - 1)));
+		float num = Mathf.Min(IconBox + IconGap, (PerksCell - IconBox) / Mathf.Max(1f, (float)(list.Count - 1)));
 		for (int i = 0; i < list.Count; i++)
 		{
 			StartingPerk startingPerk = list[i];
-			Image image = NewGameUIElements.NewImage(cell, "shown_perk" + i, 8f + (float)i * num, 2f, IconBox, IconBox, StartingPerkIconLoader.GetIcon(startingPerk), NewGameStyle.PerkColor(startingPerk.type), raycast: true);
-			Fit(image, 8f + (float)i * num, 2f, IconBox);
-			NewGameUIElements.SetTooltip(image.gameObject, startingPerk.GetLocalizedDisplayName());
+			float x = Mathf.Floor((float)i * num);
+			Image image = NewGameUIElements.NewImage(cell, "shown_perk" + i, x, 2f, IconBox, IconBox, StartingPerkIconLoader.GetIcon(startingPerk), NewGameStyle.PerkColor(startingPerk.type), raycast: true);
+			Fit(image, x, 2f, IconBox);
+			Hover(image.gameObject, row.PerksClick, delegate
+			{
+				ShowTip(startingPerk, null, NewGameStyle.PERK_TOOLTIP_COST);
+			});
 		}
+		Cue(cell, 0f, Mathf.Floor((float)(list.Count - 1) * num) + IconBox);
 	}
 }
 
