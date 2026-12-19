@@ -109,6 +109,23 @@ internal static class Game
 		SceneManager.LoadScene("EmporiumMenu", (LoadSceneMode)0);
 	}
 
+	/// The shop scene, behind the menu's own fade to black when the menu is up, as the game's own start and load do.
+	internal static void LoadShopScene()
+	{
+		MainMenuUIController instance = MainMenuUIController.Instance;
+		if ((Object)(object)instance != (Object)null && instance.isActiveAndEnabled && SceneManager.GetActiveScene().name == "EmporiumMenu")
+		{
+			instance.StartBlackscreenSequence(playFullSequence: false, delegate
+			{
+				EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
+				SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+			});
+			return;
+		}
+		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
+		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+	}
+
 	internal static void ResetShopStatics()
 	{
 		try

@@ -795,8 +795,7 @@ public static class Snapshot
 				}
 				Game.ResetShopStatics();
 			}
-			EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-			SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+			Game.LoadShopScene();
 		}
 		else if (Game.ShopLoaded && Game.Store.saveSlotId == 990077)
 		{

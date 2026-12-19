@@ -523,8 +523,7 @@ internal static class ServerMode
 		loadStartMs = Clock.Ms;
 		loadStartFrame = Time.frameCount;
 		shopFrames = 0;
-		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+		Game.LoadShopScene();
 	}
 
 	private static void ShopUp()
