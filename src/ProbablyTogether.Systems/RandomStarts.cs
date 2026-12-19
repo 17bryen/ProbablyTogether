@@ -95,17 +95,22 @@ public static class RandomStarts
 		return text;
 	}
 
+	/// Bots only: these perks lead every shuffle of the draw, when this player may take them.
+	internal static List<string> ForceFirst;
+
 	/// A set the game's perk screen would accept: within 3 points and the slots, no two that exclude each other,
 	/// none locked for this player. Aims for exactly 3 points with good and bad perks mixed.
+	/// A perk that adds slots (the game's maxSlot: Colorful Character, Specialist) has the set fill every slot.
 	internal static List<string> DrawPerks(int seat, Func<string, string> lockOf)
 	{
 		Random random = Dice(seat);
 		List<string> list = Perks.Known.Where((string id) => Perks.Def(id) != null && lockOf(id) == null).OrderBy((string id) => id, StringComparer.Ordinal).ToList();
+		List<string> first = (ForceFirst ?? new List<string>()).Where(list.Contains).ToList();
 		List<string> list2 = null;
 		int num = int.MinValue;
 		for (int i = 0; i < 400; i++)
 		{
-			List<string> list3 = list.OrderBy((string _) => random.Next()).ToList();
+			List<string> list3 = first.Concat(list.Except(first).OrderBy((string _) => random.Next())).ToList();
 			int num2 = random.Next(2, 5);
 			List<string> list4 = new List<string>();
 			foreach (string id in list3)
@@ -119,11 +124,15 @@ public static class RandomStarts
 					continue;
 				}
 				StartingPerk startingPerk = Perks.Def(id);
+				if (list4.Count + 1 >= num2 && startingPerk.maxSlot == 0 && Perks.Points(list4) + startingPerk.cost > 3)
+				{
+					// The last slot takes a perk that keeps the set within 3 points.
+					continue;
+				}
 				list4.Add(id);
 				if (startingPerk.maxSlot > 0)
 				{
-					// Colorful Character's slots may be filled with more perks.
-					num2 += random.Next(1, startingPerk.maxSlot + 1);
+					num2 = Perks.Slots(list4);
 				}
 			}
 			int num3 = Perks.Points(list4);

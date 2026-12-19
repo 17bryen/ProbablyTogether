@@ -63,6 +63,10 @@ public sealed class RandomStartsH : RandomStartsBase
 
 	private int mixed;
 
+	private int unfilled = -1;
+
+	private List<string> forced;
+
 	public override string Name => "rs-h";
 
 	public override BotRole Role => BotRole.Any;
@@ -90,6 +94,7 @@ public sealed class RandomStartsH : RandomStartsBase
 			int num2 = 0;
 			int num3 = 0;
 			int num4 = 0;
+			int num5 = 0;
 			for (int i = 0; i < 300; i++)
 			{
 				List<string> list = RandomStarts.DrawPerks(3, (string id) => Perks.LockReason(3, id));
@@ -109,12 +114,48 @@ public sealed class RandomStartsH : RandomStartsBase
 				{
 					num4++;
 				}
+				if (list.Any((string id) => Perks.Def(id).maxSlot > 0) && list.Count != Perks.Slots(list))
+				{
+					num5++;
+				}
 			}
 			invalid = num;
 			mixed = num2;
-			return "invalid " + num + ", three points mixed " + num2 + ", with colorful character " + num3 + ", more than four perks " + num4;
+			unfilled = num5;
+			return "invalid " + num + ", three points mixed " + num2 + ", with colorful character " + num3 + ", more than four perks " + num4 + ", extra slots left empty " + num5;
 		});
 		Check("every-draw-is-a-valid-pick", () => invalid == 0, () => invalid + " of 300 not valid");
+		Check("a-draw-with-extra-slots-fills-them", () => unfilled == 0, () => unfilled + " of 300 left slots empty");
+		Do("the-dice-with-specialist-first", delegate
+		{
+			// No locks: the founder may hold Specialist, which would keep it from seat 3.
+			forced = new List<string>();
+			try
+			{
+				foreach (string[] lead in new string[2][]
+				{
+					new string[1] { "specialist" },
+					new string[2] { "specialist", "colorful_character" }
+				})
+				{
+					RandomStarts.ForceFirst = lead.ToList();
+					for (int j = 0; j < 40; j++)
+					{
+						List<string> list2 = RandomStarts.DrawPerks(3, (string _) => null);
+						if (!Valid(list2) || lead.Any((string id) => !list2.Contains(id)) || list2.Count != Perks.Slots(list2))
+						{
+							forced.Add("[" + string.Join(",", list2) + "] " + Perks.Points(list2) + " pt, " + list2.Count + " of " + Perks.Slots(list2));
+						}
+					}
+				}
+			}
+			finally
+			{
+				RandomStarts.ForceFirst = null;
+			}
+			return forced.Count + " of 80 short";
+		});
+		Check("a-draw-with-specialist-fills-every-slot", () => forced != null && forced.Count == 0, () => (forced != null) ? string.Join("; ", forced.Take(3)) : "not drawn");
 		Check("nearly-every-draw-spends-three-points-good-and-bad", () => mixed >= 270, () => mixed + " of 300");
 		Check("rock-bottom-and-apprentice-can-always-be-dealt", () => RandomStarts.TradePool().Contains("ROCK_BOTTOM") && RandomStarts.TradePool().Contains("APPRENTICE"), () => string.Join(",", RandomStarts.TradePool()));
 		// The joining player: refused a hand pick, then dealt both.
