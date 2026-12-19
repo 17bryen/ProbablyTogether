@@ -138,13 +138,21 @@ public static class VersusFixerIntro
 			Log.Info("versus: the fixer's go-between is at our counter");
 		};
 		string displayName = storeClient.displayName;
-		storeClient.mainDialogue.SetText(displayName, Lang.Tr("Relax, I'm not here to buy. I'm here with a message.")).NextDialogue().SetText(displayName, Lang.Tr("You're not the only shop in this race. Other shopkeepers are out there right now, counting every credit and hoping you run dry first."))
+		storeClient.mainDialogue.SetText(displayName, Lang.Tr("Relax, I'm not here to buy.")).NextDialogue().SetText(displayName, Lang.Tr("I'm here with a message."))
 			.NextDialogue()
-			.SetText(displayName, Lang.Tr("The person I run for is a fixer. For a price, they can make a rival's day a lot worse: a break-in, a visit from Security, customers who never show up."))
+			.SetText(displayName, Lang.Tr("You're not the only shop in this race."))
+			.NextDialogue()
+			.SetText(displayName, Lang.Tr("Other shopkeepers are out there right now, counting every credit and hoping you run dry first."))
+			.NextDialogue()
+			.SetText(displayName, Lang.Tr("The person I run for is a fixer."))
+			.NextDialogue()
+			.SetText(displayName, Lang.Tr("For a price, they can make a rival's day a lot worse: a break-in, a visit from Security, customers who never show up."))
 			.NextDialogue()
 			.SetText(displayName, Lang.Tr("Your rivals can call them too, so don't get comfortable."))
 			.NextDialogue()
-			.SetText(displayName, Lang.Trf("Here's the number: {0}. It's in your phone book now. Bring cash when you call.", VersusFixerPhone.Number))
+			.SetText(displayName, Lang.Trf("Here's the number: {0}.", VersusFixerPhone.Number))
+			.NextDialogue()
+			.SetText(displayName, Lang.Tr("It's in your phone book now, so bring cash when you call."))
 			.SetEndAction(delegate
 			{
 				Finish();

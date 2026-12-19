@@ -582,25 +582,26 @@ public static class VersusGossip
 		forced = false;
 		linesToday++;
 		LinesSpoken++;
-		LastLine = text;
+		LastLine = VersusTalk.Flat(text);
 		if (flag2)
 		{
 			HitLinesSpoken++;
-			LastHitLine = text;
+			LastHitLine = LastLine;
 		}
 		Prepend(c, text);
-		Log.Info("versus: " + c.identifier + " opens with gossip" + (flag ? " (forced)" : "") + ": \"" + text + "\"");
+		Log.Info("versus: " + c.identifier + " opens with gossip" + (flag ? " (forced)" : "") + ": \"" + LastLine + "\"");
 	}
 
 	private static void Prepend(StoreClient c, string line)
 	{
 		Dialogue mainDialogue = c.mainDialogue;
 		Dialogue head = new Dialogue();
-		head.SetText(mainDialogue.title ?? c.displayName, line);
 		head.portrait = mainDialogue.portrait;
 		head.priority = mainDialogue.priority;
 		head.SetNextDialogue(mainDialogue);
 		head.isMainDialog = mainDialogue.isMainDialog;
+		// One bubble a sentence; the last one leads into the customer's own first line.
+		VersusTalk.Say(head, mainDialogue.title ?? c.displayName, line);
 		head.startAction = delegate
 		{
 			if (c.mainDialogue == head)
@@ -724,7 +725,7 @@ public static class VersusGossip
 		tradeSaid[vsRow.player] = lobbyDay;
 		string text = Who(vsRow.name);
 		string text2 = Trade(vsRow.spec);
-		return Pick(Lang.Trf("You know that shopkeeper {0}? Runs {1} down the way. Folks say they know their trade. Anyway...", text, text2), Lang.Trf("Ever been to {0}'s place? It's {1}. They seem to be doing all right for themselves. Anyway...", text, text2));
+		return Pick(VersusTalk.Join(Lang.Trf("You know that shopkeeper {0}?", text), Lang.Trf("They run {0} down the way.", text2), Lang.Tr("Folks say they know their trade. Anyway...")), VersusTalk.Join(Lang.Trf("Ever been to {0}'s place?", text), Lang.Trf("It's {0}, and they seem to be doing all right for themselves. Anyway...", text2)));
 	}
 
 	private static string EventText(MsgVsGossip g, int lobbyDay)
@@ -739,18 +740,18 @@ public static class VersusGossip
 			string text4 = Place(g.place);
 			if (g.machine)
 			{
-				return Lang.Trf("You know that shopkeeper {0}? I saw them carrying {1} back from {2} {3}. You think they might be getting into a new line of business? Anyway...", text, text2, text4, text3);
+				return VersusTalk.Join(Lang.Trf("You know that shopkeeper {0}?", text), Lang.Trf("I saw them carrying {0} back from {1} {2}.", text2, text4, text3), Lang.Tr("You think they might be getting into a new line of business? Anyway..."));
 			}
-			return Pick(Lang.Trf("You know that shopkeeper {0}? I saw them carrying {1} back from {2} {3}. Makes you wonder what they're planning. Anyway...", text, text2, text4, text3), Lang.Trf("Funny thing. I passed {0} coming back from {1} {2}, hauling {3}. They looked pleased with themselves. Anyway...", text, text4, text3, text2));
+			return Pick(VersusTalk.Join(Lang.Trf("You know that shopkeeper {0}?", text), Lang.Trf("I saw them carrying {0} back from {1} {2}.", text2, text4, text3), Lang.Tr("Makes you wonder what they're planning. Anyway...")), VersusTalk.Join(Lang.Trf("Funny thing, I passed {0} coming back from {1} {2}, hauling {3}.", text, text4, text3, text2), Lang.Tr("They looked pleased with themselves. Anyway...")));
 		}
 		case "wild":
-			return Lang.Trf("Word is {0} has been doing business with Joe Wild. Paid for {1}, I hear. They must be doing well. Anyway...", text, string.IsNullOrEmpty(g.item) ? Lang.Tr("something big") : g.item);
+			return VersusTalk.Join(Lang.Trf("Word is {0} has been doing business with Joe Wild.", text), Lang.Trf("They paid for {0}, I hear.", string.IsNullOrEmpty(g.item) ? Lang.Tr("something big") : g.item), Lang.Tr("They must be doing well. Anyway..."));
 		case "owned":
-			return Pick(Lang.Trf("Did you hear? {0} owns their shop outright now. No more debt collectors knocking on their shutter. Anyway...", text), Lang.Trf("That shopkeeper {0} paid off their whole shop, I hear. Must be nice. Anyway...", text));
+			return Pick(VersusTalk.Join(Lang.Tr("Did you hear?"), Lang.Trf("{0} owns their shop outright now.", text), Lang.Tr("No more debt collectors knocking on their shutter. Anyway...")), VersusTalk.Join(Lang.Trf("That shopkeeper {0} paid off their whole shop, I hear.", text), Lang.Tr("Must be nice. Anyway...")));
 		case "sale":
-			return Lang.Trf("I heard {0} sold {1} for {2} credits. Business must be good over there. Anyway...", text, string.IsNullOrEmpty(g.item) ? Lang.Tr("something") : text2, g.value.ToString(CultureInfo.InvariantCulture));
+			return VersusTalk.Join(Lang.Trf("I heard {0} sold {1} for {2} credits.", text, string.IsNullOrEmpty(g.item) ? Lang.Tr("something") : text2, g.value.ToString(CultureInfo.InvariantCulture)), Lang.Tr("Business must be good over there. Anyway..."));
 		default:
-			return Lang.Trf("I heard {0} has been busy lately. Lights on at all hours over there. Anyway...", text);
+			return VersusTalk.Join(Lang.Trf("I heard {0} has been busy lately.", text), Lang.Tr("Lights on at all hours over there. Anyway..."));
 		}
 	}
 
@@ -763,38 +764,38 @@ public static class VersusGossip
 		{
 			if (!flag && !string.IsNullOrEmpty(h.item))
 			{
-				return Lang.Trf("You know, I heard that shopkeeper {0} somehow got their hands on {1}. Pretty sure it wasn't legal... Anyway...", text, A(h.item));
+				return VersusTalk.Join(Lang.Trf("You know, I heard that shopkeeper {0} somehow got their hands on {1}.", text, A(h.item)), Lang.Tr("Pretty sure it wasn't legal... Anyway..."));
 			}
-			return Lang.Trf("Somebody said {0} was paying people to case your place. I'd watch your locks. Anyway...", text);
+			return VersusTalk.Join(Lang.Trf("Somebody said {0} was paying people to case your place.", text), Lang.Tr("I'd watch your locks. Anyway..."));
 		}
 		if (flag)
 		{
-			return Lang.Trf("I heard {0} has been paying people to make trouble for you. Didn't work, from the look of it. Anyway...", text);
+			return VersusTalk.Join(Lang.Trf("I heard {0} has been paying people to make trouble for you.", text), Lang.Tr("Didn't work, from the look of it. Anyway..."));
 		}
 		switch (h.service)
 		{
 		case "bm_vandal":
-			return Lang.Trf("That mess they made of your shop? I heard that shopkeeper {0} paid someone to do it. You didn't hear it from me. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("That mess they made of your shop?"), Lang.Trf("I heard that shopkeeper {0} paid someone to do it.", text), Lang.Tr("You didn't hear it from me. Anyway..."));
 		case "rev_power":
-			return Lang.Trf("Your lights went out, didn't they? Word is {0} has friends in the Revolution who owed them a favor. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("Your lights went out, didn't they?"), Lang.Trf("Word is {0} has friends in the Revolution who owed them a favor. Anyway...", text));
 		case "rev_raid":
-			return Lang.Trf("The state of your shop after that raid... I heard it was {0} who set the Revolution on you. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("The state of your shop after that raid..."), Lang.Trf("I heard it was {0} who set the Revolution on you. Anyway...", text));
 		case "sec_tip":
 		case "sec_complaint":
-			return Lang.Trf("That inspector poking around your shop? I heard {0} put a word in with Security about you. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("That inspector poking around your shop?"), Lang.Trf("I heard {0} put a word in with Security about you. Anyway...", text));
 		case "sec_watchlist":
-			return Lang.Trf("Security has an eye on you lately. I heard {0} is the one who got you on their list. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("Security has an eye on you lately."), Lang.Trf("I heard {0} is the one who got you on their list. Anyway...", text));
 		case "ll_discount":
-			return Lang.Trf("That penny-pincher the other day? I heard {0} sent them your way. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("That penny-pincher the other day?"), Lang.Trf("I heard {0} sent them your way. Anyway...", text));
 		case "ll_timewasters":
-			return Lang.Trf("Those hagglers wasting your time? I heard {0} paid them to come and bother you. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("Those hagglers wasting your time?"), Lang.Trf("I heard {0} paid them to come and bother you. Anyway...", text));
 		case "ll_poach":
 		case "ul_poach":
-			return Lang.Trf("One of your regulars has been seen at {0}'s place. I hear they were paid to go there. Anyway...", text);
+			return VersusTalk.Join(Lang.Trf("One of your regulars has been seen at {0}'s place.", text), Lang.Tr("I hear they were paid to go there. Anyway..."));
 		case "ul_advert":
-			return Lang.Trf("Seen fewer tourists lately? {0} has been paying people to send them elsewhere, I hear. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("Seen fewer tourists lately?"), Lang.Trf("{0} has been paying people to send them elsewhere, I hear. Anyway...", text));
 		case "ul_informant":
-			return Lang.Trf("That tip you bought from a dealer? I wouldn't trust it. I hear {0} paid someone to cook it. Anyway...", text);
+			return VersusTalk.Join(Lang.Tr("That tip you bought from a dealer?"), Lang.Tr("I wouldn't trust it."), Lang.Trf("I hear {0} paid someone to cook it. Anyway...", text));
 		default:
 			return Lang.Trf("I heard {0} has been paying people to make trouble for you. Anyway...", text);
 		}

@@ -596,26 +596,26 @@ public static class VersusIntel
 		switch (d.Kind)
 		{
 		case "buyer":
-			text2 = Lang.Tr("Rough night? I know who paid for it.");
-			text3 = Lang.Trf("A name like that isn't free. {0} credits and it's yours.", text);
+			text2 = VersusTalk.Join(Lang.Tr("Rough night?"), Lang.Tr("I know who paid for it."));
+			text3 = VersusTalk.Join(Lang.Tr("A name like that isn't free."), Lang.Trf("{0} credits and it's yours.", text));
 			break;
 		case "tip":
 			text2 = string.IsNullOrEmpty(d.Tip.offer) ? Lang.Tr("Something's coming to the market, and I know what.") : d.Tip.offer;
 			text3 = Lang.Trf("{0} credits and you'll hear it before it happens.", text);
 			break;
 		case "hires":
-			text2 = Lang.Tr("Forget the market. I know who's been paying the fixer lately, and who they had hit.");
-			text3 = Lang.Trf("That kind of thing costs. {0} credits.", text);
+			text2 = VersusTalk.Join(Lang.Tr("Forget the market."), Lang.Tr("I know who's been paying the fixer lately, and who they had hit."));
+			text3 = VersusTalk.Join(Lang.Tr("That kind of thing costs."), Lang.Trf("{0} credits.", text));
 			break;
 		default:
-			text2 = Lang.Trf("Forget the market. I've got word on one of your rivals: {0}.", Who(d.RivalName));
+			text2 = VersusTalk.Join(Lang.Tr("Forget the market."), Lang.Trf("I've got word on one of your rivals: {0}.", Who(d.RivalName)));
 			text3 = Lang.Trf("{0} credits and it's yours.", text);
 			break;
 		}
 		Dialogue mainDialogue = c.mainDialogue;
 		mainDialogue.nextDialogue = null;
 		mainDialogue.SetEndAction(null);
-		mainDialogue.SetText(displayName, text2).NextDialogue().SetText(displayName, text3)
+		VersusTalk.Say(VersusTalk.Say(mainDialogue, displayName, text2).NextDialogue(), displayName, text3)
 			.SetEndAction(delegate
 			{
 				c.OnIntroduced();
@@ -639,7 +639,7 @@ public static class VersusIntel
 			return;
 		}
 		Compose(value);
-		c.acceptDealDialogue.SetText(c.displayName, value.Text);
+		VersusTalk.Say(c.acceptDealDialogue, c.displayName, value.Text);
 	}
 
 	private static void Compose(Deal d)
@@ -657,7 +657,7 @@ public static class VersusIntel
 			break;
 		}
 		case "tip":
-			d.Text = !flag ? d.Tip.tip : (string.IsNullOrEmpty(d.Tip.falseTip) ? Lang.Tr("Nothing's coming. The market stays as it is, mark my words.") : d.Tip.falseTip);
+			d.Text = !flag ? d.Tip.tip : (string.IsNullOrEmpty(d.Tip.falseTip) ? VersusTalk.Join(Lang.Tr("Nothing's coming."), Lang.Tr("The market stays as it is, mark my words.")) : d.Tip.falseTip);
 			break;
 		case "figures":
 		{
@@ -686,7 +686,7 @@ public static class VersusIntel
 				list = FakePerks(list);
 			}
 			string text7 = (list.Count == 0) ? Lang.Tr("nothing special") : string.Join(", ", list.Select(Perks.NameOfPerk));
-			d.Text = Lang.Trf("{0} runs {1}. They started out with {2}.", Who(d.RivalName), VersusGossip.Trade(text6), text7);
+			d.Text = VersusTalk.Join(Lang.Trf("{0} runs {1}.", Who(d.RivalName), VersusGossip.Trade(text6)), Lang.Trf("They started out with {0}.", text7));
 			break;
 		}
 		case "hires":
@@ -705,7 +705,7 @@ public static class VersusIntel
 			MsgVsReqEntry request = d.Request;
 			int num4 = flag ? (request.offer * 2 + 50) : request.offer;
 			int num5 = flag ? (request.count + 1) : request.count;
-			d.Text = Lang.Trf("{0} has a request out for {1} {2}, paying {3} credits. They'll take them from anyone.", Who(d.RivalName), num5.ToString(CultureInfo.InvariantCulture), request.itemName, Credits(num4));
+			d.Text = VersusTalk.Join(Lang.Trf("{0} has a request out for {1} {2}, paying {3} credits.", Who(d.RivalName), num5.ToString(CultureInfo.InvariantCulture), request.itemName, Credits(num4)), Lang.Tr("They'll take them from anyone."));
 			break;
 		}
 		}
@@ -724,7 +724,7 @@ public static class VersusIntel
 		}
 		value.Told = true;
 		IntelSold++;
-		LastIntel = value.Text;
+		LastIntel = VersusTalk.Flat(value.Text);
 		LastKind = value.Kind;
 		LastFalse = value.False;
 		LastPrice = value.Price;
@@ -749,8 +749,8 @@ public static class VersusIntel
 			});
 			Save();
 		}
-		Slip(value.Text);
-		Log.Info("versus: we bought " + value.Kind + " intel for " + value.Price + (value.False ? " (false)" : "") + ": \"" + value.Text + "\"");
+		Slip(LastIntel);
+		Log.Info("versus: we bought " + value.Kind + " intel for " + value.Price + (value.False ? " (false)" : "") + ": \"" + LastIntel + "\"");
 	}
 
 	private static void Slip(string body)

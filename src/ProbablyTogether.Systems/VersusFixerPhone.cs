@@ -107,7 +107,12 @@ internal static class VersusFixerPhone
 			{
 				LastGoods = c.id;
 				string refusal = VersusFixer.Hire(serviceId, -1, c.id);
-				pick.NextDialogue().SetText(name, refusal ?? Lang.Trf("{0}, then. Consider it done.", Lang.Tr(c.label))).SetEndAction(delegate
+				Dialogue answer = pick.NextDialogue();
+				if (refusal == null)
+				{
+					answer = answer.SetText(name, Lang.Trf("{0}, then.", Lang.Tr(c.label))).NextDialogue();
+				}
+				answer.SetText(name, refusal ?? Lang.Tr("Consider it done.")).SetEndAction(delegate
 				{
 					PhoneUIManager.Instance.OnPhoneDialogEnd();
 				});
@@ -151,9 +156,9 @@ internal static class VersusFixerPhone
 		dialogueBrowse.SetText("PLAYER", Lang.Tr("Show me who you've got."));
 		Dialogue dialogueStop = new Dialogue();
 		dialogueStop.SetText("PLAYER", Lang.Tr("Not tonight."));
-		dialogue.SetText(name, Lang.Tr("Another shop giving you trouble? I know people who can help with that, for a price.")).AddChoice(DirectoryMaster.Item("$"), "", "", dialogueBrowse, delegate
+		dialogue.SetText(name, Lang.Tr("Another shop giving you trouble?")).NextDialogue().SetText(name, Lang.Tr("I know people who can help with that, for a price.")).AddChoice(DirectoryMaster.Item("$"), "", "", dialogueBrowse, delegate
 		{
-			dialogueBrowse.NextDialogue().SetText(name, Lang.Tr("Here's the list. Pick a name and a job.")).SetStartAction(delegate
+			dialogueBrowse.NextDialogue().SetText(name, Lang.Tr("Here's the list: pick a name and a job.")).SetStartAction(delegate
 			{
 				ProbablyTogether.UI.VersusFixerWindow.Open();
 				PhoneUIManager.Instance.CloseUI();

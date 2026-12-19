@@ -328,14 +328,17 @@ public static class VersusWalkOuts
 		VsRow vsRow = PickRival(faction);
 		if (vsRow == null)
 		{
-			LastLine = Lang.Tr("I won't be coming back. Don't expect my friends either.");
-			line.SetText(line.title, LastLine);
+			string text0 = VersusTalk.Join(Lang.Tr("I won't be coming back."), Lang.Tr("Don't expect my friends either."));
+			LastLine = VersusTalk.Flat(text0);
+			VersusTalk.Say(line, line.title, text0);
 			Log.Info("versus: " + c.displayName + " walks out with no rival to go to");
 			return;
 		}
 		string text = Who(vsRow.name);
-		LastLine = refund ? Lang.Trf("Some people think they can cheat the Lower Levels and get away with it. Credits back or not, I won't be coming back. I'm taking my business to {0}'s shop, and I'll tell everyone I know to do the same. They don't cheat their customers.", text) : Lang.Trf("Fine, keep your credits. I won't be coming back, and neither will my friends. {0} runs an honest counter down the way; they'll be getting our business from now on.", text);
-		line.SetText(line.title, LastLine);
+		string text2 = refund ? VersusTalk.Join(Lang.Tr("Some people think they can cheat the Lower Levels and get away with it."), Lang.Tr("Credits back or not, I won't be coming back."), Lang.Trf("I'm taking my business to {0}'s shop, and I'll tell everyone I know to do the same.", text), Lang.Tr("They don't cheat their customers.")) : VersusTalk.Join(Lang.Tr("Fine, keep your credits."), Lang.Tr("I won't be coming back, and neither will my friends."), Lang.Trf("{0} runs an honest counter down the way, and they'll be getting our business from now on.", text));
+		LastLine = VersusTalk.Flat(text2);
+		// One bubble a sentence; the line's end action (the refund or the reputation loss) moves to the last.
+		VersusTalk.Say(line, line.title, text2);
 		int lobbyDay = LobbyDay;
 		VsWalkOut vsWalkOut = new VsWalkOut
 		{

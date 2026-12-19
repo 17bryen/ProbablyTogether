@@ -134,12 +134,12 @@ public static class VersusEffectsTrading
 
 	private static string Surge(TradeCategory c)
 	{
-		return Lang.Trf("Word from upstairs: someone in the Upper Levels has a sudden taste for {0} and is buying every crate in sight. From tomorrow, prices of {0} go up {1}% in every shop, for {2} days. Hold on to what you have.", Lang.Tr(c.noun), Pct(SurgePercent), SurgeDays.ToString(CultureInfo.InvariantCulture));
+		return VersusTalk.Join(Lang.Trf("Word from upstairs: someone in the Upper Levels has a sudden taste for {0} and is buying every crate in sight.", Lang.Tr(c.noun)), Lang.Trf("From tomorrow, prices of {0} go up {1}% in every shop, for {2} days.", Lang.Tr(c.noun), Pct(SurgePercent), SurgeDays.ToString(CultureInfo.InvariantCulture)), Lang.Tr("Hold on to what you have."));
 	}
 
 	private static string Drought(TradeCategory c)
 	{
-		return Lang.Trf("The Lower Levels have had it with {0}. Somebody got burned, and now half the district won't touch the stuff. From tomorrow, prices of {0} go down {1}% in every shop, for {2} days. Sell what you have today.", Lang.Tr(c.noun), Pct(DroughtPercent), DroughtDays.ToString(CultureInfo.InvariantCulture));
+		return VersusTalk.Join(Lang.Trf("The Lower Levels have had it with {0}.", Lang.Tr(c.noun)), Lang.Tr("Somebody got burned, and now half the district won't touch the stuff."), Lang.Trf("From tomorrow, prices of {0} go down {1}% in every shop, for {2} days.", Lang.Tr(c.noun), Pct(DroughtPercent), DroughtDays.ToString(CultureInfo.InvariantCulture)), Lang.Tr("Sell what you have today."));
 	}
 
 	// ---- Host
@@ -153,7 +153,7 @@ public static class VersusEffectsTrading
 			return;
 		}
 		bool flag = service == Insider;
-		string offerLine = flag ? Lang.Tr("Somebody up in the Upper Levels is buying up the market. I know what they're after.") : Lang.Tr("The Lower Levels are getting ready to boycott something. I know what.");
+		string offerLine = flag ? VersusTalk.Join(Lang.Tr("Somebody up in the Upper Levels is buying up the market."), Lang.Tr("I know what they're after.")) : VersusTalk.Join(Lang.Tr("The Lower Levels are getting ready to boycott something."), Lang.Tr("I know what."));
 		string tipLine = flag ? Surge(tradeCategory) : Drought(tradeCategory);
 		// A false tip turns the direction around.
 		string falseLine = flag ? Drought(tradeCategory) : Surge(tradeCategory);
