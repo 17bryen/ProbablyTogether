@@ -65,19 +65,28 @@ public static class RandomStarts
 		return new Random(seed);
 	}
 
-	/// Trades nobody holds, Rock Bottom included.
+	/// The founder's trade and perks, dealt already in the lobby; the founding draw takes them instead of drawing.
+	internal static string FounderTrade;
+
+	internal static List<string> FounderPerks;
+
+	/// Trades nobody holds, Rock Bottom included; Apprentice and Rock Bottom are always free.
 	/// founding: a shop not loaded yet, where nobody holds anything.
 	internal static List<string> TradePool(bool founding = false)
 	{
 		return (from s in ServerMode.PlayableScenarioList()
-			where founding || Specs.TakenBy(s.Key) == 0
+			where founding || Specs.HeldBy(s.Key) == 0
 			select s.Key).ToList();
 	}
 
 	internal static string DrawTrade(int seat, bool founding = false)
 	{
-		List<string> list = TradePool(founding);
-		if (list.Count == 0)
+		return DrawFrom(TradePool(founding), seat);
+	}
+
+	internal static string DrawFrom(List<string> list, int seat)
+	{
+		if (list == null || list.Count == 0)
 		{
 			return null;
 		}
@@ -147,7 +156,7 @@ public static class RandomStarts
 		founderTell = true;
 		if (trade)
 		{
-			string text = DrawTrade(1, founding: true);
+			string text = FounderTrade ?? DrawTrade(1, founding: true);
 			if (text != null && Enum.TryParse<NewGameData.StartType>(text, ignoreCase: true, out var result))
 			{
 				SetScenario(ngd, result);
@@ -156,8 +165,10 @@ public static class RandomStarts
 		}
 		if (perks)
 		{
-			SetPerks(ngd, DrawPerks(1, (string _) => null));
+			SetPerks(ngd, FounderPerks ?? DrawPerks(1, (string _) => null));
 		}
+		FounderTrade = null;
+		FounderPerks = null;
 	}
 
 	/// Versus: this copy deals its own player's trade and perks for a shop of their own, and shows them once it is up.
@@ -165,7 +176,8 @@ public static class RandomStarts
 	{
 		if (trade)
 		{
-			string text = DrawTrade(Math.Max(1, Net.LocalPlayer), founding: true);
+			// Uniquely Qualified across the run: only trades nobody else in it has.
+			string text = DrawFrom(VersusTrades.FreeTrades(), Math.Max(1, Net.LocalPlayer));
 			if (text != null && Enum.TryParse<NewGameData.StartType>(text, ignoreCase: true, out var result))
 			{
 				SetScenario(ngd, result);
@@ -405,7 +417,7 @@ public static class RandomStarts
 			carried.Remove(item);
 			if (keyValuePair.Key != null && Specs.Of(item) == null)
 			{
-				string id = (Specs.TakenBy(keyValuePair.Key) == 0) ? keyValuePair.Key : DrawTrade(item);
+				string id = (Specs.HeldBy(keyValuePair.Key) == 0) ? keyValuePair.Key : DrawTrade(item);
 				if (id != null)
 				{
 					Specs.PickFor(num, id, dealt: true, tell: id != keyValuePair.Key);

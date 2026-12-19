@@ -116,10 +116,10 @@ public sealed class RandomStartsH : RandomStartsBase
 		});
 		Check("every-draw-is-a-valid-pick", () => invalid == 0, () => invalid + " of 300 not valid");
 		Check("nearly-every-draw-spends-three-points-good-and-bad", () => mixed >= 270, () => mixed + " of 300");
-		Check("rock-bottom-can-be-dealt", () => RandomStarts.TradePool().Contains("ROCK_BOTTOM") == (Specs.TakenBy("ROCK_BOTTOM") == 0), () => string.Join(",", RandomStarts.TradePool()));
+		Check("rock-bottom-and-apprentice-can-always-be-dealt", () => RandomStarts.TradePool().Contains("ROCK_BOTTOM") && RandomStarts.TradePool().Contains("APPRENTICE"), () => string.Join(",", RandomStarts.TradePool()));
 		// The joining player: refused a hand pick, then dealt both.
 		WaitFor("they-were-dealt-theirs", 300f, () => OtherSeat == 2 && Dealt(2), () => Where);
-		Check("no-two-hold-one-trade", () => Specs.Of(2) != Specs.Of(1), () => Where);
+		Check("no-two-hold-one-trade", () => Specs.Of(2) != Specs.Of(1) || Specs.Shareable(Specs.Of(2)), () => Where);
 		Check("their-perks-are-a-valid-pick", () => Valid(Perks.Of(2).Ids), () => Where);
 		Check("their-perks-took-nothing-unique-of-mine", () => !Perks.Of(2).Ids.Any((string id) => Perks.KindOf(id) == Perks.Unique && Perks.Has(1, id)), () => Where);
 		Check("a-hand-pick-was-refused", () => Specs.LastRefusal.Contains("at random") && Perks.LastRefusal.Contains("at random"), () => Where);

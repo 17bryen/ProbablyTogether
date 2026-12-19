@@ -237,8 +237,8 @@ public static class Repick
 					text3 = "Every other trade is taken: there is none left to deal.";
 				}
 			}
-			int num2 = Specs.TakenBy(id);
-			text3 = text3 ?? ((!ServerMode.PlayableScenarioList().Any((KeyValuePair<string, string> s) => string.Equals(s.Key, id, StringComparison.OrdinalIgnoreCase)) || (id == "ROCK_BOTTOM" && !random)) ? "That is not a specialization this shop offers." : ((num2 == num) ? "That is your trade already." : ((num2 != 0) ? (Members.NameOf(num2) + " already has that specialization.") : ((Bays.BayOf(num) == null) ? "Your storage bay is not here yet. Try again in a moment." : Leaving.Check(num, whole: false)))));
+			int num2 = Specs.Holds(num, id) ? num : Specs.HeldBy(id);
+			text3 = text3 ?? ((!ServerMode.PlayableScenarioList().Any((KeyValuePair<string, string> s) => string.Equals(s.Key, id, StringComparison.OrdinalIgnoreCase))) ? "That is not a specialization this shop offers." : ((num2 == num) ? "That is your trade already." : ((num2 != 0) ? (Members.NameOf(num2) + " already has that specialization.") : ((Bays.BayOf(num) == null) ? "Your storage bay is not here yet. Try again in a moment." : Leaving.Check(num, whole: false)))));
 			if (text3 != null)
 			{
 				LastRefusal = text3;
