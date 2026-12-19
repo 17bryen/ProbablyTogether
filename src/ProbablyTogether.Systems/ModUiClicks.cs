@@ -129,7 +129,9 @@ internal static class ModUiClicks
 		private static void Prefix(ref Action callback)
 		{
 			Action click = callback;
-			if (click != null)
+			// The game's own buttons (its Mods menu and the approval prompt) stay untouched: the game refuses
+			// to approve a mod when a mod's code is among the callers.
+			if (click != null && click.Method.DeclaringType?.Assembly != typeof(CustomUIElement).Assembly)
 			{
 				callback = delegate
 				{
