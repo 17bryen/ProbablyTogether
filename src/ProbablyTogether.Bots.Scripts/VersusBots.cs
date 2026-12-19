@@ -75,8 +75,7 @@ public abstract class VersusBotBase : DayNightBotBase
 		Delay("closed-a-moment-" + day, 3f);
 		Do("end-day-button-" + day, delegate
 		{
-			EndOfDayUIManager.Instance.OnEndDayButtonClick();
-			return "pressed";
+			return ProbablyTogether.UI.BedMenu.BotEndNight();
 		});
 		// The last shop to ask ends the wait at once: the night or the run's end follows.
 		WaitFor("asked-for-bed-" + day, 15f, () => (Versus.LocalReady && (Mine?.ready ?? false)) || Versus.Ended || Versus.NightsRun > nightsBefore, () => Where);

@@ -35,11 +35,11 @@ public static class ReadyBar
 
 	private static float readAt;
 
-	private static RectTransform plate;
+	private static RectTransform section;
 
 	private static TextMeshProUGUI title;
 
-	private static TextMeshProUGUI names;
+	private static TextMeshProUGUI squares;
 
 	private static TextMeshProUGUI note;
 
@@ -55,11 +55,15 @@ public static class ReadyBar
 	{
 		get
 		{
-			if (Bound && current != null && current.Active)
+			if (current == null || !current.Active)
 			{
-				return Ui.ShopOnline;
+				return false;
 			}
-			return false;
+			if (Net.Versus)
+			{
+				return VersusPanel.Up;
+			}
+			return Bound && Ui.ShopOnline;
 		}
 	}
 
@@ -73,7 +77,7 @@ public static class ReadyBar
 			{
 				return "";
 			}
-			return ((TMP_Text)title).text + (((Object)(object)names != (Object)null) ? (" | " + ((TMP_Text)names).text) : "");
+			return ((TMP_Text)title).text;
 		}
 	}
 
@@ -107,6 +111,8 @@ public static class ReadyBar
 		return false;
 	}
 
+	/// Tells the bound day-night what the player chose. The list's own button goes through the sleeping bag menu
+	/// (BedMenu); the game's End Day button there is what makes the player ready.
 	public static void Press(bool ready)
 	{
 		if (press == null)
@@ -130,57 +136,95 @@ public static class ReadyBar
 		readAt = -10f;
 	}
 
+	/// The bedtime part sits at the bottom of the player list: a line, the count and timer with the ready button, a note.
 	internal static void OnOverlayBuilt()
 	{
-		plate = Kit.Plate((Transform)(object)Overlay.ReadyArea, "ready", out var content, 0.92f, 7, 2f);
-		RosterView.Track(plate);
-		Kit.Pin(plate, new Vector2(0.5f, 1f), Vector2.zero);
-		title = Kit.Label((Transform)(object)content, "title", 15f, Kit.Text, 0f, (TextAlignmentOptions)4097);
-		names = Kit.Label((Transform)(object)content, "names", 14f, Kit.Dim, 420f, (TextAlignmentOptions)4097);
-		note = Kit.Label((Transform)(object)content, "note", 13f, Kit.Warn, 420f, (TextAlignmentOptions)4097);
-		button = Kit.TextButton((Transform)(object)content, "button", Lang.Tr("I'm ready"), 14f, delegate
-		{
-			Press(!(current?.LocalReady ?? false));
-		}, out buttonLabel);
+		section = Kit.Rect("ready", Presence.RosterContent);
+		VerticalLayoutGroup obj = ((Component)section).gameObject.AddComponent<VerticalLayoutGroup>();
+		((HorizontalOrVerticalLayoutGroup)obj).spacing = 2f;
+		((LayoutGroup)obj).padding = new RectOffset(0, 0, 4, 0);
+		((HorizontalOrVerticalLayoutGroup)obj).childControlWidth = true;
+		((HorizontalOrVerticalLayoutGroup)obj).childControlHeight = true;
+		((HorizontalOrVerticalLayoutGroup)obj).childForceExpandWidth = true;
+		((HorizontalOrVerticalLayoutGroup)obj).childForceExpandHeight = false;
+		Image line = Kit.Box((Transform)(object)section, "line", new Color(Kit.Border.r, Kit.Border.g, Kit.Border.b, 0.35f));
+		((Component)line).gameObject.AddComponent<LayoutElement>().preferredHeight = 1f;
+		HorizontalLayoutGroup row = Kit.Row((Transform)(object)section, "row", 8f);
+		((LayoutGroup)row).childAlignment = (TextAnchor)3;
+		title = Kit.Label(((Component)row).transform, "title", 14f, Kit.Text, 0f, (TextAlignmentOptions)4097);
+		squares = Kit.Label(((Component)row).transform, "squares", 14f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
+		((Component)title).gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+		button = Kit.TextButton(((Component)row).transform, "button", Lang.Tr("I'm ready"), 14f, BedMenu.Toggle, out buttonLabel);
 		((Object)((Component)button).gameObject).name = "bellun_probably_together_ready_button";
+		note = Kit.Label((Transform)(object)section, "note", 13f, Kit.Warn, 340f, (TextAlignmentOptions)4097);
+		((Component)section).gameObject.SetActive(false);
+	}
+
+	internal static bool SectionShown
+	{
+		get
+		{
+			if ((Object)(object)section != (Object)null)
+			{
+				return ((Component)section).gameObject.activeSelf;
+			}
+			return false;
+		}
 	}
 
 	internal static void Tick()
 	{
 		float realtimeSinceStartup = Time.realtimeSinceStartup;
-		if (read == null || !Ui.ShopOnline)
+		bool versus = Net.Versus;
+		if (versus ? !VersusPanel.Up : (read == null || !Ui.ShopOnline))
 		{
 			current = null;
+			Show(false);
+			return;
 		}
-		else
+		if (realtimeSinceStartup - readAt < 0.25f)
 		{
-			if (realtimeSinceStartup - readAt < 0.25f)
-			{
-				return;
-			}
-			readAt = realtimeSinceStartup;
-			try
-			{
-				current = read();
-			}
-			catch (Exception e)
-			{
-				UiErrors.Report("ready view", e);
-				current = null;
-			}
-			if (current == null || !current.Active || (Object)(object)plate == (Object)null)
-			{
-				return;
-			}
-			int num = ((current.Needed > 0) ? current.Needed : Net.Players.Count);
-			int num2 = current.Ready?.Count ?? 0;
-			string text = ((current.SecondsLeft >= 0f) ? ("  " + Countdown(current.SecondsLeft)) : "");
-			Kit.SetText(title, Lang.Trf("Ready for the night: {0}/{1}", num2.ToString(CultureInfo.InvariantCulture), num.ToString(CultureInfo.InvariantCulture)) + text);
-			Kit.SetText(names, "<color=#" + Kit.Hex(Kit.Good) + ">" + new string('■', num2) + "</color><color=#" + Kit.Hex(Kit.Dim) + ">" + new string('■', Mathf.Max(0, num - num2)) + "</color>");
-			Kit.SetText(note, Kit.Safe(Lang.Tr(current.Note ?? "")));
-			((Component)note).gameObject.SetActive(!string.IsNullOrEmpty(current.Note));
-			Kit.SetText(buttonLabel, Lang.Tr(current.LocalReady ? "Not ready" : "I'm ready"));
-			((Selectable)button).interactable = current.CanPress || current.LocalReady;
+			return;
+		}
+		readAt = realtimeSinceStartup;
+		bool before = SectionShown;
+		try
+		{
+			current = versus ? VersusPanel.View() : read();
+		}
+		catch (Exception e)
+		{
+			UiErrors.Report("ready view", e);
+			current = null;
+		}
+		bool flag = Visible && !NewRun.Visible;
+		Show(flag);
+		if (flag != before)
+		{
+			Presence.RosterChanged();
+		}
+		if (!flag || (Object)(object)section == (Object)null)
+		{
+			return;
+		}
+		int num = ((current.Needed > 0) ? current.Needed : Net.Players.Count);
+		int num2 = current.Ready?.Count ?? 0;
+		string text = ((current.SecondsLeft >= 0f) ? ("  " + Countdown(current.SecondsLeft)) : "");
+		string format = (versus ? "Bedtime: {0}/{1} shops ready" : "Ready for the night: {0}/{1}");
+		Kit.SetText(title, Lang.Trf(format, num2.ToString(CultureInfo.InvariantCulture), num.ToString(CultureInfo.InvariantCulture)) + text);
+		Kit.SetText(squares, "<color=#" + Kit.Hex(Kit.Good) + ">" + new string('■', num2) + "</color><color=#" + Kit.Hex(Kit.Dim) + ">" + new string('■', Mathf.Max(0, num - num2)) + "</color>");
+		((Component)squares).gameObject.SetActive(!versus);
+		Kit.SetText(note, Kit.Safe(Lang.Tr(current.Note ?? "")));
+		((Component)note).gameObject.SetActive(!string.IsNullOrEmpty(current.Note));
+		Kit.SetText(buttonLabel, Lang.Tr(current.LocalReady ? (versus ? "Not yet" : "Not ready") : (versus ? "Go to bed" : "I'm ready")));
+		((Selectable)button).interactable = current.CanPress || current.LocalReady;
+	}
+
+	private static void Show(bool on)
+	{
+		if ((Object)(object)section != (Object)null && ((Component)section).gameObject.activeSelf != on)
+		{
+			((Component)section).gameObject.SetActive(on);
 		}
 	}
 

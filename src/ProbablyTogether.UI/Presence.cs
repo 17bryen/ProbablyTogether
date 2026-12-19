@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using ProbablyTogether.Systems;
 using TMPro;
@@ -134,11 +135,19 @@ public static class Presence
 
 	private static RectTransform rosterPlate;
 
+	private static RectTransform rosterHeaderRow;
+
+	private static RectTransform rosterCollapseButton;
+
 	private static TextMeshProUGUI rosterHeader;
 
 	private static TextMeshProUGUI rosterCollapseLabel;
 
 	private static readonly Dictionary<int, TextMeshProUGUI> rosterRows = new Dictionary<int, TextMeshProUGUI>();
+
+	private static readonly Dictionary<int, GameObject> rosterCaseButtons = new Dictionary<int, GameObject>();
+
+	private static int boardsDrawn = -1;
 
 	private static readonly Dictionary<int, string> rosterTexts = new Dictionary<int, string>();
 
@@ -191,6 +200,11 @@ public static class Presence
 	}
 
 	public static int Aiming => SafeAiming();
+
+	/// The player list's content, for the bedtime part at its bottom (ReadyBar).
+	internal static Transform RosterContent => (Transform)(object)rosterPlate;
+
+	internal static RectTransform RosterPlate => rosterPlate;
 
 	public static void DescribeLock(string prefix, Func<string, string> activity, Func<string, Vector2?> anchor = null)
 	{
@@ -562,6 +576,7 @@ public static class Presence
 	internal static void OnOverlayBuilt()
 	{
 		rosterRows.Clear();
+		rosterCaseButtons.Clear();
 		lockLabels.Clear();
 		foreach (Remote value in remotes.Values)
 		{
@@ -572,12 +587,21 @@ public static class Presence
 		Kit.Pin(rosterPlate, new Vector2(1f, 1f), Vector2.zero);
 		RosterView.Track(rosterPlate);
 		HorizontalLayoutGroup headerRow = Kit.Row((Transform)(object)content, "header_row");
+		((LayoutGroup)headerRow).childAlignment = (TextAnchor)3;
+		// The header is the list's handle: it takes the click so the game under it does not.
+		Image image = ((Component)headerRow).gameObject.AddComponent<Image>();
+		((Graphic)image).color = new Color(0f, 0f, 0f, 0f);
+		((Graphic)image).raycastTarget = true;
+		rosterHeaderRow = (RectTransform)((Component)headerRow).transform;
+		Kit.SetText(Kit.Label(((Component)headerRow).transform, "grip", 13f, Kit.Dim, 0f, (TextAlignmentOptions)4097), "::");
 		rosterHeader = Kit.Label(((Component)headerRow).transform, "header", 15f, Kit.Dim, 0f, (TextAlignmentOptions)4097);
 		((Component)rosterHeader).gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-		Kit.TextButton(((Component)headerRow).transform, "collapse", "-", 13f, delegate
+		Button button = Kit.TextButton(((Component)headerRow).transform, "collapse", "-", 13f, delegate
 		{
 			RosterView.Collapsed = !RosterView.Collapsed;
 		}, out rosterCollapseLabel);
+		rosterCollapseButton = (RectTransform)((Component)button).transform;
+		ShowcaseView.OnOverlayBuilt();
 		rosterDirty = true;
 	}
 
@@ -585,7 +609,12 @@ public static class Presence
 	{
 		if (!Ui.ShopOnline)
 		{
+			RivalTick();
 			return;
+		}
+		if (ShowcaseView.Shown != 0)
+		{
+			ShowcaseView.Hide();
 		}
 		try
 		{
@@ -612,7 +641,47 @@ public static class Presence
 			rosterAt = realtimeSinceStartup;
 			DrawRoster();
 		}
+		DragTick();
 		DrawLockLabels();
+	}
+
+	/// Rival Shops: no cursors or locks, only the list of shops with their status.
+	private static void RivalTick()
+	{
+		if (!VersusPanel.Up || (Object)(object)Overlay.Root == (Object)null)
+		{
+			ShowcaseView.Hide();
+			return;
+		}
+		float realtimeSinceStartup = Time.realtimeSinceStartup;
+		if (rosterDirty || boardsDrawn != Versus.BoardsSeen || realtimeSinceStartup - rosterAt > 1f)
+		{
+			rosterDirty = false;
+			boardsDrawn = Versus.BoardsSeen;
+			rosterAt = realtimeSinceStartup;
+			try
+			{
+				DrawRivalRoster();
+			}
+			catch (Exception e)
+			{
+				UiErrors.Report("rival list", e);
+			}
+		}
+		DragTick();
+		ShowcaseView.Tick();
+	}
+
+	private static void DragTick()
+	{
+		try
+		{
+			RosterView.DragTick(Overlay.Corner, rosterPlate, rosterHeaderRow, rosterCollapseButton);
+		}
+		catch (Exception e)
+		{
+			UiErrors.Report("list drag", e);
+		}
 	}
 
 	private static void DrawCursor(Remote r, string myView)
@@ -770,29 +839,12 @@ public static class Presence
 		list.Sort();
 		int maxPlayers = Net.MaxPlayers;
 		Kit.SetText(rosterHeader, Kit.Name(Net.ServerName) + "  " + list.Count.ToString(CultureInfo.InvariantCulture) + ((maxPlayers > 0) ? ("/" + maxPlayers.ToString(CultureInfo.InvariantCulture)) : ""));
-		foreach (int item in new List<int>(rosterRows.Keys))
-		{
-			if (!Net.Players.ContainsKey(item))
-			{
-				if ((Object)(object)rosterRows[item] != (Object)null)
-				{
-					Object.Destroy((Object)(object)((Component)rosterRows[item]).gameObject);
-				}
-				rosterRows.Remove(item);
-				rosterTexts.Remove(item);
-			}
-		}
-		Transform parent = ((TMP_Text)rosterHeader).transform.parent.parent;
-		int num = ((TMP_Text)rosterHeader).transform.parent.GetSiblingIndex() + 1;
+		DropRows(new HashSet<int>(list));
+		int num = FirstRowIndex();
 		Kit.SetText(rosterCollapseLabel, RosterView.Collapsed ? "+" : "-");
 		foreach (int item2 in list)
 		{
-			if (!rosterRows.TryGetValue(item2, out var value) || (Object)(object)value == (Object)null)
-			{
-				value = (rosterRows[item2] = Kit.Label(parent, "player_" + item2, 16f, Kit.Text, 340f, (TextAlignmentOptions)4097));
-			}
-			((TMP_Text)value).transform.SetSiblingIndex(num++);
-			((Component)value).gameObject.SetActive(!RosterView.Collapsed);
+			TextMeshProUGUI value = Row(item2, num++, caseButton: false);
 			PlayerInfo playerInfo = Net.Players[item2];
 			string text = Where(item2);
 			string word;
@@ -801,6 +853,78 @@ public static class Presence
 			Kit.SetText(value, text4);
 			rosterTexts[item2] = Kit.Name(playerInfo.Name) + ((item2 == Net.LocalPlayer) ? " (you)" : "") + " | " + text + ((word.Length > 0) ? (" | " + word) : "");
 		}
+	}
+
+	/// Rival Shops: one row per shop on the board, its status and whether it is ready for bed, and the display case button.
+	/// Co-op keeps ready anonymous (squares in the bedtime part); a rival's bedtime shows by name.
+	private static void DrawRivalRoster()
+	{
+		if ((Object)(object)rosterPlate == (Object)null)
+		{
+			return;
+		}
+		List<VsRow> list = VersusPanel.Rows();
+		Kit.SetText(rosterHeader, Lang.Tr("Rival Shops") + "  " + list.Count((VsRow r) => r.state != "offline").ToString(CultureInfo.InvariantCulture) + "/" + list.Count.ToString(CultureInfo.InvariantCulture));
+		HashSet<int> hashSet = new HashSet<int>();
+		foreach (VsRow item in list)
+		{
+			hashSet.Add(item.player);
+		}
+		DropRows(hashSet);
+		int num = FirstRowIndex();
+		Kit.SetText(rosterCollapseLabel, RosterView.Collapsed ? "+" : "-");
+		foreach (VsRow item2 in list)
+		{
+			bool flag = item2.player == Net.LocalPlayer;
+			TextMeshProUGUI value = Row(item2.player, num++, !flag);
+			string text = VersusPanel.Status(item2);
+			bool ready = item2.ready && !Versus.Ended;
+			string text2 = (ready ? ("<color=#" + Kit.Hex(Kit.Good) + ">" + Lang.Tr("Ready for bed") + "</color>") : ("<color=#" + Kit.Hex(Kit.Dim) + ">" + Lang.Tr(text) + "</color>"));
+			Kit.SetText(value, "<color=#" + Kit.Hex(Kit.PlayerColor(item2.player)) + ">■</color> " + Kit.Name(item2.name) + (flag ? (" " + Lang.Tr("(you)")) : "") + "  " + text2);
+			rosterTexts[item2.player] = Kit.Name(item2.name) + (flag ? " (you)" : "") + " | " + (ready ? "Ready for bed" : text);
+		}
+	}
+
+	private static int FirstRowIndex()
+	{
+		return ((TMP_Text)rosterHeader).transform.parent.GetSiblingIndex() + 1;
+	}
+
+	private static void DropRows(HashSet<int> keep)
+	{
+		foreach (int item in new List<int>(rosterRows.Keys))
+		{
+			if (!keep.Contains(item))
+			{
+				if ((Object)(object)rosterRows[item] != (Object)null)
+				{
+					Object.Destroy((Object)(object)((Component)rosterRows[item]).transform.parent.gameObject);
+				}
+				rosterRows.Remove(item);
+				rosterCaseButtons.Remove(item);
+				rosterTexts.Remove(item);
+			}
+		}
+	}
+
+	/// A row of the list: the display case button (Rival Shops, other players) and the text.
+	private static TextMeshProUGUI Row(int id, int index, bool caseButton)
+	{
+		if (!rosterRows.TryGetValue(id, out var value) || (Object)(object)value == (Object)null)
+		{
+			HorizontalLayoutGroup row = Kit.Row((Transform)(object)rosterPlate, "player_" + id, 6f);
+			((LayoutGroup)row).childAlignment = (TextAnchor)3;
+			rosterCaseButtons[id] = ShowcaseView.CaseButton(((Component)row).transform, id);
+			value = (rosterRows[id] = Kit.Label(((Component)row).transform, "text", 16f, Kit.Text, 340f, (TextAlignmentOptions)4097));
+		}
+		Transform parent = ((TMP_Text)value).transform.parent;
+		parent.SetSiblingIndex(index);
+		((Component)parent).gameObject.SetActive(!RosterView.Collapsed);
+		if (rosterCaseButtons.TryGetValue(id, out var value2) && (Object)(object)value2 != (Object)null && value2.activeSelf != caseButton)
+		{
+			value2.SetActive(caseButton);
+		}
+		return value;
 	}
 
 	private static string VoiceMark(int id, out string word)

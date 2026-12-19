@@ -80,8 +80,7 @@ public abstract class VersusCustomersBase : VersusEffectsBase
 		Delay("closed-a-moment-" + day, 3f);
 		Do("end-day-button-" + day, delegate
 		{
-			EndOfDayUIManager.Instance.OnEndDayButtonClick();
-			return "pressed";
+			return ProbablyTogether.UI.BedMenu.BotEndNight();
 		});
 		WaitFor("asked-for-bed-" + day, 15f, () => (Versus.LocalReady && (Mine?.ready ?? false)) || Versus.Ended || Versus.NightsRun > nightsAt, () => Where);
 	}

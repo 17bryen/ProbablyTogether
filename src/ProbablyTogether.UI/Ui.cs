@@ -218,6 +218,7 @@ public static class Ui
 		RosterView.Tick();
 		Chat.Tick();
 		ReadyBar.Tick();
+		BedMenu.Tick();
 		NewRun.Tick();
 		if (ShopOnline)
 		{

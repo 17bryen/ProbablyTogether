@@ -2,7 +2,7 @@ using HarmonyLib;
 
 namespace ProbablyTogether.Systems;
 
-/// Versus: the end-of-day button asks the host for bedtime; the night runs when the host calls it (Versus.NightTick).
+/// Versus: the end-of-day button asks the host for bedtime and greys out; the night runs when the host calls it (Versus.NightTick).
 [HarmonyPatch(typeof(EndOfDayUIManager), "OnEndDayButtonClick")]
 internal static class VersusEndDayPatch
 {
@@ -13,6 +13,7 @@ internal static class VersusEndDayPatch
 			return true;
 		}
 		Versus.PressBed(on: true);
+		ProbablyTogether.UI.BedMenu.GreyEndDay();
 		return false;
 	}
 }
