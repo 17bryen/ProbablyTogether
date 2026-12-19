@@ -79,7 +79,8 @@ public sealed class CoreStateBBot : CoreStateClientBase
 				{
 					loadingSince = Time.realtimeSinceStartup;
 				}
-				if (d == "late" && Time.realtimeSinceStartup - loadingSince < 1f)
+				// Late: a second into the load, or as soon as the shop scene is up and still loading.
+				if (d == "late" && Time.realtimeSinceStartup - loadingSince < 1f && BotProbes.Scene != "InventoryScene")
 				{
 					return StepStatus.Running;
 				}
