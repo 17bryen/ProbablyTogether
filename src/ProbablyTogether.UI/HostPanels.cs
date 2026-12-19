@@ -476,7 +476,15 @@ internal static partial class HostPanels
 		return num3 + num4;
 	}
 
+	/// The setup screen's "Require matching mods", read when it continues.
+	internal static bool SetupMustMatch;
+
 	internal static void OpenSetup(string password, int port, Action<string, int> onContinue)
+	{
+		OpenSetup(password, port, SetupMustMatch, onContinue);
+	}
+
+	internal static void OpenSetup(string password, int port, bool mustMatch, Action<string, int> onContinue)
 	{
 		Close(ref setup);
 		Panel p = Open(SetupWindow, Lang.Tr("Host a shop"), delegate
@@ -496,6 +504,8 @@ internal static partial class HostPanels
 		Label(p, "portlabel", 350f, Lang.Tr("Port"));
 		Input(p, "port", Left, 386f, 200f, port.ToString(CultureInfo.InvariantCulture), 5);
 		Label(p, "porthint", 386f, Lang.Tr("Port forward this port (TCP) on your router"), 18f, dim: true, 46f, wrap: false, Left + 224f, Width - 224f);
+		Checkbox(p, "mustmatch", 462f, Lang.Tr("Require matching mods"), mustMatch);
+		Label(p, "mustmatchhint", 496f, Lang.Tr("Joining players need the same mods as you."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
 		p.Window.Show();
 	}
 
@@ -517,6 +527,7 @@ internal static partial class HostPanels
 			return;
 		}
 		Note(setup, "");
+		SetupMustMatch = setup.Checks.TryGetValue("mustmatch", out var value) && value.On;
 		onContinue(arg, result);
 	}
 

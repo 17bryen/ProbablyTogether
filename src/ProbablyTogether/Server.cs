@@ -748,6 +748,12 @@ internal static class Server
 			Refuse(p, "mods", "This server runs mods (" + ModList.Names(list) + "). Get the same copy of " + Mod.Name + " as the host, then join again.");
 			return false;
 		}
+		p.ModsNote = null;
+		if (!Config.modsMustMatch)
+		{
+			// Matching mods not required: anyone with this mod joins, whatever else they run.
+			return true;
+		}
 		ModList.Diff diff = ModList.Compare(list, list2);
 		if (diff.Missing.Count > 0 || (diff.Different.Count > 0 && Config.modsMustMatch))
 		{

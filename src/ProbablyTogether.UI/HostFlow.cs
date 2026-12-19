@@ -252,7 +252,7 @@ internal static class HostFlow
 		JObject jObject = Config();
 		int result;
 		int port = (int.TryParse((string)jObject["port"], NumberStyles.Integer, CultureInfo.InvariantCulture, out result) && result >= 1024 && result <= 65535) ? result : 27700;
-		HostPanels.OpenSetup(((string)jObject["password"]) ?? "", port, SetupDone);
+		HostPanels.OpenSetup(((string)jObject["password"]) ?? "", port, ((bool?)jObject["modsMustMatch"]) ?? false, SetupDone);
 		last = HostPanels.SetupWindow;
 		HookBack(HostPanels.SetupWindow);
 		idleSince = -1f;
@@ -266,6 +266,7 @@ internal static class HostFlow
 			JObject jObject = Config();
 			jObject["password"] = new JValue(password ?? "");
 			jObject["port"] = new JValue(port);
+			jObject["modsMustMatch"] = new JValue(HostPanels.SetupMustMatch);
 			WriteConfig(jObject);
 			HostPanels.CloseSetup();
 			SyncNames();
