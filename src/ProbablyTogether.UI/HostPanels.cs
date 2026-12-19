@@ -20,7 +20,6 @@ internal static partial class HostPanels
 
 	internal const string RulesWindow = "bellun_probably_together.host_rules";
 
-	internal const string VersusWindow = "bellun_probably_together.host_versus";
 
 	private const float Left = 58f;
 
@@ -31,6 +30,8 @@ internal static partial class HostPanels
 		public bool On;
 
 		public GameObject Mark;
+
+		public Action<bool> Changed;
 	}
 
 	private sealed class Panel
@@ -54,15 +55,11 @@ internal static partial class HostPanels
 
 	private static Panel rules;
 
-	private static Panel versus;
-
 	internal static string LastProblem = "";
 
 	internal static bool SetupOpen => setup != null && setup.Window != null && setup.Window.IsAlive;
 
 	internal static bool RulesOpen => rules != null && rules.Window != null && rules.Window.IsAlive;
-
-	internal static bool VersusOpen => versus != null && versus.Window != null && versus.Window.IsAlive;
 
 	private static Panel Open(string id, string title, Action onContinue, string layer = "menu")
 	{
@@ -218,6 +215,7 @@ internal static partial class HostPanels
 				{
 					check.Mark.SetActive(check.On);
 				}
+				check.Changed?.Invoke(check.On);
 			});
 		}
 	}
@@ -290,6 +288,8 @@ internal static partial class HostPanels
 		public readonly List<TextMeshProUGUI> Options = new List<TextMeshProUGUI>();
 
 		public string[] Labels = new string[0];
+
+		public Action<int> Changed;
 
 		public void Set(int index)
 		{
@@ -367,6 +367,7 @@ internal static partial class HostPanels
 				NewGameUIElements.PlayClick();
 				choice.Set(pick);
 				choice.Open(open: false);
+				choice.Changed?.Invoke(pick);
 			});
 		}
 		choice.Open(open: false);
@@ -433,12 +434,13 @@ internal static partial class HostPanels
 		public int RentPercentPerPlayer = 50;
 	}
 
-	internal static void OpenRules(Rules r, Action<Rules> onContinue)
+	/// The new shop's settings. Rival Shops is a setting: its own rules show while it is ticked, the shared shop's otherwise.
+	internal static void OpenRules(Rules r, VersusRules v, bool rival, Action<Rules> onCoop, Action<VersusRules> onRival)
 	{
 		Close(ref rules);
 		Panel p = Open(RulesWindow, Lang.Tr("New shop"), delegate
 		{
-			RulesContinue(onContinue);
+			RulesContinue(onCoop, onRival);
 		});
 		rules = p;
 		Label(p, "namelabel", 132f, Lang.Tr("Shop name"));
@@ -446,55 +448,130 @@ internal static partial class HostPanels
 		Label(p, "maxlabel", 240f, Lang.Tr("Players"));
 		Input(p, "max", Left, 276f, 120f, r.Players.ToString(CultureInfo.InvariantCulture), 1);
 		Label(p, "maxhint", 276f, Lang.Tr("1 to 4, you included."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Rule(p, "rule1", 350f);
-		Checkbox(p, "own", 372f, Lang.Tr("Uniquely Qualified"), r.OwnTrades);
-		Label(p, "ownhint", 406f, Lang.Tr("Every player has a storage bay, a trade and perks of their own."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
-		Checkbox(p, "solo", 450f, Lang.Tr("Solo Trips"), r.SoloTrips);
-		Label(p, "solohint", 484f, Lang.Tr("Everyone goes out at night on their own: one trip per player each night."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
-		Rule(p, "rule2", 534f);
-		Label(p, "custlabel", 556f, Lang.Tr("Extra customers a day for each added player"));
-		Input(p, "custper", Left, 592f, 120f, r.CustomersPerPlayer.ToString("0.##", CultureInfo.InvariantCulture), 4);
-		Label(p, "custhint", 592f, Lang.Tr("0 to 6."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Label(p, "rentlabel", 664f, Lang.Tr("Rent increase for each added player (%)"));
-		Input(p, "rentper", Left, 700f, 120f, r.RentPercentPerPlayer.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "renthint", 700f, Lang.Tr("0 to 500."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		Rule(p, "rule1", 340f);
+		Checkbox(p, "rival", 356f, Lang.Tr("Rival Shops"), rival);
+		Label(p, "rivalhint", 390f, Lang.Tr("Every player runs a shop of their own and races the others."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		RectTransform body = p.Body;
+		RectTransform coop = NewGameUIElements.NewRect(body, "bellun_probably_together_coop", 0f, 0f, body.rect.width, body.rect.height);
+		RectTransform rivals = NewGameUIElements.NewRect(body, "bellun_probably_together_rival", 0f, 0f, body.rect.width, body.rect.height);
+		p.Body = coop;
+		Checkbox(p, "own", 430f, Lang.Tr("Uniquely Qualified"), r.OwnTrades);
+		Label(p, "ownhint", 464f, Lang.Tr("Every player has a storage bay, a trade and perks of their own."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		Checkbox(p, "solo", 500f, Lang.Tr("Solo Trips"), r.SoloTrips);
+		Label(p, "solohint", 534f, Lang.Tr("Everyone goes out at night on their own: one trip per player each night."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		Rule(p, "rule2", 576f);
+		Label(p, "custlabel", 592f, Lang.Tr("Extra customers a day for each added player"));
+		Input(p, "custper", Left, 628f, 120f, r.CustomersPerPlayer.ToString("0.##", CultureInfo.InvariantCulture), 4);
+		Label(p, "custhint", 628f, Lang.Tr("0 to 6."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		Label(p, "rentlabel", 692f, Lang.Tr("Rent increase for each added player (%)"));
+		Input(p, "rentper", Left, 728f, 120f, r.RentPercentPerPlayer.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "renthint", 728f, Lang.Tr("0 to 500."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		p.Body = rivals;
+		Rule(p, "rule3", 430f);
+		Label(p, "bedlabel", 446f, Lang.Tr("Bedtime timer (seconds)"), 22f, dim: false, 30f, wrap: false, Left, 540f);
+		Input(p, "bed", Left, 482f, 120f, v.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "bedhint", 482f, Lang.Tr("5 to 600, from the first shop in bed."), 18f, dim: true, 46f, wrap: false, Left + 144f, 396f);
+		Label(p, "mindaylabel", 446f, Lang.Tr("Shortest day (minutes)"), 22f, dim: false, 30f, wrap: false, Left + 560f, 414f);
+		Input(p, "minday", Left + 560f, 482f, 120f, v.MinDayMinutes.ToString(CultureInfo.InvariantCulture), 2);
+		Label(p, "mindayhint", 482f, Lang.Tr("0 to 60, from the morning."), 18f, dim: true, 46f, wrap: false, Left + 704f, 270f);
+		RectTransform days = NewGameUIElements.NewRect(rivals, "bellun_probably_together_days", 0f, 0f, body.rect.width, body.rect.height);
+		p.Body = days;
+		Label(p, "dayslabel", 640f, Lang.Tr("Last day"));
+		Input(p, "days", Left, 676f, 120f, v.Days.ToString(CultureInfo.InvariantCulture), 3);
+		Label(p, "dayshint", 676f, Lang.Tr("1 to 365."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
+		p.Body = rivals;
+		Label(p, "victorylabel", 554f, Lang.Tr("Victory"));
+		Picker picker = Select(p, "victory", Left, 590f, 400f, VictoryLabels, Math.Max(0, Array.IndexOf(VictoryModes, v.Mode)));
+		p.Body = body;
+		Action show = delegate
+		{
+			bool flag = p.Checks["rival"].On;
+			coop.gameObject.SetActive(!flag);
+			rivals.gameObject.SetActive(flag);
+			days.gameObject.SetActive(VictoryModes[picker.Index] == "days");
+		};
+		p.Checks["rival"].Changed = delegate
+		{
+			show();
+		};
+		picker.Changed = delegate
+		{
+			show();
+		};
+		show();
 		p.Window.Show();
 	}
 
-	internal static void RulesContinue(Action<Rules> onContinue)
+	internal static void RulesContinue(Action<Rules> onCoop)
+	{
+		RulesContinue(onCoop, null);
+	}
+
+	internal static void RulesContinue(Action<Rules> onCoop, Action<VersusRules> onRival)
 	{
 		if (!RulesOpen)
 		{
 			return;
 		}
-		Rules rules = new Rules
+		Panel p = rules;
+		string name = Text(p, "name").Trim();
+		if (name.Length == 0)
 		{
-			Name = Text(HostPanels.rules, "name").Trim(),
-			OwnTrades = HostPanels.rules.Checks["own"].On,
-			SoloTrips = HostPanels.rules.Checks["solo"].On
+			Note(p, Lang.Tr("Give the shop a name."));
+			return;
+		}
+		if (!int.TryParse(Text(p, "max").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var players) || players < 1 || players > 4)
+		{
+			Note(p, Lang.Tr("Players must be 1 to 4."));
+			return;
+		}
+		if (p.Checks["rival"].On && onRival != null)
+		{
+			VersusRules versusRules = new VersusRules
+			{
+				Name = name,
+				Players = players,
+				Mode = p.Pickers.TryGetValue("victory", out var value) ? VictoryModes[value.Index] : "buyout",
+				Days = 365
+			};
+			if (versusRules.Mode == "days" && (!int.TryParse(Text(p, "days").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.Days) || versusRules.Days < 1 || versusRules.Days > 365))
+			{
+				Note(p, Lang.Tr("Days must be a whole number from 1 to 365."));
+				return;
+			}
+			if (!int.TryParse(Text(p, "bed").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.BedSeconds) || versusRules.BedSeconds < 5 || versusRules.BedSeconds > 600)
+			{
+				Note(p, Lang.Tr("The bedtime timer must be a whole number of seconds from 5 to 600."));
+				return;
+			}
+			if (!int.TryParse(Text(p, "minday").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.MinDayMinutes) || versusRules.MinDayMinutes < 0 || versusRules.MinDayMinutes > 60)
+			{
+				Note(p, Lang.Tr("The shortest day must be a whole number of minutes from 0 to 60."));
+				return;
+			}
+			Note(p, "");
+			onRival(versusRules);
+			return;
+		}
+		Rules coopRules = new Rules
+		{
+			Name = name,
+			Players = players,
+			OwnTrades = p.Checks["own"].On,
+			SoloTrips = p.Checks["solo"].On
 		};
-		if (rules.Name.Length == 0)
+		if (!double.TryParse(Text(p, "custper").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out coopRules.CustomersPerPlayer) || coopRules.CustomersPerPlayer < 0.0 || coopRules.CustomersPerPlayer > 6.0)
 		{
-			Note(HostPanels.rules, Lang.Tr("Give the shop a name."));
+			Note(p, Lang.Tr("Extra customers per player must be a number from 0 to 6."));
 			return;
 		}
-		if (!int.TryParse(Text(HostPanels.rules, "max").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rules.Players) || rules.Players < 1 || rules.Players > 4)
+		if (!int.TryParse(Text(p, "rentper").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out coopRules.RentPercentPerPlayer) || coopRules.RentPercentPerPlayer < 0 || coopRules.RentPercentPerPlayer > 500)
 		{
-			Note(HostPanels.rules, Lang.Tr("Players must be 1 to 4."));
+			Note(p, Lang.Tr("The rent increase per player must be a whole number from 0 to 500."));
 			return;
 		}
-		if (!double.TryParse(Text(HostPanels.rules, "custper").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rules.CustomersPerPlayer) || rules.CustomersPerPlayer < 0.0 || rules.CustomersPerPlayer > 6.0)
-		{
-			Note(HostPanels.rules, Lang.Tr("Extra customers per player must be a number from 0 to 6."));
-			return;
-		}
-		if (!int.TryParse(Text(HostPanels.rules, "rentper").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rules.RentPercentPerPlayer) || rules.RentPercentPerPlayer < 0 || rules.RentPercentPerPlayer > 500)
-		{
-			Note(HostPanels.rules, Lang.Tr("The rent increase per player must be a whole number from 0 to 500."));
-			return;
-		}
-		Note(HostPanels.rules, "");
-		onContinue(rules);
+		Note(p, "");
+		onCoop(coopRules);
 	}
 
 	internal static void RulesNote(string text)
@@ -523,91 +600,9 @@ internal static partial class HostPanels
 
 	private static string[] VictoryLabels => new string[2]
 	{
-		Lang.Tr("Buyout race: the first shop owned outright"),
-		Lang.Tr("Best score on the last day")
+		Lang.Tr("Buyout"),
+		Lang.Tr("Highest Score")
 	};
-
-	/// A versus run: every player runs a shop of their own; the richest after the last day wins.
-	internal static void OpenVersus(VersusRules r, Action<VersusRules> onContinue)
-	{
-		Close(ref versus);
-		Panel p = Open(VersusWindow, Lang.Tr("New Rival Shops run"), delegate
-		{
-			VersusContinue(onContinue);
-		});
-		versus = p;
-		Label(p, "about", 112f, Lang.Tr("Every player runs a shop of their own and races the others."), 18f, dim: true, 28f, wrap: false);
-		Label(p, "namelabel", 160f, Lang.Tr("Run name"));
-		Input(p, "name", Left, 196f, Width, r.Name, 40);
-		Label(p, "maxlabel", 268f, Lang.Tr("Players"));
-		Input(p, "max", Left, 304f, 120f, r.Players.ToString(CultureInfo.InvariantCulture), 1);
-		Label(p, "maxhint", 304f, Lang.Tr("1 to 4, you included."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Rule(p, "rule1", 378f);
-		Label(p, "victorylabel", 392f, Lang.Tr("Victory"));
-		Label(p, "victoryhint", 428f, Lang.Tr("A buyout is settled at that day's bedtime; the last day ends any run."), 18f, dim: true, 36f, wrap: false, Left + 584f, Width - 584f);
-		Select(p, "victory", Left, 428f, 560f, VictoryLabels, Math.Max(0, Array.IndexOf(VictoryModes, r.Mode)));
-		Label(p, "dayslabel", 470f, Lang.Tr("Last day"));
-		Input(p, "days", Left, 506f, 120f, r.Days.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "dayshint", 506f, Lang.Tr("1 to 365. The run ends at that day's bedtime at the latest."), 18f, dim: true, 46f, wrap: false, Left + 144f, Width - 144f);
-		Label(p, "bedlabel", 578f, Lang.Tr("Bedtime timer (seconds)"), 22f, dim: false, 30f, wrap: false, Left, 540f);
-		Input(p, "bed", Left, 614f, 120f, r.BedSeconds.ToString(CultureInfo.InvariantCulture), 3);
-		Label(p, "bedhint", 614f, Lang.Tr("5 to 600, from the first shop in bed."), 18f, dim: true, 46f, wrap: false, Left + 144f, 396f);
-		Label(p, "mindaylabel", 578f, Lang.Tr("Shortest day (minutes)"), 22f, dim: false, 30f, wrap: false, Left + 560f, 414f);
-		Input(p, "minday", Left + 560f, 614f, 120f, r.MinDayMinutes.ToString(CultureInfo.InvariantCulture), 2);
-		Label(p, "mindayhint", 614f, Lang.Tr("0 to 60, from the morning."), 18f, dim: true, 46f, wrap: false, Left + 704f, 270f);
-		Label(p, "nexthint", 700f, Lang.Tr("Next: your own trade, perks and the difficulty everyone plays on."), 18f, dim: true, 28f, wrap: false);
-		p.Window.Show();
-	}
-
-	internal static void VersusContinue(Action<VersusRules> onContinue)
-	{
-		if (!VersusOpen)
-		{
-			return;
-		}
-		VersusRules versusRules = new VersusRules
-		{
-			Name = Text(versus, "name").Trim(),
-			Mode = versus.Pickers.TryGetValue("victory", out var value) ? VictoryModes[value.Index] : "buyout"
-		};
-		if (versusRules.Name.Length == 0)
-		{
-			Note(versus, Lang.Tr("Give the run a name."));
-			return;
-		}
-		if (!int.TryParse(Text(versus, "max").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.Players) || versusRules.Players < 1 || versusRules.Players > 4)
-		{
-			Note(versus, Lang.Tr("Players must be 1 to 4."));
-			return;
-		}
-		if (!int.TryParse(Text(versus, "days").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.Days) || versusRules.Days < 1 || versusRules.Days > 365)
-		{
-			Note(versus, Lang.Tr("Days must be a whole number from 1 to 365."));
-			return;
-		}
-		if (!int.TryParse(Text(versus, "bed").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.BedSeconds) || versusRules.BedSeconds < 5 || versusRules.BedSeconds > 600)
-		{
-			Note(versus, Lang.Tr("The bedtime timer must be a whole number of seconds from 5 to 600."));
-			return;
-		}
-		if (!int.TryParse(Text(versus, "minday").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.MinDayMinutes) || versusRules.MinDayMinutes < 0 || versusRules.MinDayMinutes > 60)
-		{
-			Note(versus, Lang.Tr("The shortest day must be a whole number of minutes from 0 to 60."));
-			return;
-		}
-		Note(versus, "");
-		onContinue(versusRules);
-	}
-
-	internal static void VersusNote(string text)
-	{
-		Note(versus, text);
-	}
-
-	internal static void CloseVersus()
-	{
-		Close(ref versus);
-	}
 
 	private static void Close(ref Panel p)
 	{
@@ -637,7 +632,7 @@ internal static partial class HostPanels
 
 	internal static void SetField(string id, string value)
 	{
-		foreach (Panel item in new Panel[3] { setup, rules, versus })
+		foreach (Panel item in new Panel[2] { setup, rules })
 		{
 			if (item != null && item.Inputs.TryGetValue(id, out var value2) && (Object)(object)value2 != (Object)null)
 			{

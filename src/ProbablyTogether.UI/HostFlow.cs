@@ -24,7 +24,6 @@ internal static class HostFlow
 
 	private const string DifficultyWindow = "new_game_difficulty";
 
-	private const string ChoiceWindow = "bellun_probably_together.host_new";
 
 	/// While on, the data folder is the hosted folder and starting a game hosts it.
 	internal static bool Active;
@@ -343,33 +342,16 @@ internal static class HostFlow
 		try
 		{
 			LoadGameUI.Close();
-			ShowChoice();
-			Log.Info("host: a new shop: co-op or versus first");
+			NewShop();
 		}
 		catch (Exception ex)
 		{
-			Log.Warn("host: the co-op or versus screen did not open: " + ex.Message);
+			Log.Warn("host: the new shop's screen did not open: " + ex.Message);
 		}
 		finally
 		{
 			moving = false;
 		}
-	}
-
-	private static void ShowChoice()
-	{
-		HostPanels.OpenMessage(ChoiceWindow, Lang.Tr("New shop"), new string[2]
-		{
-			Lang.Tr("Co-op: everyone plays in one shared shop."),
-			Lang.Tr("Rival Shops: every player runs a shop of their own and races the others.")
-		}, -1, new HostPanels.Choice[2]
-		{
-			new HostPanels.Choice(Lang.Tr("Co-op"), NewShop),
-			new HostPanels.Choice(Lang.Tr("Rival Shops"), NewVersus)
-		});
-		last = ChoiceWindow;
-		HookBack(ChoiceWindow);
-		idleSince = -1f;
 	}
 
 	internal static void NewShop()
@@ -434,27 +416,7 @@ internal static class HostFlow
 
 	private static void ShowVersus(string note)
 	{
-		if (versusPending == null)
-		{
-			JObject jObject = Config();
-			versusPending = new HostPanels.VersusRules
-			{
-				Name = HostMenu.DefaultShopName(),
-				Players = Mathf.Clamp(((int?)jObject["maxPlayers"]) ?? 4, 1, 4),
-				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
-				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
-				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 5, 0, 60),
-				Mode = (((string)jObject["versusMode"]) == "days") ? "days" : "buyout"
-			};
-		}
-		HostPanels.OpenVersus(versusPending, VersusDone);
-		if (!string.IsNullOrEmpty(note))
-		{
-			HostPanels.VersusNote(note);
-		}
-		last = HostPanels.VersusWindow;
-		HookBack(HostPanels.VersusWindow);
-		idleSince = -1f;
+		ShowRules(note, rival: true);
 	}
 
 	private static void VersusDone(HostPanels.VersusRules r)
@@ -463,7 +425,8 @@ internal static class HostFlow
 		try
 		{
 			versusPending = r;
-			HostPanels.CloseVersus();
+			versusFlow = true;
+			HostPanels.CloseRules();
 			NewGameSpecializationUI.Open();
 			last = SpecWindow;
 			HookBack(SpecWindow);
@@ -604,11 +567,11 @@ internal static class HostFlow
 		return null;
 	}
 
-	private static void ShowRules(string note)
+	private static void ShowRules(string note, bool rival = false)
 	{
+		JObject jObject = Config();
 		if (pending == null)
 		{
-			JObject jObject = Config();
 			pending = new HostPanels.Rules
 			{
 				Name = HostMenu.DefaultShopName(),
@@ -619,7 +582,19 @@ internal static class HostFlow
 				RentPercentPerPlayer = ((int?)jObject["rentPercentPerPlayer"]) ?? 50
 			};
 		}
-		HostPanels.OpenRules(pending, RulesDone);
+		if (versusPending == null)
+		{
+			versusPending = new HostPanels.VersusRules
+			{
+				Name = pending.Name,
+				Players = pending.Players,
+				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
+				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
+				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 5, 0, 60),
+				Mode = (((string)jObject["versusMode"]) == "days") ? "days" : "buyout"
+			};
+		}
+		HostPanels.OpenRules(pending, versusPending, rival, RulesDone, VersusDone);
 		if (!string.IsNullOrEmpty(note))
 		{
 			HostPanels.RulesNote(note);
@@ -635,6 +610,7 @@ internal static class HostFlow
 		try
 		{
 			pending = r;
+			versusFlow = false;
 			HostPanels.CloseRules();
 			NewGameSpecializationUI.Open();
 			last = SpecWindow;
@@ -829,9 +805,7 @@ internal static class HostFlow
 		last = "";
 		idleSince = -1f;
 		HostPanels.CloseSetup();
-		HostPanels.CloseMessage(ChoiceWindow);
 		HostPanels.CloseRules();
-		HostPanels.CloseVersus();
 		if (!Net.IsOnline && Net.Role != Role.Host && !Net.Versus)
 		{
 			Paths.ClearOverride();
@@ -863,7 +837,7 @@ internal static class HostFlow
 			End("left the menu");
 			return;
 		}
-		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : HostPanels.MessageOpen(ChoiceWindow) ? ChoiceWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : (HostPanels.VersusOpen ? HostPanels.VersusWindow : ((Window(SpecWindow) != null) ? SpecWindow : ((Window(PerkWindow) != null) ? PerkWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null))))));
+		string text = HostPanels.SetupOpen ? HostPanels.SetupWindow : ((Window(ListWindow) != null) ? ListWindow : (HostPanels.RulesOpen ? HostPanels.RulesWindow : ((Window(SpecWindow) != null) ? SpecWindow : ((Window(PerkWindow) != null) ? PerkWindow : ((Window(DifficultyWindow) != null) ? DifficultyWindow : null)))));
 		if (text != null)
 		{
 			last = text;
@@ -903,16 +877,8 @@ internal static class HostFlow
 			else if (from == HostPanels.RulesWindow)
 			{
 				pending = null;
-				ShowChoice();
-			}
-			else if (from == HostPanels.VersusWindow)
-			{
 				versusPending = null;
 				versusFlow = false;
-				ShowChoice();
-			}
-			else if (from == ChoiceWindow)
-			{
 				ShowList();
 			}
 			else if (from == ListWindow)

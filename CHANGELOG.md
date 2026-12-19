@@ -7,7 +7,7 @@ All changes to Probably Together.
 Protocol 23. Every player needs it.
 
 ### Added
-- Rival Shops runs: "New shop" on the host's list of shops offers Co-op or Rival Shops. Every player runs a shop of their own in their own save,
+- Rival Shops: a setting on the new shop's screen. Every player runs a shop of their own in their own save,
   with their own trade and perks on the host's difficulty.
 - Two ways to win a Rival Shops run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the
   best score at the bedtime of a last day the host sets. A buyout race also ends on its last day, on score.
