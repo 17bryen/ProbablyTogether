@@ -26,7 +26,7 @@ internal static class VersusPanel
 		case "open":
 			return "Open";
 		case "closed":
-			return "Working";
+			return "Working late";
 		case "out":
 			return "Out";
 		case "night":
