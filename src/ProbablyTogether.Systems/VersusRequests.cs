@@ -409,6 +409,9 @@ public static class VersusRequests
 
 	public static int HostBrokerSent;
 
+	/// Requests and orders the host turned down because nobody in the run has the kind's trade.
+	public static int HostTradeRefused;
+
 	public static string LastAnswer = "";
 
 	internal static IReadOnlyList<MsgVsReqEntry> Open => list;
@@ -473,6 +476,21 @@ public static class VersusRequests
 		{
 			return value;
 		}
+		// Some of the game's item factories roll the game's random numbers; the roll is put back.
+		UnityEngine.Random.State state = UnityEngine.Random.state;
+		try
+		{
+			return MakeKind(id);
+		}
+		finally
+		{
+			UnityEngine.Random.state = state;
+		}
+	}
+
+	private static VsReqKind MakeKind(string id)
+	{
+		VsReqKind value;
 		GameItem gameItem = null;
 		try
 		{
@@ -650,6 +668,254 @@ public static class VersusRequests
 		return StationKinds.Where((string id) => !hashSet.Contains(id)).Select(KindOf).Where((VsReqKind k) => k != null && k.Allowed).Take(max).ToList();
 	}
 
+	// ---- Every item kind, for the window's search
+
+	/// The game's item directories a request never draws from: furniture and bays, containers, kinds the game does
+	/// not use, and the empty ones.
+	private static readonly HashSet<string> catalogSkips = new HashSet<string>(StringComparer.Ordinal) { "FurnitureItemDirectory", "ShipSystemDirectory", "ShipItemDirectory", "ContainerItemDirectory", "UnusedDirectory", "KeyItemDirectory", "PlayerAbilityItemDirectory", "TechnicianBackpackDirectory", "OrganDirectory" };
+
+	private const int CatalogPerTick = 40;
+
+	private static List<string> catalogIds;
+
+	private static int catalogAt;
+
+	/// Id and name of every kind a request may ask for, in the game's directory order until done, then by name.
+	private static readonly List<KeyValuePair<string, string>> catalog = new List<KeyValuePair<string, string>>();
+
+	private static bool catalogWanted;
+
+	internal static int CatalogSkipped;
+
+	internal static bool CatalogDone => catalogIds != null && catalogAt >= catalogIds.Count;
+
+	internal static int CatalogCount => catalog.Count;
+
+	/// Asks for the catalog: the tick makes CatalogPerTick kinds a frame until it is done.
+	internal static void WantCatalog()
+	{
+		catalogWanted = true;
+	}
+
+	/// Makes the whole catalog now.
+	internal static void BuildCatalog()
+	{
+		catalogWanted = true;
+		StepCatalog(int.MaxValue);
+	}
+
+	[SystemTick]
+	private static void CatalogTick()
+	{
+		if (!catalogWanted || CatalogDone)
+		{
+			return;
+		}
+		try
+		{
+			StepCatalog(CatalogPerTick);
+		}
+		catch (Exception ex)
+		{
+			catalogWanted = false;
+			Log.Warn("versus: listing every item kind threw: " + ex.Message);
+		}
+	}
+
+	/// Makes and reads up to budget more kinds with the game's own factories, as its recycler does, and destroys them.
+	private static void StepCatalog(int budget)
+	{
+		if (catalogIds == null)
+		{
+			List<string> list2 = new List<string>();
+			HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal);
+			foreach (string item in DirectoryMaster.GetDictionaryClassNameList<GameItem>())
+			{
+				if (catalogSkips.Contains(item))
+				{
+					continue;
+				}
+				foreach (string item2 in DirectoryMaster.GetIdentifierList<GameItem>(item))
+				{
+					if (!string.IsNullOrEmpty(item2) && !ItemSpawnerHiddenList.IsHidden(item2) && !Blacklist.Contains(item2) && hashSet.Add(item2))
+					{
+						list2.Add(item2);
+					}
+				}
+			}
+			if (list2.Count == 0)
+			{
+				return;
+			}
+			catalogIds = list2;
+			catalogAt = 0;
+			catalog.Clear();
+		}
+		bool flag = CatalogDone;
+		UnityEngine.Random.State state = UnityEngine.Random.state;
+		try
+		{
+			for (int i = 0; i < budget && catalogAt < catalogIds.Count; i++)
+			{
+				string text = catalogIds[catalogAt++];
+				GameItem gameItem = null;
+				try
+				{
+					gameItem = DirectoryMaster.Create<GameItem>(text);
+					if (gameItem != null && Disallowed(gameItem) == null && (gameItem.unitValue > 0 || IsWaterKind(gameItem)))
+					{
+						catalog.Add(new KeyValuePair<string, string>(text, gameItem.GetDisplayName()));
+					}
+				}
+				catch (Exception ex)
+				{
+					CatalogSkipped++;
+					Log.Info("versus: the item kind " + text + " is left out of the search: " + ex.Message);
+				}
+				finally
+				{
+					try
+					{
+						gameItem?.Destroy();
+					}
+					catch
+					{
+					}
+				}
+			}
+		}
+		finally
+		{
+			UnityEngine.Random.state = state;
+		}
+		if (!flag && CatalogDone)
+		{
+			catalog.Sort((KeyValuePair<string, string> a, KeyValuePair<string, string> b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Value, b.Value));
+			Log.Info("versus: " + catalog.Count + " of " + catalogIds.Count + " item kind(s) can be searched for (" + CatalogSkipped + " could not be made)");
+			ProbablyTogether.UI.VersusRequestWindow.CatalogReady();
+		}
+	}
+
+	/// Kinds whose name holds the text, those starting with it first, allowed and of value only.
+	internal static List<VsReqKind> Search(string text, int max)
+	{
+		List<VsReqKind> list2 = new List<VsReqKind>();
+		text = (text ?? "").Trim();
+		if (text.Length == 0)
+		{
+			return list2;
+		}
+		IEnumerable<KeyValuePair<string, string>> source = catalog.Where((KeyValuePair<string, string> e) => e.Value != null && e.Value.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0).OrderBy((KeyValuePair<string, string> e) => (!e.Value.StartsWith(text, StringComparison.CurrentCultureIgnoreCase)) ? 1 : 0).ToList();
+		foreach (KeyValuePair<string, string> item in source)
+		{
+			VsReqKind vsReqKind = KindOf(item.Key);
+			if (vsReqKind != null && vsReqKind.Allowed && vsReqKind.Value > 0)
+			{
+				list2.Add(vsReqKind);
+				if (list2.Count >= max)
+				{
+					break;
+				}
+			}
+		}
+		return list2;
+	}
+
+	// ---- Trades' own goods
+
+	/// Kinds no request may ask for, set by hand.
+	internal static readonly HashSet<string> Blacklist = new HashSet<string>(StringComparer.Ordinal);
+
+	/// Every printer chip is the Gunsmith's: a recipe of their printer, sold by their supplier or paid for gun orders.
+	private const string ChipPrefix = "printer_chip_";
+
+	/// Kinds only one trade brings into the game (by the game's 1.0.1.5 code: made only by its machines or harvests,
+	/// or sold only by its own supplier or kit). A kind sold or dropped anywhere else is nobody's.
+	private static readonly Dictionary<string, string> tradeKinds = new Dictionary<string, string>(StringComparer.Ordinal)
+	{
+		{ "printer_module_metal", "GUNSMITH" },
+		{ "printer_module_cnc", "GUNSMITH" },
+		{ "printer_module_melee_batch", "GUNSMITH" },
+		{ "handmade_pistol_frame", "GUNSMITH" },
+		{ "heavy_handmade_pistol_frame", "GUNSMITH" },
+		{ "stinger_smg_frame", "GUNSMITH" },
+		{ "decker_smg_frame", "GUNSMITH" },
+		{ "nightmare_dust", "DRUG_DEALER" },
+		{ "evaporator_module_solvent_recovery", "DRUG_DEALER" },
+		{ "fillerweed", "FARMER" },
+		{ "kotton_fiber", "FARMER" },
+		{ "meal_cap", "FARMER" },
+		{ "hydroreed_filter", "FARMER" },
+		{ "serum_red", "RANCHER" },
+		{ "serum_green", "RANCHER" },
+		{ "feces_small", "RANCHER" },
+		{ "feces_medium", "RANCHER" },
+		{ "feces_large", "RANCHER" },
+		{ "tiny_fish_fillet", "AQUAFARMER" },
+		{ "small_fish_fillet", "AQUAFARMER" },
+		{ "fish_fillet", "AQUAFARMER" },
+		{ "large_fish_fillet", "AQUAFARMER" },
+		{ "small_eel_fillet", "AQUAFARMER" },
+		{ "eel_fillet", "AQUAFARMER" },
+		{ "fish_scrap", "AQUAFARMER" },
+		{ "caviar", "AQUAFARMER" },
+		{ "sturgeon_roe", "AQUAFARMER" },
+		{ "rm_screw_set", "SCAV" },
+		{ "rm_access_panel", "SCAV" },
+		{ "rm_access_panel_small", "SCAV" },
+		{ "rm_card_swiper", "SCAV" },
+		{ "rm_wire_set", "SCAV" },
+		{ "rm_structural_panel", "SCAV" },
+		{ "rm_reinforced_panel", "SCAV" },
+		{ "rm_anti_tamper_powered", "SCAV" }
+	};
+
+	internal static IEnumerable<string> TradeKinds => tradeKinds.Keys;
+
+	/// The trade (its StartType name) whose goods this kind is, or null.
+	internal static string TradeOf(string id)
+	{
+		if (string.IsNullOrEmpty(id))
+		{
+			return null;
+		}
+		if (tradeKinds.TryGetValue(id, out var value))
+		{
+			return value;
+		}
+		return id.StartsWith(ChipPrefix, StringComparison.Ordinal) ? "GUNSMITH" : null;
+	}
+
+	/// Some shop of the run that is still in it has this trade; this copy's own shop counts.
+	internal static bool TradeHeld(string trade)
+	{
+		if (string.IsNullOrEmpty(trade))
+		{
+			return true;
+		}
+		PlayerStore store = Game.Store;
+		if (!Net.LinkServer && store != null && Versus.ShopUp && string.Equals(store.startType.ToString(), trade, StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+		return Versus.RunRows.Any((VsRow r) => r != null && !r.retired && string.Equals(r.spec, trade, StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// Why nobody may ask for this kind in this run, or null: it is set by hand, or its trade is nobody's here.
+	internal static string TradeRefusal(string id)
+	{
+		if (id != null && Blacklist.Contains(id))
+		{
+			return Lang.Tr("Nobody on the street deals in that.");
+		}
+		string text = TradeOf(id);
+		if (text == null || TradeHeld(text))
+		{
+			return null;
+		}
+		return Lang.Trf("Nobody on the street deals in that. It is {0} work.", Specs.Label(text));
+	}
+
 	internal static int Base(VsReqKind kind, int count)
 	{
 		return (kind == null) ? 0 : (kind.Value * Math.Max(1, count));
@@ -783,6 +1049,11 @@ public static class VersusRequests
 		{
 			return vsReqKind.Why;
 		}
+		string text = TradeRefusal(item);
+		if (text != null)
+		{
+			return text;
+		}
 		if (count < 1 || count > MaxCount)
 		{
 			return Lang.Trf("Ask for 1 to {0}.", MaxCount.ToString(CultureInfo.InvariantCulture));
@@ -817,6 +1088,28 @@ public static class VersusRequests
 		Log.Info("versus: posting a request for " + count + " " + item + " at " + offer + " for " + days + " day(s), tax " + num + "; cash now " + store.playerCash);
 		Versus.ToHost(KPost, msgVsReqPost);
 		return null;
+	}
+
+	/// Bots only: sends a request past this copy's own checks, so the host's are tried; paid and paid back as Post.
+	internal static void PostUnchecked(string item, int count, int offer, int days)
+	{
+		EnsureRun();
+		PlayerStore store = Game.Store;
+		int num = Tax(offer, days);
+		store.playerCash -= offer + num;
+		MsgVsReqPost msgVsReqPost = new MsgVsReqPost
+		{
+			nonce = ++nonce,
+			item = item,
+			count = count,
+			offer = offer,
+			tax = num,
+			days = days
+		};
+		pending[msgVsReqPost.nonce] = msgVsReqPost;
+		LastAnswer = "sent";
+		Log.Info("versus: sending the host a request for " + count + " " + item + " at " + offer + " unchecked");
+		Versus.ToHost(KPost, msgVsReqPost);
 	}
 
 	/// Orders from the broker: the price is paid now and not returned; the host's refusal pays it back.
@@ -1145,6 +1438,11 @@ public static class VersusRequests
 		{
 			text = vsReqKind.Why;
 		}
+		else if (TradeRefusal(m.item) != null)
+		{
+			text = TradeRefusal(m.item);
+			HostTradeRefused++;
+		}
 		else if (m.count < 1 || m.count > MaxCount)
 		{
 			text = "ask for 1 to " + MaxCount;
@@ -1232,6 +1530,11 @@ public static class VersusRequests
 		else if (!vsReqKind.Allowed)
 		{
 			text = vsReqKind.Why;
+		}
+		else if (TradeRefusal(m.item) != null)
+		{
+			text = TradeRefusal(m.item);
+			HostTradeRefused++;
 		}
 		else if (m.count < 1 || m.count > MaxCount)
 		{
@@ -2231,7 +2534,7 @@ public static class VersusRequests
 
 	internal static string Describe()
 	{
-		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count + "; broker: ordered " + BrokerOrdered + " (" + BrokerPaid + "), delivered " + BrokerDelivered + ", uses this week " + BrokerUses + "; host: brokered " + HostBrokered + ", sent " + HostBrokerSent;
+		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count + "; broker: ordered " + BrokerOrdered + " (" + BrokerPaid + "), delivered " + BrokerDelivered + ", uses this week " + BrokerUses + "; host: brokered " + HostBrokered + ", sent " + HostBrokerSent + "; search " + CatalogCount + (CatalogDone ? "" : " (listing)") + "; host refused " + HostTradeRefused + " for the trade";
 	}
 }
 

@@ -28,6 +28,9 @@ internal static class VersusRequestWindow
 
 	private const int MaxKinds = 12;
 
+	/// Search results shown at most, six to a row.
+	internal const int MaxFound = 30;
+
 	private const int PercentStep = 5;
 
 	private static CustomUIWindow window;
@@ -45,6 +48,16 @@ internal static class VersusRequestWindow
 	private static TextMeshProUGUI daysText;
 
 	private static TextMeshProUGUI priceText;
+
+	private static TMP_InputField searchInput;
+
+	/// The item cards' own container, built again as the search changes; the search box stays.
+	private static RectTransform kindsHost;
+
+	/// How tall the terms and search cards are.
+	private static float leftHeight;
+
+	private static string searchText = "";
 
 	private static int tab;
 
@@ -75,6 +88,14 @@ internal static class VersusRequestWindow
 	internal static int Percent => percent;
 
 	internal static bool Broker => broker;
+
+	internal static string SearchText => searchText;
+
+	/// The kinds in the window's slots now.
+	internal static List<string> Shown => slots.Select((SlotView s) => s.Kind.Id).ToList();
+
+	/// Why the chosen kind cannot be posted or ordered now, or null.
+	internal static string Refusal => broker ? VersusRequests.LocalBrokerRefusal(selectedId, count) : VersusRequests.LocalRefusal(selectedId, count, Offer, days);
 
 	private static VsReqKind Kind => VersusRequests.KindOf(selectedId);
 
@@ -133,6 +154,8 @@ internal static class VersusRequestWindow
 			frame.useButton.onClick.AddListener(OnPost);
 			tab = 0;
 			hoveredId = null;
+			searchText = "";
+			VersusRequests.WantCatalog();
 			BuildTabs();
 			Build();
 			window.Show();
@@ -172,6 +195,8 @@ internal static class VersusRequestWindow
 		offerText = null;
 		daysText = null;
 		priceText = null;
+		searchInput = null;
+		kindsHost = null;
 		if ((Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
 		{
 			EmporiumAudioPlayer.Instance.audioButton1.Play();
@@ -230,6 +255,39 @@ internal static class VersusRequestWindow
 	{
 		days = Mathf.Clamp(value, VersusRequests.MinDays, VersusRequests.MaxDays);
 		Refresh();
+	}
+
+	/// Typing in the search box: the item cards show the kinds whose name holds the text, the shop's and the
+	/// station's when it is empty.
+	internal static void SetSearch(string value)
+	{
+		searchText = value ?? "";
+		if ((Object)(object)searchInput != (Object)null && searchInput.text != searchText)
+		{
+			searchInput.SetTextWithoutNotify(searchText);
+		}
+		if (IsOpen && tab == 0)
+		{
+			BuildKindCards();
+			ShowInfo();
+		}
+	}
+
+	/// Every kind is listed now: a search typed before is run again.
+	internal static void CatalogReady()
+	{
+		if (IsOpen && tab == 0 && searchText.Trim().Length > 0)
+		{
+			try
+			{
+				BuildKindCards();
+				ShowInfo();
+			}
+			catch (Exception e)
+			{
+				UiErrors.Report("requests window", e);
+			}
+		}
 	}
 
 	/// The terms card's Rivals and Broker buttons; the card is built again for the other terms.
@@ -337,20 +395,18 @@ internal static class VersusRequestWindow
 		offerText = null;
 		daysText = null;
 		priceText = null;
+		searchInput = null;
+		kindsHost = null;
 		hoveredId = null;
 		RefreshTabs();
 		float num;
 		if (tab == 0)
 		{
-			List<VsReqKind> list = VersusRequests.ShopKinds(MaxKinds);
-			List<VsReqKind> list2 = VersusRequests.StationKindList(list, MaxKinds);
-			if (selectedId == null || VersusRequests.KindOf(selectedId) == null)
-			{
-				selectedId = list.FirstOrDefault()?.Id ?? list2.FirstOrDefault()?.Id;
-			}
 			num = BuildTerms(0f, 0f);
-			num = Mathf.Max(num, BuildKinds(Lang.Tr("In your shop"), list, 378f, 0f));
-			num = Mathf.Max(num, BuildKinds(Lang.Tr("Wanted on the station"), list2, 756f, 0f));
+			num = BuildSearch(0f, num + 16f);
+			leftHeight = num;
+			kindsHost = NewRect(frame.gridContent, "kinds", 0f, 0f, 1118f, 0f);
+			num = Mathf.Max(num, BuildKindCards(resize: false));
 			RefreshTerms();
 		}
 		else
@@ -371,10 +427,15 @@ internal static class VersusRequestWindow
 
 	private static RectTransform Card(string name, string title, float x, float y, float height)
 	{
-		RectTransform rectTransform = NewRect(frame.gridContent, "card_" + name, x, y, 362f, height);
-		NewImage(rectTransform, "frame", 0f, 0f, 362f, height, frame.cardPlate, Color.white);
-		NewImage(rectTransform, "header", 0f, 0f, 362f, 42f, frame.cardHeaderPlate, Color.white);
-		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "title", 0f, 0f, 362f, 42f, FontLoader.FontRole.Lubrifont, 24f, WildNetworkStyle.CARD_TITLE, TextAlignmentOptions.Center, wrap: false);
+		return Card(frame.gridContent, name, title, x, y, 362f, height);
+	}
+
+	private static RectTransform Card(RectTransform parent, string name, string title, float x, float y, float width, float height)
+	{
+		RectTransform rectTransform = NewRect(parent, "card_" + name, x, y, width, height);
+		NewImage(rectTransform, "frame", 0f, 0f, width, height, frame.cardPlate, Color.white);
+		NewImage(rectTransform, "header", 0f, 0f, width, 42f, frame.cardHeaderPlate, Color.white);
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "title", 0f, 0f, width, 42f, FontLoader.FontRole.Lubrifont, 24f, WildNetworkStyle.CARD_TITLE, TextAlignmentOptions.Center, wrap: false);
 		textMeshProUGUI.fontStyle = FontStyles.UpperCase;
 		textMeshProUGUI.text = title;
 		WildNetworkUI.AutoSize(textMeshProUGUI, 12f);
@@ -513,15 +574,79 @@ internal static class VersusRequestWindow
 		}
 	}
 
-	private static float BuildKinds(string title, List<VsReqKind> kinds, float x, float y)
+	/// The search card under the terms: the game's input field on a bordered plate, as its save names are edited.
+	private static float BuildSearch(float x, float y)
 	{
-		int num = Math.Max(1, (kinds.Count + 2) / 3);
-		float num2 = WildNetworkStyle.CardHeight(num);
-		RectTransform parent = Card(title, title, x, y, num2);
-		for (int i = 0; i < num * 3; i++)
+		float num = 122f;
+		RectTransform parent = Card("search", Lang.Tr("Search"), x, y, num);
+		searchInput = NewInput(parent, "search_input", 20f, 58f, 322f, 44f, Lang.Tr("Any item by name"));
+		searchInput.SetTextWithoutNotify(searchText);
+		searchInput.onValueChanged.AddListener(delegate(string v)
 		{
-			float x2 = 31f + (float)(i % 3) * 108f;
-			float y2 = 74f + (float)(i / 3) * 116f;
+			try
+			{
+				SetSearch(v);
+			}
+			catch (Exception e)
+			{
+				UiErrors.Report("requests window", e);
+			}
+		});
+		return y + num;
+	}
+
+	/// The item cards: the shop's and the station's kinds, or what the search found, in one wide card.
+	private static float BuildKindCards(bool resize = true)
+	{
+		Clear(kindsHost);
+		slots.Clear();
+		hoveredId = null;
+		float num;
+		if (searchText.Trim().Length == 0)
+		{
+			List<VsReqKind> list = VersusRequests.ShopKinds(MaxKinds);
+			List<VsReqKind> list2 = VersusRequests.StationKindList(list, MaxKinds);
+			if (selectedId == null || VersusRequests.KindOf(selectedId) == null)
+			{
+				selectedId = list.FirstOrDefault()?.Id ?? list2.FirstOrDefault()?.Id;
+			}
+			num = BuildKinds(Lang.Tr("In your shop"), list, 378f, 0f);
+			num = Mathf.Max(num, BuildKinds(Lang.Tr("Wanted on the station"), list2, 756f, 0f));
+		}
+		else
+		{
+			List<VsReqKind> list3 = VersusRequests.Search(searchText, MaxFound);
+			if (list3.Count == 0)
+			{
+				string text = VersusRequests.CatalogDone ? Lang.Tr("Nothing on the street goes by that name.") : Lang.Tr("Asking around...");
+				num = 62f + 52f + 20f;
+				RectTransform parent = Card(kindsHost, "found", Lang.Tr("Found"), 378f, 0f, 740f, num);
+				TextMeshProUGUI textMeshProUGUI = NewText(parent, "line", 20f, 58f, 700f, 48f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_DESC, TextAlignmentOptions.TopLeft, wrap: true);
+				textMeshProUGUI.text = text;
+			}
+			else
+			{
+				num = BuildKinds(Lang.Tr("Found"), list3, 378f, 0f, 6);
+			}
+		}
+		if (resize)
+		{
+			frame.gridContent.sizeDelta = new Vector2(frame.gridContent.sizeDelta.x, Mathf.Max(0f, Mathf.Max(leftHeight, num)));
+		}
+		return num;
+	}
+
+	private static float BuildKinds(string title, List<VsReqKind> kinds, float x, float y, int columns = 3)
+	{
+		int num = Math.Max(1, (kinds.Count + columns - 1) / columns);
+		float num2 = WildNetworkStyle.CardHeight(num);
+		float num3 = (columns == 3) ? 362f : 740f;
+		float num4 = (columns == 3) ? 108f : 118f;
+		RectTransform parent = Card(kindsHost, title, title, x, y, num3, num2);
+		for (int i = 0; i < num * columns; i++)
+		{
+			float x2 = 31f + (float)(i % columns) * num4;
+			float y2 = 74f + (float)(i / columns) * 116f;
 			if (i < kinds.Count)
 			{
 				BuildSlot(parent, kinds[i], x2, y2);
@@ -554,11 +679,12 @@ internal static class VersusRequestWindow
 		image.preserveAspect = true;
 		NewImage(rectTransform, "inset", 4f, 4f, 76f, 76f, frame.slotInset, Color.white);
 		Image border = NewImage(rectTransform, "border", 0f, 0f, 84f, 84f, frame.slotBorderNormal, Color.white);
+		bool flag = VersusRequests.TradeRefusal(kind.Id) == null;
 		RectTransform rectTransform2 = NewRect(rectTransform, "price", 14f, 72f, 56f, 22f);
 		Image image2 = rectTransform2.gameObject.AddComponent<Image>();
-		WildNetworkUI.ApplySprite(image2, frame.priceTagNormal, Color.white);
+		WildNetworkUI.ApplySprite(image2, flag ? frame.priceTagNormal : frame.priceTagUnavailable, Color.white);
 		image2.raycastTarget = false;
-		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform2, "value", 0f, 0f, 56f, 22f, FontLoader.FontRole.Noto_Sans, 20f, WildNetworkStyle.PRICE_TAG_NORMAL_TEXT, TextAlignmentOptions.Center, wrap: false);
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform2, "value", 0f, 0f, 56f, 22f, FontLoader.FontRole.Noto_Sans, 20f, flag ? WildNetworkStyle.PRICE_TAG_NORMAL_TEXT : WildNetworkStyle.PRICE_TAG_UNAVAILABLE_TEXT, TextAlignmentOptions.Center, wrap: false);
 		Stretch(textMeshProUGUI.rectTransform);
 		textMeshProUGUI.text = kind.Value.ToString(CultureInfo.InvariantCulture);
 		float num = Mathf.Max(56f, textMeshProUGUI.preferredWidth + 12f);
@@ -747,6 +873,40 @@ internal static class VersusRequestWindow
 		WildNetworkUI.ApplySprite(image, sprite, color);
 		image.raycastTarget = false;
 		return image;
+	}
+
+	/// The game's own input field (as NewGameUIElements makes it) on a bordered plate, with a hint while empty.
+	private static TMP_InputField NewInput(Transform parent, string name, float x, float y, float width, float height, string hint)
+	{
+		GameObject gameObject = new GameObject(name, typeof(RectTransform));
+		gameObject.SetActive(false);
+		gameObject.transform.SetParent(parent, false);
+		WildNetworkUI.SetRect(gameObject.transform as RectTransform, x, y, width, height);
+		Image image = gameObject.AddComponent<Image>();
+		WildNetworkUI.ApplySprite(image, ((Object)(object)frame.frame2Square != (Object)null) ? frame.frame2Square : frame.slotFrame, WildNetworkStyle.BUTTON_BORDER_COLOR);
+		image.raycastTarget = true;
+		NewImage(gameObject.transform, "fill", 2f, 2f, width - 4f, height - 4f, null, WildNetworkStyle.SLOT_ICON_BG);
+		RectTransform rectTransform = NewRect(gameObject.transform, "TextArea", 12f, 0f, width - 24f, height);
+		rectTransform.gameObject.AddComponent<RectMask2D>();
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "Placeholder", 0f, 0f, width - 24f, height, FontLoader.FontRole.Noto_Sans, 20f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.MidlineLeft, wrap: false);
+		textMeshProUGUI.text = hint;
+		TextMeshProUGUI textMeshProUGUI2 = NewText(rectTransform, "Text", 0f, 0f, width - 24f, height, FontLoader.FontRole.Noto_Sans, 20f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.MidlineLeft, wrap: false);
+		TMP_InputField tMP_InputField = gameObject.AddComponent<TMP_InputField>();
+		tMP_InputField.targetGraphic = image;
+		tMP_InputField.textViewport = rectTransform;
+		tMP_InputField.textComponent = textMeshProUGUI2;
+		tMP_InputField.placeholder = textMeshProUGUI;
+		tMP_InputField.fontAsset = textMeshProUGUI2.font;
+		tMP_InputField.pointSize = 20f;
+		tMP_InputField.lineType = TMP_InputField.LineType.SingleLine;
+		tMP_InputField.characterLimit = 40;
+		tMP_InputField.customCaretColor = true;
+		tMP_InputField.caretColor = WildNetworkStyle.INFO_STAT_VALUE;
+		tMP_InputField.selectionColor = WildNetworkStyle.WithAlpha(WildNetworkStyle.INFO_COOLDOWN, 0.35f);
+		tMP_InputField.transition = Selectable.Transition.None;
+		gameObject.AddComponent<TMPInputFieldLocalizer>().fontRole = FontLoader.FontRole.Noto_Sans;
+		gameObject.SetActive(true);
+		return tMP_InputField;
 	}
 
 	private static TextMeshProUGUI NewText(Transform parent, string name, float x, float y, float width, float height, FontLoader.FontRole role, float size, Color color, TextAlignmentOptions alignment, bool wrap)

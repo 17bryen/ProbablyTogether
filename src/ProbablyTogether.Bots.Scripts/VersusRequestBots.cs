@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ProbablyTogether.Systems;
@@ -14,6 +15,8 @@ namespace ProbablyTogether.Bots.Scripts;
 /// may be asked for at a price, and that only a bottle full of clean, rightly labelled water fills such a request. The
 /// player also orders energy drinks from the broker twice, 2 then 1, paying 250% and then 300% of their value; neither
 /// order is on the host's board, and the goods are on the player's counter, owned and not stolen, at the next opening.
+/// The window's search finds an item in neither of its lists; a kind of a trade nobody in the run has shows refused,
+/// naming the trade, and the host refuses it too when it is sent past the player's own checks.
 public abstract class VersusRequestBase : VersusEffectsBase
 {
 	protected const string WantedA = "toilet_paper";
@@ -37,6 +40,24 @@ public abstract class VersusRequestBase : VersusEffectsBase
 	protected const int BrokerCountA = 2;
 
 	protected const int BrokerCountB = 1;
+
+	/// Kinds in neither of the window's lists: the first the shop does not hold is searched for.
+	protected static readonly string[] Searched = new string[4] { "rubbing_alcohol", "smelling_salt", "surgery_tool", "salve" };
+
+	/// A kind whose trade no shop of the run has, worth something, or null.
+	protected static string Locked()
+	{
+		return VersusRequests.TradeKinds.OrderBy((string id) => id, StringComparer.Ordinal).FirstOrDefault(delegate(string id)
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(id);
+			return vsReqKind != null && vsReqKind.Allowed && vsReqKind.Value > 0 && !VersusRequests.TradeHeld(VersusRequests.TradeOf(id));
+		});
+	}
+
+	protected static string TradeName(string kind)
+	{
+		return (kind == null) ? "" : Specs.Label(VersusRequests.TradeOf(kind));
+	}
 
 	/// The broker's price at a percent of the kind's value.
 	protected static int BrokerAt(string kind, int count, int percent)
@@ -234,6 +255,13 @@ public sealed class VersusRequestHost : VersusRequestBase
 		WaitFor("the-items-went-to-the-player", 60f, () => HostRecord.Contains("\"done\": true"), () => HostFile);
 		WaitFor("the-player-ordered-twice-from-the-broker", 180f, () => VersusRequests.HostBrokered == 2, () => Qx);
 		Check("the-broker's-orders-are-not-on-our-board", () => !VersusRequests.OnBoard().Any((StoreRequest r) => r.requiredItem == Brokered) && !VersusRequests.Open.Any((MsgVsReqEntry e) => e.item == Brokered) && HostRecord.Contains("\"broker\": true") && HostRecord.Contains("\"state\": \"ordered\""), () => Board() + "; " + Qx);
+		Check("we-refuse-a-trade-nobody-has-too", delegate
+		{
+			string text = Locked();
+			string text2 = VersusRequests.TradeRefusal(text);
+			return text != null && text2 != null && text2.Contains(TradeName(text)) && VersusRequests.LocalBrokerRefusal(text, 1) == text2;
+		}, () => "kind " + Locked() + " (" + TradeName(Locked()) + "): " + VersusRequests.TradeRefusal(Locked()) + "; " + Qx);
+		WaitFor("we-refused-the-player's-request-for-it", 120f, () => VersusRequests.HostTradeRefused == 1 && VersusRequests.HostPosted == 2, () => Qx);
 		CloseAndGoToBed("night1");
 		WaitFor("the-second-expired-at-the-bedtime", 180f, () => VersusRequests.HostExpired == 1 && Versus.Rules.lobbyDay == 2, () => Qx);
 		Check("the-run-records-it-expired", () => HostRecord.Contains("\"state\": \"expired\""), () => HostFile);
@@ -267,6 +295,23 @@ public sealed class VersusRequestB : VersusRequestBase
 	private int brokerB;
 
 	private int brokerCounter;
+
+	private string searched;
+
+	private string locked;
+
+	private int refused0;
+
+	private readonly HashSet<string> mineSeen = new HashSet<string>();
+
+	private int MineSeen()
+	{
+		foreach (MsgVsReqEntry item in VersusRequests.Mine)
+		{
+			mineSeen.Add(item.id);
+		}
+		return mineSeen.Count;
+	}
 
 	protected override void Build()
 	{
@@ -304,7 +349,7 @@ public sealed class VersusRequestB : VersusRequestBase
 			return vsReqKind != null && offerA == OfferAt(WantedA, CountA, PercentA) && offerA <= vsReqKind.Value * CountA * 175 / 100 && offerA >= vsReqKind.Value * CountA * 25 / 100 && taxA == Math.Max(10, (int)Math.Round((double)offerA * 0.05 * (double)DaysA, MidpointRounding.AwayFromZero));
 		}, () => "value " + VersusRequests.KindOf(WantedA)?.Value + ", offer " + offerA + ", tax " + taxA);
 		Check("paid-the-tax-and-the-held-offer", () => DayNightBotBase.Ps.playerCash == cash0 - offerA - taxA, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
-		WaitFor("the-host-took-it", 30f, () => VersusRequests.Posted == 1 && VersusRequests.TaxPaid == taxA, () => Qx);
+		WaitFor("the-host-took-it", 30f, () => MineSeen() >= 1 && VersusRequests.Posted == 1 && VersusRequests.TaxPaid == taxA, () => Qx);
 		Do("close-the-window-and-post-one-processed-meat-for-1-day", delegate
 		{
 			ProbablyTogether.UI.VersusRequestWindow.Close();
@@ -314,8 +359,9 @@ public sealed class VersusRequestB : VersusRequestBase
 			return (VersusRequests.Post(WantedB, 1, offerB, DaysB) ?? "sent") + "; offer " + offerB + ", tax " + taxB;
 		});
 		Check("paid-again", () => offerB > 0 && taxB >= 10 && DayNightBotBase.Ps.playerCash == cash0 - offerB - taxB, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "), offer " + offerB + ", tax " + taxB);
-		WaitFor("the-host-took-the-second", 30f, () => VersusRequests.Posted == 2 && VersusRequests.TaxPaid == taxA + taxB, () => Qx);
-		WaitFor("both-on-the-run's-list", 30f, () => VersusRequests.Mine.Count() == 2, () => Qx);
+		WaitFor("the-host-took-the-second", 30f, () => MineSeen() >= 0 && VersusRequests.Posted == 2 && VersusRequests.TaxPaid == taxA + taxB, () => Qx);
+		// The host may fill the first as soon as the second is listed: count each of ours seen on the list.
+		WaitFor("both-on-the-run's-list", 30f, () => MineSeen() == 2, () => Qx);
 		Check("our-own-requests-are-not-on-our-board", () => VersusRequests.OnBoard().Count == 0, () => Board());
 		Do("order-two-energy-drinks-from-the-broker", delegate
 		{
@@ -338,7 +384,57 @@ public sealed class VersusRequestB : VersusRequestBase
 		});
 		Check("the-broker-charged-300-percent-the-second-time", () => brokerB > 0 && brokerB == BrokerAt(Brokered, BrokerCountB, 300) && DayNightBotBase.Ps.playerCash == cash0 - brokerB, () => "price " + brokerB + " (expected " + BrokerAt(Brokered, BrokerCountB, 300) + "), cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
 		WaitFor("the-broker-took-the-second", 30f, () => VersusRequests.BrokerOrdered == 2 && VersusRequests.BrokerPaid == brokerA + brokerB && VersusRequests.BrokerUses == 2, () => Qx);
-		Check("broker-orders-are-not-requests", () => VersusRequests.Mine.Count() == 2 && VersusRequests.Posted == 2 && VersusRequests.OnBoard().Count == 0 && !VersusRequests.Open.Any((MsgVsReqEntry e) => e.item == Brokered), () => Board() + "; " + Qx);
+		Check("broker-orders-are-not-requests", () => MineSeen() == 2 && VersusRequests.Mine.All((MsgVsReqEntry e) => e.item != Brokered) && VersusRequests.Posted == 2 && VersusRequests.OnBoard().Count == 0 && !VersusRequests.Open.Any((MsgVsReqEntry e) => e.item == Brokered), () => Board() + "; " + Qx);
+		Do("list-every-item-kind", delegate
+		{
+			VersusRequests.BuildCatalog();
+			return VersusRequests.CatalogCount + " kind(s), done " + VersusRequests.CatalogDone + ", " + VersusRequests.CatalogSkipped + " could not be made";
+		});
+		Check("every-kind-is-listed", () => VersusRequests.CatalogDone && VersusRequests.CatalogCount > 100, () => Qx);
+		Do("search-for-an-item-in-neither-list", delegate
+		{
+			HashSet<string> hashSet = new HashSet<string>(VersusRequests.ShopKinds(12).Select((VsReqKind k) => k.Id).Concat(VersusRequests.StationKinds));
+			searched = Searched.FirstOrDefault((string id) => !hashSet.Contains(id) && VersusRequests.KindOf(id) != null && VersusRequests.KindOf(id).Allowed);
+			string text = (searched == null) ? "" : VersusRequests.KindOf(searched).Name;
+			ProbablyTogether.UI.VersusRequestWindow.SetSearch(text);
+			return searched + " as '" + text + "': shown " + string.Join(", ", ProbablyTogether.UI.VersusRequestWindow.Shown);
+		});
+		Check("the-search-shows-it", () => searched != null && ProbablyTogether.UI.VersusRequestWindow.Shown.Contains(searched) && ProbablyTogether.UI.VersusRequestWindow.Shown.Count <= ProbablyTogether.UI.VersusRequestWindow.MaxFound && !VersusRequests.ShopKinds(12).Any((VsReqKind k) => k.Id == searched) && Array.IndexOf(VersusRequests.StationKinds, searched) < 0, () => searched + ": shown " + string.Join(", ", ProbablyTogether.UI.VersusRequestWindow.Shown));
+		Do("search-for-a-kind-of-a-trade-nobody-has", delegate
+		{
+			locked = Locked();
+			string text = (locked == null) ? "" : VersusRequests.KindOf(locked).Name;
+			ProbablyTogether.UI.VersusRequestWindow.SetSearch(text);
+			ProbablyTogether.UI.VersusRequestWindow.Choose(locked);
+			return locked + " (" + TradeName(locked) + ") as '" + text + "': shown " + string.Join(", ", ProbablyTogether.UI.VersusRequestWindow.Shown) + "; window says " + ProbablyTogether.UI.VersusRequestWindow.Refusal;
+		});
+		Check("the-window-refuses-it-naming-the-trade", delegate
+		{
+			string refusal = ProbablyTogether.UI.VersusRequestWindow.Refusal;
+			string text = VersusRequests.TradeRefusal(locked);
+			VsReqKind vsReqKind = VersusRequests.KindOf(locked);
+			return locked != null && ProbablyTogether.UI.VersusRequestWindow.Shown.Contains(locked) && text != null && TradeName(locked).Length > 0 && text.Contains(TradeName(locked)) && refusal == text && VersusRequests.LocalBrokerRefusal(locked, 1) == text && VersusRequests.LocalRefusal(locked, 1, VersusRequests.MinOffer(vsReqKind, 1), DaysB) == text;
+		}, () => locked + " (" + TradeName(locked) + "): window says " + ProbablyTogether.UI.VersusRequestWindow.Refusal + "; " + Qx);
+		Do("send-it-to-the-host-past-our-checks", delegate
+		{
+			cash0 = DayNightBotBase.Ps.playerCash;
+			refused0 = VersusRequests.Refused;
+			VersusRequests.PostUnchecked(locked, 1, VersusRequests.MinOffer(VersusRequests.KindOf(locked), 1), DaysB);
+			return "cash " + cash0 + " -> " + DayNightBotBase.Ps.playerCash;
+		});
+		WaitFor("the-host-refused-it-naming-the-trade", 30f, () => VersusRequests.Refused == refused0 + 1 && VersusRequests.LastAnswer.Contains(TradeName(locked)) && DayNightBotBase.Ps.playerCash == cash0, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "); " + Qx);
+		Check("still-two-requests", () => MineSeen() == 2 && VersusRequests.Posted == 2 && VersusRequests.MyOpen == VersusRequests.Mine.Count(), () => Qx);
+		Do("clear-the-search", delegate
+		{
+			ProbablyTogether.UI.VersusRequestWindow.SetSearch("");
+			return "shown " + string.Join(", ", ProbablyTogether.UI.VersusRequestWindow.Shown);
+		});
+		Check("the-two-lists-are-back", delegate
+		{
+			List<VsReqKind> list = VersusRequests.ShopKinds(12);
+			HashSet<string> hashSet = new HashSet<string>(list.Concat(VersusRequests.StationKindList(list, 12)).Select((VsReqKind k) => k.Id));
+			return hashSet.SetEquals(ProbablyTogether.UI.VersusRequestWindow.Shown);
+		}, () => "shown " + string.Join(", ", ProbablyTogether.UI.VersusRequestWindow.Shown));
 		Do("close-the-window", delegate
 		{
 			ProbablyTogether.UI.VersusRequestWindow.Close();
