@@ -97,6 +97,8 @@ public sealed class VsRow
 
 	public bool ready;
 
+	public bool held;
+
 	public int saveDay;
 
 	public string saveHash = "";
@@ -157,6 +159,9 @@ public sealed class MsgVsStatus
 	public string saveHash = "";
 
 	public List<VsShowItem> show = new List<VsShowItem>();
+
+	/// Open with a customer the game will not let the day end on (the landlord, a scripted visit).
+	public bool held;
 }
 
 public sealed class MsgVsBoard
@@ -254,6 +259,8 @@ public static class Versus
 
 	/// When the lobby day's morning came, on the host's clock.
 	private static long dayStartMs;
+
+	private static long bedEvalMs;
 
 	/// The bedtime timer's end, no sooner than the shortest day allows.
 	private static long ForcedBedMs => (bedDeadlineMs > 0) ? Math.Max(bedDeadlineMs, dayStartMs + (long)(Rules?.minDaySeconds ?? 0) * 1000L) : 0L;
@@ -802,10 +809,10 @@ public static class Versus
 	{
 		if (Rules != null)
 		{
-			Log.Info("versus: the link to the host is gone (" + why + "); our shop goes on as a game of its own");
-			if (shopUp)
+			Log.Info("versus: the link to the host is gone (" + why + "); back to the main menu, as in co-op");
+			if (Game.ShopLoaded)
 			{
-				ProbablyTogether.UI.Notices.Show(Lang.Tr("The Rival Shops host is gone. Your shop is your own save and carries on."), "versus");
+				Game.ToMainMenu("the host is gone");
 			}
 		}
 		picking = false;
@@ -865,6 +872,7 @@ public static class Versus
 		uploads.Clear();
 		boardSecondsLeft = -1;
 		bedDeadlineMs = 0L;
+		bedEvalMs = 0L;
 		picking = false;
 		loadStarted = false;
 		shopUp = false;
@@ -1557,6 +1565,7 @@ public static class Versus
 		msgVsStatus.pnlToday = store.playerCash - dayStartCash;
 		msgVsStatus.pnlYesterday = pnlYesterday;
 		msgVsStatus.state = LocalState(store);
+		msgVsStatus.held = msgVsStatus.state == "open" && !store.CanEndDay();
 		msgVsStatus.show = VersusShowcase.Current();
 		return msgVsStatus;
 	}
@@ -1796,6 +1805,11 @@ public static class Versus
 		value.pnlToday = m.pnlToday;
 		value.pnlYesterday = m.pnlYesterday;
 		value.show = m.show ?? new List<VsShowItem>();
+		if (m.held != value.held)
+		{
+			Log.Info("versus: " + value.name + (m.held ? " has a customer the day cannot end on; the bedtime timer waits" : " can end the day again"));
+		}
+		value.held = m.held;
 		if (value.state != "closed" && value.ready && !NightAllowed)
 		{
 			value.ready = false;
@@ -1923,9 +1937,18 @@ public static class Versus
 			return;
 		}
 		List<VsRow> list = Awaited();
+		long ms = Clock.Ms;
+		long num = ((bedEvalMs > 0) ? Math.Max(0L, ms - bedEvalMs) : 0);
+		bedEvalMs = ms;
 		if (list.Count == 0)
 		{
 			return;
+		}
+		// The timer stands still while a shop has a customer the game will not let the day end on.
+		if (bedDeadlineMs > 0 && list.Any((VsRow r) => r.held))
+		{
+			bedDeadlineMs += num;
+			dayStartMs += num;
 		}
 		bool flag = list.All((VsRow r) => r.ready);
 		bool flag2 = bedDeadlineMs > 0 && Clock.Ms >= ForcedBedMs;
