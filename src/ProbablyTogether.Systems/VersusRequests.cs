@@ -239,6 +239,9 @@ internal sealed class VsReqKind
 	public string Why = "";
 
 	public Sprite Icon;
+
+	/// A liquid container: asked for, priced and filled full of clean water.
+	public bool Water;
 }
 
 /// Versus: requests between rival shops on the game's own marketplace board (the shop's PC). A player posts a request
@@ -283,10 +286,10 @@ public static class VersusRequests
 
 	internal const int MinTax = 10;
 
-	/// Kinds the game's own requests ask for, offered besides what the shop holds.
-	internal static readonly string[] StationKinds = new string[18]
+	/// Kinds the game's own requests and the factions ask for, offered besides what the shop holds.
+	internal static readonly string[] StationKinds = new string[20]
 	{
-		"toilet_paper", "processed_meat", "toothpaste", "scrap_metal", "common_medical", "common_electronic", "energy_drink", "caffeine_pill", "zerochew", "red_beer",
+		"bottled_water", "small_bottled_water", "toilet_paper", "processed_meat", "toothpaste", "scrap_metal", "common_medical", "common_electronic", "energy_drink", "caffeine_pill", "zerochew", "red_beer",
 		"raw_meat", "kitchen_cleaver", "crowbar", "black_injector", "pink_injector", "stun_gun", "bottled_water_premium", "skincare_cream"
 	};
 
@@ -443,6 +446,16 @@ public static class VersusRequests
 		{
 			value.Name = gameItem.GetDisplayName();
 			value.Value = (int)Math.Max(0L, Math.Min(100000L, gameItem.unitValue));
+			if (IsWaterKind(gameItem))
+			{
+				// A bottle is worth its water: the reference copy is filled with the game's Basewater at its lowest
+				// purity, and priced with its bottle and no events.
+				value.Water = true;
+				WaterHelper.AddWater(gameItem, WaterFeatureHelper.BASE_WATER_INDEX, -1, useRange: true, WaterFeatureHelper.BASE_WATER_PURITY, WaterFeatureHelper.BASE_WATER_PURITY);
+				value.Value = (int)Math.Max(0L, Math.Min(100000L, gameItem.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: false, forceMarkup: false, 0L)));
+				value.Name = Lang.Trf("{0}, full of {1} or better", value.Name, WaterFeatureHelper.GetWaterDisplayName(WaterFeatureHelper.BASE_WATER_PURITY));
+				Log.Info("versus: the item kind " + id + " is asked for full of water: " + WaterHelper.GetTotalVolume(gameItem) / 1000 + " ml at purity " + WaterHelper.GetWaterPurity(gameItem) + " is worth " + value.Value);
+			}
 			value.Why = Disallowed(gameItem);
 			if (value.Why == null && value.Value <= 0)
 			{
@@ -461,6 +474,8 @@ public static class VersusRequests
 			value.Allowed = false;
 			value.Why = Lang.Tr("The game could not read this item.");
 			Log.Warn("versus: reading the item kind " + id + " threw: " + ex2.Message);
+			// Not kept: a water bottle is filled through the shop's own handlers, which may not be up yet.
+			return value;
 		}
 		finally
 		{
@@ -492,6 +507,50 @@ public static class VersusRequests
 			return Lang.Tr("Documents cannot be requested.");
 		}
 		return null;
+	}
+
+	/// The game's water bottles, flasks and jugs; not wine bottles.
+	internal static bool IsWaterKind(GameItem item)
+	{
+		return item != null && item.IsTag(WaterHelper.LIQUID_CONTAINER_TAG) && !item.IsTag("WINE_CONTAINER_TAG");
+	}
+
+	/// Why this liquid container does not fill a request for water, or null: it must be full or almost full by the game's
+	/// own measure, of Basewater or better, labelled as what it is.
+	internal static string NotFullOfWater(GameItem item)
+	{
+		if (!IsWaterKind(item) || item.IsTag("CHEMICAL_PRODUCT_TAG"))
+		{
+			return "not a water container";
+		}
+		string text = WaterHelper.GetEstimatedVolume(WaterHelper.GetTotalVolume(item), WaterHelper.GetTotalCapacity(item));
+		if (text != "Full" && text != "Almost Full")
+		{
+			return "not full (" + text + ")";
+		}
+		int waterPurity = WaterHelper.GetWaterPurity(item);
+		if (waterPurity < WaterFeatureHelper.BASE_WATER_PURITY)
+		{
+			return "not clean (purity " + waterPurity + ")";
+		}
+		ItemFeature itemFeature = item.FindItemFeatureByCategory("CATEGORY_WATER_PURITY");
+		if (itemFeature == null || itemFeature.isDisabled)
+		{
+			return "no purity";
+		}
+		int purity = itemFeature.IsExposed() ? waterPurity : itemFeature.customIntValue1;
+		if (WaterFeatureHelper.GetPurityArrayIndex(purity) != WaterFeatureHelper.GetPurityArrayIndex(waterPurity) || VendingMachineHelper.IsMislabelled(item))
+		{
+			return "mislabelled (labelled " + purity + ", purity " + waterPurity + ")";
+		}
+		return null;
+	}
+
+	/// The game's check for a rival's request or a faction order: a water kind takes only bottles full of clean water.
+	internal static bool CanFill(StoreRequest r, GameItem item)
+	{
+		VsReqKind vsReqKind = KindOf(r.requiredItem);
+		return vsReqKind == null || !vsReqKind.Water || NotFullOfWater(item) == null;
 	}
 
 	/// Kinds of items this shop holds that a request may ask for, by name.
@@ -1214,6 +1273,19 @@ public static class VersusRequests
 
 	private static StoreRequest ToStoreRequest(MsgVsReqEntry e)
 	{
+		StoreRequest storeRequest = NewStoreRequest(e);
+		VsReqKind vsReqKind = KindOf(e.item);
+		if (vsReqKind != null && vsReqKind.Water)
+		{
+			// The card names what fills it: full bottles of clean water.
+			storeRequest.useCustomItemName = true;
+			storeRequest.requestedItem = vsReqKind.Name;
+		}
+		return storeRequest;
+	}
+
+	private static StoreRequest NewStoreRequest(MsgVsReqEntry e)
+	{
 		if (!string.IsNullOrEmpty(e.faction))
 		{
 			return new StoreRequest
@@ -1337,7 +1409,7 @@ public static class VersusRequests
 		}
 		else if (!r.CanFillRequest())
 		{
-			text = Lang.Trf("You need {0} of them.", r.requiredItemCount.ToString(CultureInfo.InvariantCulture));
+			text = Need(r);
 		}
 		List<VsReqItem> list2 = new List<VsReqItem>();
 		if (text == null)
@@ -1372,7 +1444,7 @@ public static class VersusRequests
 			}
 			if (text == null && list2.Count < r.requiredItemCount)
 			{
-				text = Lang.Trf("You need {0} of them.", r.requiredItemCount.ToString(CultureInfo.InvariantCulture));
+				text = Need(r);
 			}
 		}
 		if (text != null)
@@ -1388,6 +1460,14 @@ public static class VersusRequests
 		fillFavor = store?.wildFavor ?? 0;
 		fillRep = (!string.IsNullOrEmpty(r.factionId) && store != null) ? (StoreReputation.GetStoreReputation(r.factionId)?.GetReputationExact() ?? 0.0) : 0.0;
 		return true;
+	}
+
+	/// What a request still needs, in the words of the card.
+	private static string Need(StoreRequest r)
+	{
+		string text = r.requiredItemCount.ToString(CultureInfo.InvariantCulture);
+		VsReqKind vsReqKind = KindOf(r.requiredItem);
+		return (vsReqKind != null && vsReqKind.Water) ? Lang.Trf("You need {0} of them, full of {1} or better and labelled as what they hold.", text, WaterFeatureHelper.GetWaterDisplayName(WaterFeatureHelper.BASE_WATER_PURITY)) : Lang.Trf("You need {0} of them.", text);
 	}
 
 	/// After the game took the items and paid the reward: the host is told, and holds the items for the requester.
@@ -1855,6 +1935,32 @@ internal static class VersusRequestFillPatch
 		catch (Exception ex)
 		{
 			Log.Error("versus: sending a filled request to the host threw: " + ex);
+		}
+	}
+}
+
+/// The game matches a request's items by kind only: a rival's request or a faction order for water takes only bottles
+/// full of clean, rightly labelled water. CanFillRequest, FillRequest and BeforeFill all ask this.
+[HarmonyPatch(typeof(StoreRequest), "CanThisItemFillRequest")]
+internal static class VersusRequestItemPatch
+{
+	private static void Postfix(StoreRequest __instance, GameItem item, ref bool __result)
+	{
+		if (!__result || !Net.Versus || !VersusRequests.IsRival(__instance))
+		{
+			return;
+		}
+		try
+		{
+			__result = VersusRequests.CanFill(__instance, item);
+		}
+		catch (Exception ex)
+		{
+			__result = false;
+			if (Log.Allow("versus|request-item", 10000L, out var skipped))
+			{
+				Log.Warn("versus: judging " + item?.identifier + " for request " + __instance.id + " threw" + Log.More(skipped) + ": " + ex.Message);
+			}
 		}
 	}
 }

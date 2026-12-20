@@ -10,7 +10,8 @@ namespace ProbablyTogether.Bots.Scripts;
 /// card and the posting window, paying each tax and the held offer: 2 toilet paper at 150% for 3 days, 1 processed meat
 /// at its value for 1 day. The first shows on the host's own PC board as a StoreRequest naming the player; the host fills
 /// it with the game's own card button and is paid the offer; the toilet paper lands on the player's open counter. The
-/// second expires at the first bedtime: its offer comes back, its tax does not.
+/// second expires at the first bedtime: its offer comes back, its tax does not. The host also checks that bottled water
+/// may be asked for at a price, and that only a bottle full of clean, rightly labelled water fills such a request.
 public abstract class VersusRequestBase : VersusEffectsBase
 {
 	protected const string WantedA = "toilet_paper";
@@ -24,6 +25,9 @@ public abstract class VersusRequestBase : VersusEffectsBase
 	protected const string WantedB = "processed_meat";
 
 	protected const int DaysB = 1;
+
+	/// A water bottle: asked for full of clean water.
+	protected const string Water = "bottled_water";
 
 	protected static string Qx => VersusRequests.Describe() + "; window " + ProbablyTogether.UI.VersusRequestWindow.IsOpen + " (opened " + ProbablyTogether.UI.VersusRequestWindow.Opened + "), cash " + (BotProbes.InShop ? DayNightBotBase.Ps.playerCash : 0) + ", unlocked " + (BotProbes.InShop && VersusRequests.Unlocked()) + "; " + Where;
 
@@ -74,6 +78,29 @@ public abstract class VersusRequestBase : VersusEffectsBase
 		Check("the-upgrade-is-ours", () => VersusRequests.Unlocked() && StoreUIManager.Instance.pcScreenObject.activeSelf, () => Qx);
 	}
 
+	/// Whether a rival's request for one bottle of water takes a bottle filled this way; the bottle is destroyed.
+	protected static bool FillsWaterRequest(Action<GameItem> fill, out string why)
+	{
+		GameItem gameItem = DirectoryMaster.Item(Water);
+		try
+		{
+			fill?.Invoke(gameItem);
+			StoreRequest storeRequest = new StoreRequest
+			{
+				id = VersusRequests.IdPrefix + "bot-water",
+				title = "bot",
+				requiredItem = Water,
+				requiredItemCount = 1
+			};
+			why = (VersusRequests.NotFullOfWater(gameItem) ?? "full of clean water") + ", " + WaterHelper.GetTotalVolume(gameItem) / 1000 + " ml at purity " + WaterHelper.GetWaterPurity(gameItem);
+			return storeRequest.CanThisItemFillRequest(gameItem);
+		}
+		finally
+		{
+			gameItem.Destroy();
+		}
+	}
+
 	protected static string Board()
 	{
 		return string.Join(", ", (DayNightBotBase.Ps?.storeRequests ?? new System.Collections.Generic.List<StoreRequest>()).Select((StoreRequest r) => r.id + " '" + r.requesterName + "' " + r.requiredItemCount + " " + r.requiredItem + " for " + r.creditReward + " (" + r.duration + "d)"));
@@ -96,6 +123,8 @@ public sealed class VersusRequestHost : VersusRequestBase
 
 	private int ownedBefore;
 
+	private bool waterJudged;
+
 	private StoreRequest A => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedA);
 
 	private StoreRequest B => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedB);
@@ -106,6 +135,33 @@ public sealed class VersusRequestHost : VersusRequestBase
 		SoloChecks();
 		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
 		UnlockRequests();
+		Check("bottled-water-can-be-asked-for-at-a-price", delegate
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(Water);
+			return vsReqKind != null && vsReqKind.Water && vsReqKind.Allowed && vsReqKind.Value > 0 && VersusRequests.LocalRefusal(Water, 1, VersusRequests.MinOffer(vsReqKind, 1), DaysB) == null;
+		}, delegate
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(Water);
+			return (vsReqKind == null) ? "no kind" : ("'" + vsReqKind.Name + "' water " + vsReqKind.Water + ", allowed " + vsReqKind.Allowed + " (" + vsReqKind.Why + "), worth " + vsReqKind.Value + "; posting: " + (VersusRequests.LocalRefusal(Water, 1, VersusRequests.MinOffer(vsReqKind, 1), DaysB) ?? "ok"));
+		});
+		Do("only-a-full-clean-bottle-fills-a-water-request", delegate
+		{
+			bool flag = FillsWaterRequest(null, out var why);
+			bool flag2 = FillsWaterRequest(WaterHelper.FillWithBaseWater, out var why2);
+			bool flag3 = FillsWaterRequest(delegate(GameItem i)
+			{
+				WaterHelper.AddBaseWater(i, WaterHelper.GetTotalCapacity(i) / 2);
+			}, out var why3);
+			bool flag4 = FillsWaterRequest(WaterHelper.FillWithRustWater, out var why4);
+			bool flag5 = FillsWaterRequest(delegate(GameItem i)
+			{
+				WaterHelper.FillWithBaseWater(i);
+				WaterFeatureHelper.UpdateWaterFeatureFake(i, WaterFeatureHelper.HIGH_QUALITY_WATER_PURITY);
+			}, out var why5);
+			waterJudged = !flag && flag2 && !flag3 && !flag4 && !flag5;
+			return "empty " + flag + " (" + why + "); full " + flag2 + " (" + why2 + "); half " + flag3 + " (" + why3 + "); rustwater " + flag4 + " (" + why4 + "); basewater labelled high quality " + flag5 + " (" + why5 + ")";
+		});
+		Check("the-water-request-judged-each-bottle", () => waterJudged, () => Qx);
 		Do("two-toilet-paper-in-our-shop", delegate
 		{
 			string text = "";

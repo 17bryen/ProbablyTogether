@@ -562,6 +562,10 @@ internal static class VersusRequestWindow
 		frame.infoTitle.text = count.ToString(CultureInfo.InvariantCulture) + " " + kind.Name;
 		frame.infoSubtitle.text = Lang.Trf("Worth {0} each by the game, {1} in all", kind.Value.ToString(CultureInfo.InvariantCulture), VersusRequests.Base(kind, count).ToString(CultureInfo.InvariantCulture));
 		frame.infoDescription.text = Lang.Trf("You offer {0} ({1}% of its value) for {2} day(s). The host holds the offer and pays it to the first rival who delivers; the goods come to your counter, hot ones still hot. The tax of {3} ({4}% of the offer per day, at least {5}) is not returned. If nobody delivers, the offer comes back.", offer.ToString(CultureInfo.InvariantCulture), percent.ToString(CultureInfo.InvariantCulture), days.ToString(CultureInfo.InvariantCulture), tax.ToString(CultureInfo.InvariantCulture), VersusRequests.TaxPercentPerDay.ToString(CultureInfo.InvariantCulture), VersusRequests.MinTax.ToString(CultureInfo.InvariantCulture));
+		if (kind.Water)
+		{
+			frame.infoDescription.text = Lang.Trf("Only full or almost full bottles of {0} or better, labelled as what they hold, fill it.", WaterFeatureHelper.GetWaterDisplayName(WaterFeatureHelper.BASE_WATER_PURITY)) + " " + frame.infoDescription.text;
+		}
 		string text = VersusRequests.LocalRefusal(selectedId, count, offer, days);
 		Line(frame.infoCooldown, Lang.Trf("Tax {0} + offer {1}", tax.ToString(CultureInfo.InvariantCulture), offer.ToString(CultureInfo.InvariantCulture)), WildNetworkStyle.INFO_COOLDOWN);
 		Line(frame.infoMessage, text ?? "", WildNetworkStyle.INFO_WARNING);
