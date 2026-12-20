@@ -91,6 +91,7 @@ public abstract class VersusGossipBase : VersusEffectsBase
 			StoreClient storeClient = StoreClientListDict.CreateStoreClient(item);
 			if (storeClient != null)
 			{
+				OrdinaryCustomers.Drawn(storeClient);
 				DayNightBotBase.Ps.storeClientManager.clientStack.Insert(0, storeClient);
 			}
 		}
@@ -118,6 +119,19 @@ public sealed class VersusGossipHost : VersusGossipBase
 		Speak("a-customer-gossips");
 		Check("the-line-names-the-rival-with-no-he-or-she", () => VersusGossip.LastLine.Contains(Rival.name) && NoHeOrShe(VersusGossip.LastLine), () => Gx);
 		Check("no-hint-before-any-hit", () => VersusGossip.HitsKnown == 0 && VersusGossip.HitLinesSpoken == 0, () => Gx);
+		Check("only-customers-from-the-game's-pools-gossip", () => !OrdinaryCustomers.Is(StoreClientListDict.CreateStoreClient("georgio1")) && OrdinaryCustomers.Is(StoreClientList.generalPool.Pick(0)), () => Gx);
+		Do("the-rival-passed-a-milestone", delegate
+		{
+			VersusGossip.Milestones = new int[1] { int.MinValue };
+			return Gx;
+		});
+		Speak("a-customer-talks-of-the-rival's-growth");
+		Check("the-growth-line-names-the-rival", () => VersusGossip.GrowthLines == 1 && VersusGossip.LastLine.Contains(Rival.name) && NoHeOrShe(VersusGossip.LastLine), () => Gx);
+		Do("milestones-back", delegate
+		{
+			VersusGossip.Milestones = new int[4] { 2500, 7500, 20000, 50000 };
+			return Gx;
+		});
 		WaitFor("vandals-are-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 1, () => Gx);
 		CloseAndGoToBed("night1");
 		WaitFor("our-shop-was-vandalised", 120f, () => VersusEffects.Vandalised == 1, () => Gx);

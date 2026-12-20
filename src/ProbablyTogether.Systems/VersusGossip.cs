@@ -125,7 +125,11 @@ public static class VersusGossip
 
 	private static readonly List<Hit> hits = new List<Hit>();
 
-	private static readonly Dictionary<int, int> tradeSaid = new Dictionary<int, int>();
+	/// The highest growth milestone said about each rival.
+	private static readonly Dictionary<int, int> grownSaid = new Dictionary<int, int>();
+
+	/// A rival's worth (the board's score) at each milestone the customers talk about.
+	internal static int[] Milestones = new int[4] { 2500, 7500, 20000, 50000 };
 
 	private static int linesDay = -1;
 
@@ -151,6 +155,8 @@ public static class VersusGossip
 	public static int EventsHeard;
 
 	public static int LinesSpoken;
+
+	public static int GrowthLines;
 
 	public static string LastLine = "";
 
@@ -202,7 +208,7 @@ public static class VersusGossip
 		heard.Clear();
 		spoken.Clear();
 		hits.Clear();
-		tradeSaid.Clear();
+		grownSaid.Clear();
 		linesDay = -1;
 		linesToday = 0;
 		salesDay = -1;
@@ -527,7 +533,7 @@ public static class VersusGossip
 
 	private static bool Eligible(StoreClient c)
 	{
-		if (c == null || c.mainDialogue == null || c.isSecurity || !c.dismissable)
+		if (c == null || c.mainDialogue == null || c.isSecurity || !c.dismissable || !OrdinaryCustomers.Is(c))
 		{
 			return false;
 		}
@@ -664,49 +670,12 @@ public static class VersusGossip
 		}
 	}
 
-	internal static string Trade(string spec)
-	{
-		switch (spec)
-		{
-		case "WATER_MERCHANT":
-			return Lang.Tr("a water shop");
-		case "APPRENTICE":
-			return Lang.Tr("a pawn shop");
-		case "SCAV":
-			return Lang.Tr("a scrap shop");
-		case "FENCE":
-			return Lang.Tr("a fence's counter");
-		case "MOONSHINER":
-			return Lang.Tr("a moonshine still");
-		case "DRUG_DEALER":
-			return Lang.Tr("a back-room drug counter");
-		case "ORGAN_TRADER":
-			return Lang.Tr("an organ stall");
-		case "PHARMACIST":
-			return Lang.Tr("a chemist's");
-		case "STREET_FOOD_VENDOR":
-			return Lang.Tr("a food stall");
-		case "FARMER":
-			return Lang.Tr("a farm stand");
-		case "GUNSMITH":
-			return Lang.Tr("a gunsmith's");
-		case "ROCK_BOTTOM":
-			return Lang.Tr("a junk shop");
-		case "RANCHER":
-			return Lang.Tr("a meat counter");
-		case "AQUAFARMER":
-			return Lang.Tr("a fish farm");
-		default:
-			return Lang.Tr("a shop");
-		}
-	}
-
 	private static string Pick(params string[] lines)
 	{
 		return lines[rng.Next(lines.Length)];
 	}
 
-	/// The newest unspoken event about a rival, or their trade now and then.
+	/// The newest unspoken event about a rival, or how far a rival's shop has grown, once a milestone.
 	private static string EventLine()
 	{
 		int lobbyDay = LobbyDay;
@@ -716,16 +685,33 @@ public static class VersusGossip
 			spoken.Add(msgVsGossip.seq);
 			return EventText(msgVsGossip, lobbyDay);
 		}
-		List<VsRow> list = Versus.Board.Where((VsRow r) => r.player != Net.LocalPlayer && r.spec.Length > 0 && (!tradeSaid.TryGetValue(r.player, out var value) || lobbyDay - value >= KeepDays)).ToList();
-		if (list.Count == 0)
+		foreach (VsRow item in Versus.Board.Where((VsRow r) => r.player != Net.LocalPlayer && !string.IsNullOrEmpty(r.name)).OrderBy((VsRow r) => rng.Next()))
 		{
-			return null;
+			int num = Milestones.Count((int m) => item.Worth >= m);
+			if (num == 0 || (grownSaid.TryGetValue(item.player, out var value) && value >= num))
+			{
+				continue;
+			}
+			grownSaid[item.player] = num;
+			GrowthLines++;
+			return GrownLine(Who(item.name), num);
 		}
-		VsRow vsRow = list[rng.Next(list.Count)];
-		tradeSaid[vsRow.player] = lobbyDay;
-		string text = Who(vsRow.name);
-		string text2 = Trade(vsRow.spec);
-		return Pick(VersusTalk.Join(Lang.Trf("You know that shopkeeper {0}?", text), Lang.Trf("They run {0} down the way.", text2), Lang.Tr("Folks say they know their trade. Anyway...")), VersusTalk.Join(Lang.Trf("Ever been to {0}'s place?", text), Lang.Trf("It's {0}, and they seem to be doing all right for themselves. Anyway...", text2)));
+		return null;
+	}
+
+	private static string GrownLine(string who, int milestone)
+	{
+		switch (milestone)
+		{
+		case 1:
+			return VersusTalk.Join(Lang.Trf("{0}'s place is picking up.", who), Lang.Tr("The shelves look fuller every time I pass. Anyway..."));
+		case 2:
+			return VersusTalk.Join(Lang.Trf("Folks wait in line at {0}'s counter now.", who), Lang.Tr("Not bad for a shop on this street. Anyway..."));
+		case 3:
+			return VersusTalk.Join(Lang.Trf("Everybody's talking about {0}.", who), Lang.Tr("They say that shop takes more in a day than most make in a week. Anyway..."));
+		default:
+			return VersusTalk.Join(Lang.Trf("Word is {0} could buy half the district.", who), Lang.Tr("I'd stay on their good side. Anyway..."));
+		}
 	}
 
 	private static string EventText(MsgVsGossip g, int lobbyDay)
