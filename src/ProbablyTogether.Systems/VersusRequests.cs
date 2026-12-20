@@ -80,11 +80,17 @@ public sealed class VsRequest
 	public string desc = "";
 
 	public int rep;
+
+	/// A broker's order: no board, no tax; the host sends fresh goods the next lobby day ("ordered" until then).
+	public bool broker;
 }
 
 public sealed class MsgVsReqPost
 {
 	public int nonce;
+
+	/// An order from the broker: offer is the broker's price, tax and days are 0.
+	public bool broker;
 
 	public string item = "";
 
@@ -158,6 +164,18 @@ public sealed class MsgVsReqList
 
 	/// The factions' open orders.
 	public List<MsgVsReqEntry> orders = new List<MsgVsReqEntry>();
+
+	/// The broker's orders of each player in the lobby week brokerWeek.
+	public int brokerWeek;
+
+	public List<MsgVsReqUses> broker = new List<MsgVsReqUses>();
+}
+
+public sealed class MsgVsReqUses
+{
+	public int player;
+
+	public int uses;
 }
 
 public sealed class MsgVsReqAsk
@@ -211,8 +229,11 @@ public sealed class MsgVsReqDeliver
 {
 	public string id = "";
 
-	/// items, refund.
+	/// items, refund, broker.
 	public string what = "";
+
+	/// A broker's order: the kind of the goods the requester's copy makes.
+	public string item = "";
 
 	public string itemName = "";
 
@@ -248,7 +269,8 @@ internal sealed class VsReqKind
 /// for an item, pays a tax and has the offer held by the host; rivals see it on their own PC board as one of the game's
 /// StoreRequests and fill it there; the host pays the filler's copy from the held offer and passes the items to the
 /// requester's counter. An expired request returns the offer, not the tax. Faction orders (VersusOrders) ride the same
-/// board, fill and refusal: the game's own reward pays the filler, the faction keeps the goods.
+/// board, fill and refusal: the game's own reward pays the filler, the faction keeps the goods. A broker's order skips the
+/// board: the player pays the broker's price, the host records it and sends fresh goods to their counter the next day.
 public static class VersusRequests
 {
 	internal const string KPost = "vs.req.post";
@@ -285,6 +307,14 @@ public static class VersusRequests
 	internal const int TaxPercentPerDay = 5;
 
 	internal const int MinTax = 10;
+
+	/// The broker's price in percent of the value: BrokerPercent, and BrokerStep more for each order before it in the
+	/// lobby week (7 lobby days).
+	internal const int BrokerPercent = 250;
+
+	internal const int BrokerStep = 50;
+
+	internal const int WeekDays = 7;
 
 	/// Kinds the game's own requests and the factions ask for, offered besides what the shop holds.
 	internal static readonly string[] StationKinds = new string[20]
@@ -329,6 +359,11 @@ public static class VersusRequests
 
 	private static int nonce;
 
+	// The host's count of this copy's broker orders in the week brokerWeek.
+	private static int brokerUses;
+
+	private static int brokerWeek = -1;
+
 	private static string runId;
 
 	private static bool wasUp;
@@ -363,6 +398,17 @@ public static class VersusRequests
 
 	public static int HostExpired;
 
+	/// This copy's broker orders the host took, what they cost, and their goods put on its counter.
+	public static int BrokerOrdered;
+
+	public static int BrokerPaid;
+
+	public static int BrokerDelivered;
+
+	public static int HostBrokered;
+
+	public static int HostBrokerSent;
+
 	public static string LastAnswer = "";
 
 	internal static IReadOnlyList<MsgVsReqEntry> Open => list;
@@ -370,7 +416,7 @@ public static class VersusRequests
 	/// The factions' open orders (VersusOrders), on every copy's board beside the rivals' requests.
 	internal static IReadOnlyList<MsgVsReqEntry> Orders => orders;
 
-	internal static int Waiting => waiting.Where((MsgVsReqDeliver d) => d.what == "items").Sum((MsgVsReqDeliver d) => d.items.Count);
+	internal static int Waiting => waiting.Sum((MsgVsReqDeliver d) => (d.what == "items") ? d.items.Count : ((d.what == "broker") ? d.count : 0));
 
 	internal static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
 
@@ -407,6 +453,8 @@ public static class VersusRequests
 		wasUp = false;
 		syncDirty = true;
 		lastLobbyDay = -1;
+		brokerUses = 0;
+		brokerWeek = -1;
 		if (Net.LinkServer)
 		{
 			LoadHost();
@@ -622,6 +670,26 @@ public static class VersusRequests
 		return Math.Max(MinTax, (int)Math.Round((double)offer * (double)TaxPercentPerDay / 100.0 * (double)days, MidpointRounding.AwayFromZero));
 	}
 
+	internal static int Week(int lobbyDay)
+	{
+		return Math.Max(0, lobbyDay - 1) / WeekDays;
+	}
+
+	/// The broker's price for count of a kind after uses orders this week.
+	internal static int BrokerPrice(VsReqKind kind, int count, int uses)
+	{
+		long num = (long)Base(kind, count) * (long)(BrokerPercent + BrokerStep * Math.Max(0, uses));
+		return (int)Math.Max(1L, Math.Min(int.MaxValue, (long)Math.Round((double)num / 100.0, MidpointRounding.AwayFromZero)));
+	}
+
+	/// This copy's broker orders this week, those the host has not answered yet included.
+	internal static int BrokerUses => ((brokerWeek == Week(LobbyDay)) ? brokerUses : 0) + pending.Values.Count((MsgVsReqPost p) => p.broker);
+
+	internal static int BrokerPriceNow(VsReqKind kind, int count)
+	{
+		return BrokerPrice(kind, count, BrokerUses);
+	}
+
 	internal static bool Unlocked()
 	{
 		PlayerStore store = Game.Store;
@@ -635,12 +703,59 @@ public static class VersusRequests
 	// ---- Posting (this copy)
 
 	/// This copy's open requests and those the host has not answered yet.
-	internal static int MyOpen => list.Count((MsgVsReqEntry e) => e.player == Net.LocalPlayer) + pending.Count;
+	internal static int MyOpen => list.Count((MsgVsReqEntry e) => e.player == Net.LocalPlayer) + pending.Values.Count((MsgVsReqPost p) => !p.broker);
 
 	internal static IEnumerable<MsgVsReqEntry> Mine => list.Where((MsgVsReqEntry e) => e.player == Net.LocalPlayer);
 
 	/// Why this copy cannot post the request now, or null. The host checks again.
 	internal static string LocalRefusal(string item, int count, int offer, int days)
+	{
+		string text = BaseRefusal(item, count);
+		if (text != null)
+		{
+			return text;
+		}
+		VsReqKind vsReqKind = KindOf(item);
+		if (days < MinDays || days > MaxDays)
+		{
+			return Lang.Trf("A request lasts {0} to {1} days.", MinDays.ToString(CultureInfo.InvariantCulture), MaxDays.ToString(CultureInfo.InvariantCulture));
+		}
+		if (offer < MinOffer(vsReqKind, count) || offer > MaxOffer(vsReqKind, count))
+		{
+			return Lang.Trf("The offer must be {0} to {1}.", MinOffer(vsReqKind, count).ToString(CultureInfo.InvariantCulture), MaxOffer(vsReqKind, count).ToString(CultureInfo.InvariantCulture));
+		}
+		if (MyOpen >= MaxOpen)
+		{
+			return Lang.Trf("You have {0} open requests already.", MaxOpen.ToString(CultureInfo.InvariantCulture));
+		}
+		int num = offer + Tax(offer, days);
+		PlayerStore store = Game.Store;
+		if (store.playerCash < num)
+		{
+			return Lang.Trf("Costs {0} with the tax; you have {1}.", num.ToString(CultureInfo.InvariantCulture), store.playerCash.ToString(CultureInfo.InvariantCulture));
+		}
+		return null;
+	}
+
+	/// Why this copy cannot order from the broker now, or null. The host checks again.
+	internal static string LocalBrokerRefusal(string item, int count)
+	{
+		string text = BaseRefusal(item, count);
+		if (text != null)
+		{
+			return text;
+		}
+		int num = BrokerPriceNow(KindOf(item), count);
+		PlayerStore store = Game.Store;
+		if (store.playerCash < num)
+		{
+			return Lang.Trf("The broker wants {0}; you have {1}.", num.ToString(CultureInfo.InvariantCulture), store.playerCash.ToString(CultureInfo.InvariantCulture));
+		}
+		return null;
+	}
+
+	/// What a request and a broker's order both need: the run, the shop, the upgrade, an allowed kind and a count.
+	private static string BaseRefusal(string item, int count)
 	{
 		if (!Net.Versus || Versus.Rules == null)
 		{
@@ -671,23 +786,6 @@ public static class VersusRequests
 		if (count < 1 || count > MaxCount)
 		{
 			return Lang.Trf("Ask for 1 to {0}.", MaxCount.ToString(CultureInfo.InvariantCulture));
-		}
-		if (days < MinDays || days > MaxDays)
-		{
-			return Lang.Trf("A request lasts {0} to {1} days.", MinDays.ToString(CultureInfo.InvariantCulture), MaxDays.ToString(CultureInfo.InvariantCulture));
-		}
-		if (offer < MinOffer(vsReqKind, count) || offer > MaxOffer(vsReqKind, count))
-		{
-			return Lang.Trf("The offer must be {0} to {1}.", MinOffer(vsReqKind, count).ToString(CultureInfo.InvariantCulture), MaxOffer(vsReqKind, count).ToString(CultureInfo.InvariantCulture));
-		}
-		if (MyOpen >= MaxOpen)
-		{
-			return Lang.Trf("You have {0} open requests already.", MaxOpen.ToString(CultureInfo.InvariantCulture));
-		}
-		int num = offer + Tax(offer, days);
-		if (store.playerCash < num)
-		{
-			return Lang.Trf("Costs {0} with the tax; you have {1}.", num.ToString(CultureInfo.InvariantCulture), store.playerCash.ToString(CultureInfo.InvariantCulture));
 		}
 		return null;
 	}
@@ -721,6 +819,34 @@ public static class VersusRequests
 		return null;
 	}
 
+	/// Orders from the broker: the price is paid now and not returned; the host's refusal pays it back.
+	internal static string OrderFromBroker(string item, int count)
+	{
+		EnsureRun();
+		string text = LocalBrokerRefusal(item, count);
+		if (text != null)
+		{
+			LastAnswer = text;
+			return text;
+		}
+		PlayerStore store = Game.Store;
+		int num = BrokerPriceNow(KindOf(item), count);
+		store.playerCash -= num;
+		MsgVsReqPost msgVsReqPost = new MsgVsReqPost
+		{
+			nonce = ++nonce,
+			broker = true,
+			item = item,
+			count = count,
+			offer = num
+		};
+		pending[msgVsReqPost.nonce] = msgVsReqPost;
+		LastAnswer = "sent";
+		Log.Info("versus: ordering " + count + " " + item + " from the broker at " + num + " (order " + (BrokerUses) + " this week); cash now " + store.playerCash);
+		Versus.ToHost(KPost, msgVsReqPost);
+		return null;
+	}
+
 	private static void ClientPosted(JToken d)
 	{
 		MsgVsReqPosted m = Wire.To<MsgVsReqPosted>(d);
@@ -732,6 +858,11 @@ public static class VersusRequests
 		PlayerStore store = Game.Store;
 		VsReqKind vsReqKind = KindOf(value.item);
 		string text = vsReqKind?.Name ?? value.item;
+		if (value.broker)
+		{
+			BrokerPosted(m, value, text);
+			return;
+		}
 		if (!m.ok)
 		{
 			Refused++;
@@ -750,6 +881,37 @@ public static class VersusRequests
 			LastAnswer = "ok";
 			Log.Info("versus: our request " + m.id + " is up: " + value.count + " " + value.item + " at " + value.offer + " for " + value.days + " day(s); tax " + value.tax + " paid");
 			ProbablyTogether.UI.Notices.Show(Lang.Trf("Your request for {0} {1} is on your rivals' boards. The tax of {2} is paid; the host holds your offer of {3}.", value.count.ToString(CultureInfo.InvariantCulture), text, value.tax.ToString(CultureInfo.InvariantCulture), value.offer.ToString(CultureInfo.InvariantCulture)), "versus");
+		}
+		ProbablyTogether.UI.VersusRequestWindow.Refresh();
+	}
+
+	private static void BrokerPosted(MsgVsReqPosted m, MsgVsReqPost value, string name)
+	{
+		PlayerStore store = Game.Store;
+		if (!m.ok)
+		{
+			Refused++;
+			if (store != null)
+			{
+				store.playerCash += value.offer;
+			}
+			LastAnswer = m.why;
+			Log.Info("versus: the host refused our broker's order for " + value.item + " (" + m.why + "); " + value.offer + " paid back");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("The broker turned the order down: {0}. Your money is back.", m.why), "versus");
+		}
+		else
+		{
+			BrokerOrdered++;
+			BrokerPaid += value.offer;
+			if (brokerWeek != Week(LobbyDay))
+			{
+				brokerWeek = Week(LobbyDay);
+				brokerUses = 0;
+			}
+			brokerUses++;
+			LastAnswer = "ok";
+			Log.Info("versus: the broker took our order " + m.id + ": " + value.count + " " + value.item + " for " + value.offer + "; tomorrow on our counter");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("The broker will find {0} {1} by tomorrow morning.", value.count.ToString(CultureInfo.InvariantCulture), name), "versus");
 		}
 		ProbablyTogether.UI.VersusRequestWindow.Refresh();
 	}
@@ -813,8 +975,21 @@ public static class VersusRequests
 		{
 			lobbyDay = lobbyDay,
 			open = source.Where((MsgVsReqEntry e) => e.faction.Length == 0).ToList(),
-			orders = source.Where((MsgVsReqEntry e) => e.faction.Length > 0).ToList()
+			orders = source.Where((MsgVsReqEntry e) => e.faction.Length > 0).ToList(),
+			brokerWeek = Week(lobbyDay),
+			broker = Versus.Board.Select((VsRow r) => new MsgVsReqUses
+			{
+				player = r.player,
+				uses = BrokerUsesOf(r.player)
+			}).Where((MsgVsReqUses u) => u.uses > 0).ToList()
 		};
+	}
+
+	/// Host: a player's broker orders in this lobby week, from the run's own record.
+	private static int BrokerUsesOf(int player)
+	{
+		int week = Week(LobbyDay);
+		return requests.Count((VsRequest q) => q.broker && Same(q, player) && Week(q.lobbyDay) == week);
 	}
 
 	// ---- Host: faction orders (VersusOrders posts, settles and calls them off)
@@ -946,6 +1121,11 @@ public static class VersusRequests
 		{
 			return;
 		}
+		if (m.broker)
+		{
+			ServerBroker(from, m);
+			return;
+		}
 		VsRow vsRow = Versus.Row(from);
 		VsReqKind vsReqKind = KindOf(m.item);
 		string text = null;
@@ -1030,6 +1210,84 @@ public static class VersusRequests
 		SendList();
 	}
 
+	/// Host: an order from the broker. Recorded "ordered" off the board; HostTick sends its goods the next lobby day.
+	private static void ServerBroker(int from, MsgVsReqPost m)
+	{
+		VsRow vsRow = Versus.Row(from);
+		VsReqKind vsReqKind = KindOf(m.item);
+		int num = BrokerUsesOf(from);
+		string text = null;
+		if (Versus.Ended)
+		{
+			text = "the run is over";
+		}
+		else if (vsRow == null || vsRow.state == "starting" || vsRow.state == "loading" || vsRow.state == "over")
+		{
+			text = "your shop is not up";
+		}
+		else if (vsReqKind == null)
+		{
+			text = "no such item";
+		}
+		else if (!vsReqKind.Allowed)
+		{
+			text = vsReqKind.Why;
+		}
+		else if (m.count < 1 || m.count > MaxCount)
+		{
+			text = "ask for 1 to " + MaxCount;
+		}
+		else if (m.tax != 0 || m.days != 0)
+		{
+			text = "the broker takes no tax";
+		}
+		else if (m.offer != BrokerPrice(vsReqKind, m.count, num))
+		{
+			text = "the broker's price is " + BrokerPrice(vsReqKind, m.count, num);
+		}
+		if (text != null)
+		{
+			Log.Info("versus: " + Net.PlayerName(from) + " may not order " + m.item + " from the broker: " + text);
+			Versus.ToPlayer(from, KPosted, new MsgVsReqPosted
+			{
+				nonce = m.nonce,
+				ok = false,
+				why = text
+			});
+			return;
+		}
+		int lobbyDay = LobbyDay;
+		VsRequest vsRequest = new VsRequest
+		{
+			id = Versus.Rules.run + "-q" + requests.Count.ToString(CultureInfo.InvariantCulture),
+			player = from,
+			name = vsRow.name,
+			steam = vsRow.steam,
+			item = m.item,
+			itemName = vsReqKind.Name,
+			count = m.count,
+			offer = m.offer,
+			lobbyDay = lobbyDay,
+			expires = lobbyDay + 1,
+			state = "ordered",
+			broker = true
+		};
+		requests.Add(vsRequest);
+		HostBrokered++;
+		SaveHost();
+		Log.Info("versus: " + vsRow.name + " ordered " + m.count + " " + m.item + " from the broker as " + vsRequest.id + " for " + m.offer + " (order " + (num + 1) + " in lobby week " + Week(lobbyDay) + "); sent on lobby day " + vsRequest.expires);
+		Versus.ToPlayer(from, KPosted, new MsgVsReqPosted
+		{
+			nonce = m.nonce,
+			ok = true,
+			id = vsRequest.id,
+			item = m.item,
+			count = m.count,
+			offer = m.offer
+		});
+		SendList();
+	}
+
 	private static void ServerAsk(int from, JToken d)
 	{
 		EnsureRun();
@@ -1042,7 +1300,7 @@ public static class VersusRequests
 			}
 		}
 		Versus.ToPlayer(from, KList, BuildList());
-		foreach (VsRequest item2 in requests.Where((VsRequest q) => q.state != "open" && !q.done).ToList())
+		foreach (VsRequest item2 in requests.Where((VsRequest q) => q.state != "open" && q.state != "ordered" && !q.done).ToList())
 		{
 			if (RequesterNow(item2) == from)
 			{
@@ -1064,13 +1322,19 @@ public static class VersusRequests
 		Versus.ToPlayer(num, KDeliver, new MsgVsReqDeliver
 		{
 			id = q.id,
-			what = flag ? "items" : "refund",
+			what = q.broker ? "broker" : (flag ? "items" : "refund"),
+			item = q.item,
 			itemName = q.itemName,
 			count = q.count,
-			amount = flag ? 0 : q.offer,
+			amount = (flag || q.broker) ? 0 : q.offer,
 			from = q.filler,
-			items = flag ? q.items : new List<VsReqItem>()
+			items = (flag && !q.broker) ? q.items : new List<VsReqItem>()
 		});
+		if (q.broker)
+		{
+			HostBrokerSent++;
+			Log.Info("versus: the broker's goods of " + q.id + " (" + q.count + " " + q.item + ") go to " + q.name);
+		}
 		q.done = true;
 		SaveHost();
 	}
@@ -1176,6 +1440,13 @@ public static class VersusRequests
 			return;
 		}
 		lastLobbyDay = lobbyDay;
+		List<VsRequest> list4 = requests.Where((VsRequest q) => q.broker && q.state == "ordered" && q.lobbyDay < lobbyDay).ToList();
+		foreach (VsRequest item4 in list4)
+		{
+			item4.state = "filled";
+			item4.filler = "broker";
+			Log.Info("versus: the broker found " + item4.count + " " + item4.item + " for " + item4.name + "'s order " + item4.id);
+		}
 		List<VsRequest> list2 = requests.Where((VsRequest q) => q.state == "open" && q.expires <= lobbyDay).ToList();
 		List<VsRequest> list3 = list2.Where(IsOrder).ToList();
 		list2 = list2.Where((VsRequest q) => !IsOrder(q)).ToList();
@@ -1192,7 +1463,7 @@ public static class VersusRequests
 			Log.Info("versus: " + item3.faction + " order " + item3.id + " (" + item3.count + " " + item3.item + ") expired unfilled");
 		}
 		SaveHost();
-		foreach (VsRequest item2 in list2)
+		foreach (VsRequest item2 in list2.Concat(list4))
 		{
 			Deliver(item2);
 		}
@@ -1238,6 +1509,8 @@ public static class VersusRequests
 	{
 		list = msgVsReqList.open ?? new List<MsgVsReqEntry>();
 		orders = msgVsReqList.orders ?? new List<MsgVsReqEntry>();
+		brokerWeek = msgVsReqList.brokerWeek;
+		brokerUses = (msgVsReqList.broker ?? new List<MsgVsReqUses>()).FirstOrDefault((MsgVsReqUses u) => u.player == Net.LocalPlayer)?.uses ?? 0;
 		foreach (string item in filling.ToList())
 		{
 			if (!list.Any((MsgVsReqEntry e) => e.id == item) && !orders.Any((MsgVsReqEntry e) => e.id == item))
@@ -1637,6 +1910,12 @@ public static class VersusRequests
 			Log.Info("versus: " + m.from + " filled our request " + m.id + " (" + m.items.Count + " " + m.itemName + ")" + (flag ? "; to our counter now" : "; to our counter at the next opening"));
 			ProbablyTogether.UI.Notices.Show(flag ? Lang.Trf("{0} filled your request for {1}. It is on your counter.", Who(m.from), m.itemName) : Lang.Trf("{0} filled your request for {1}. It will be on your counter when you open.", Who(m.from), m.itemName), "versus");
 		}
+		else if (m.what == "broker")
+		{
+			bool flag2 = store != null && (int)store.storeState == 1;
+			Log.Info("versus: the broker's goods of our order " + m.id + " are in (" + m.count + " " + m.item + ")" + (flag2 ? "; to our counter now" : "; to our counter at the next opening"));
+			ProbablyTogether.UI.Notices.Show(flag2 ? Lang.Trf("The broker came through: {0} {1} on your counter.", m.count.ToString(CultureInfo.InvariantCulture), m.itemName) : Lang.Trf("The broker came through: {0} {1} on your counter when you open.", m.count.ToString(CultureInfo.InvariantCulture), m.itemName), "versus");
+		}
 		else
 		{
 			Log.Info("versus: our request " + m.id + " expired; the offer of " + m.amount + " comes back");
@@ -1670,10 +1949,17 @@ public static class VersusRequests
 				{
 					continue;
 				}
-				foreach (VsReqItem item2 in item.items)
+				if (item.what == "broker")
 				{
-					PutOnCounter(store, item2);
-					Delivered++;
+					BrokerGoods(store, item);
+				}
+				else
+				{
+					foreach (VsReqItem item2 in item.items)
+					{
+						PutOnCounter(store, item2);
+						Delivered++;
+					}
 				}
 			}
 			waiting.Remove(item);
@@ -1715,6 +2001,55 @@ public static class VersusRequests
 		{
 			ps.playerCash += it.value;
 			Log.Error("versus: putting " + it.name + " on our counter threw (its value " + it.value + " instead): " + ex);
+		}
+	}
+
+	/// A broker's order on this copy's counter: fresh items of the kind, owned, not stolen; a water kind full of the
+	/// Basewater KindOf prices it with. One that does not fit pays its value instead.
+	private static void BrokerGoods(PlayerStore ps, MsgVsReqDeliver m)
+	{
+		VsReqKind vsReqKind = KindOf(m.item);
+		int num = vsReqKind?.Value ?? 0;
+		for (int i = 0; i < m.count; i++)
+		{
+			GameItem gameItem = null;
+			try
+			{
+				gameItem = DirectoryMaster.Item(m.item);
+				if (gameItem == null)
+				{
+					ps.playerCash += num;
+					Log.Warn("versus: the game made no " + m.item + " for the broker's order " + m.id + "; its value " + num + " instead");
+					continue;
+				}
+				if (IsWaterKind(gameItem))
+				{
+					WaterHelper.AddWater(gameItem, WaterFeatureHelper.BASE_WATER_INDEX, -1, useRange: true, WaterFeatureHelper.BASE_WATER_PURITY, WaterFeatureHelper.BASE_WATER_PURITY);
+				}
+				if (!ps.TryAddDirectSellingItemToTable(gameItem, isOwend: true, isStolen: false, ignorePerk: true, forcedHeat: 0))
+				{
+					ps.playerCash += num;
+					Log.Warn("versus: the broker's " + m.item + " did not fit on our counter; its value " + num + " instead");
+					continue;
+				}
+				BrokerDelivered++;
+				Log.Info("versus: the broker's " + gameItem.GetDisplayName() + " is on our counter");
+			}
+			catch (Exception ex)
+			{
+				ps.playerCash += num;
+				Log.Error("versus: putting the broker's " + m.item + " on our counter threw (its value " + num + " instead): " + ex);
+				if (gameItem != null)
+				{
+					try
+					{
+						GraphUtils.DestroyIfUnplaced(gameItem, "broker's item not placed");
+					}
+					catch
+					{
+					}
+				}
+			}
 		}
 	}
 
@@ -1896,7 +2231,7 @@ public static class VersusRequests
 
 	internal static string Describe()
 	{
-		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count;
+		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count + "; broker: ordered " + BrokerOrdered + " (" + BrokerPaid + "), delivered " + BrokerDelivered + ", uses this week " + BrokerUses + "; host: brokered " + HostBrokered + ", sent " + HostBrokerSent;
 	}
 }
 

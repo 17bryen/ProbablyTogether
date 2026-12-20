@@ -13,7 +13,8 @@ namespace ProbablyTogether.UI;
 
 /// Versus: the window to post a request to the rivals' boards, built from the game's own Joe Wild network prefab as the
 /// fixer's window is: a tab to post and a tab of the open requests; a card for the terms (count, offer, days) and a
-/// card per source of item kinds; the info panel shows the offer, the tax and the button to post.
+/// card per source of item kinds; the info panel shows the offer, the tax and the button to post. The terms card's two
+/// buttons choose who fills it: the rivals at the player's offer, or the broker at its price, tomorrow.
 internal static class VersusRequestWindow
 {
 	private sealed class SlotView
@@ -43,7 +44,12 @@ internal static class VersusRequestWindow
 
 	private static TextMeshProUGUI daysText;
 
+	private static TextMeshProUGUI priceText;
+
 	private static int tab;
+
+	/// The broker fills it, not the rivals.
+	private static bool broker;
 
 	private static string selectedId;
 
@@ -68,6 +74,8 @@ internal static class VersusRequestWindow
 
 	internal static int Percent => percent;
 
+	internal static bool Broker => broker;
+
 	private static VsReqKind Kind => VersusRequests.KindOf(selectedId);
 
 	internal static int Offer
@@ -85,6 +93,16 @@ internal static class VersusRequestWindow
 	}
 
 	internal static int Tax => VersusRequests.Tax(Offer, days);
+
+	/// The broker's price for the count now.
+	internal static int BrokerPrice
+	{
+		get
+		{
+			VsReqKind kind = Kind;
+			return (kind == null) ? 0 : VersusRequests.BrokerPriceNow(kind, count);
+		}
+	}
 
 	internal static void Open()
 	{
@@ -153,6 +171,7 @@ internal static class VersusRequestWindow
 		countText = null;
 		offerText = null;
 		daysText = null;
+		priceText = null;
 		if ((Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
 		{
 			EmporiumAudioPlayer.Instance.audioButton1.Play();
@@ -213,10 +232,24 @@ internal static class VersusRequestWindow
 		Refresh();
 	}
 
-	/// The Post button: null when the request went to the host.
+	/// The terms card's Rivals and Broker buttons; the card is built again for the other terms.
+	internal static void SetBroker(bool value)
+	{
+		if (broker == value)
+		{
+			return;
+		}
+		broker = value;
+		if (IsOpen && tab == 0)
+		{
+			Build();
+		}
+	}
+
+	/// The Post or Order button: null when the request or the order went to the host.
 	internal static string Confirm()
 	{
-		string text = VersusRequests.Post(selectedId, count, Offer, days);
+		string text = broker ? VersusRequests.OrderFromBroker(selectedId, count) : VersusRequests.Post(selectedId, count, Offer, days);
 		if (text == null && (Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
 		{
 			EmporiumAudioPlayer.Instance.PlayRegister();
@@ -303,6 +336,7 @@ internal static class VersusRequestWindow
 		countText = null;
 		offerText = null;
 		daysText = null;
+		priceText = null;
 		hoveredId = null;
 		RefreshTabs();
 		float num;
@@ -347,26 +381,43 @@ internal static class VersusRequestWindow
 		return rectTransform;
 	}
 
-	/// Count, offer and days, each with the game's slot plates as its minus and plus buttons.
+	/// Who fills it as two tab buttons; count, and offer and days for the rivals, each with the game's slot plates as its
+	/// minus and plus buttons; the broker's price in their place for the broker.
 	private static float BuildTerms(float x, float y)
 	{
-		float num = WildNetworkStyle.CardHeight(2);
+		float num = broker ? 272f : 348f;
 		RectTransform parent = Card("terms", Lang.Tr("Terms"), x, y, num);
-		countText = TermRow(parent, "count", Lang.Tr("How many"), 66f, delegate
+		ModeButton(parent, "rivals", 20f, 54f, Lang.Tr("Rivals"), !broker, delegate
+		{
+			SetBroker(value: false);
+		});
+		ModeButton(parent, "broker", 187f, 54f, Lang.Tr("Broker"), broker, delegate
+		{
+			SetBroker(value: true);
+		});
+		countText = TermRow(parent, "count", Lang.Tr("How many"), 106f, delegate
 		{
 			SetCount(count - 1);
 		}, delegate
 		{
 			SetCount(count + 1);
 		});
-		offerText = TermRow(parent, "offer", Lang.Tr("Offer"), 142f, delegate
+		if (broker)
+		{
+			TextMeshProUGUI textMeshProUGUI = NewText(parent, "price_label", 20f, 182f, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);
+			textMeshProUGUI.text = Lang.Tr("The broker's price");
+			priceText = NewText(parent, "price_value", 81f, 208f, 200f, 44f, FontLoader.FontRole.Noto_Sans, 22f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.Center, wrap: false);
+			WildNetworkUI.AutoSize(priceText, 12f);
+			return num;
+		}
+		offerText = TermRow(parent, "offer", Lang.Tr("Offer"), 182f, delegate
 		{
 			SetPercent(percent - PercentStep);
 		}, delegate
 		{
 			SetPercent(percent + PercentStep);
 		});
-		daysText = TermRow(parent, "days", Lang.Tr("Days"), 218f, delegate
+		daysText = TermRow(parent, "days", Lang.Tr("Days"), 258f, delegate
 		{
 			SetDays(days - 1);
 		}, delegate
@@ -374,6 +425,37 @@ internal static class VersusRequestWindow
 			SetDays(days + 1);
 		});
 		return num;
+	}
+
+	/// A tab plate as a button; the chosen one is pressed and off, as the window's tabs are.
+	private static void ModeButton(RectTransform parent, string name, float x, float y, string label, bool chosen, Action onClick)
+	{
+		RectTransform rectTransform = NewRect(parent, "mode_" + name, x, y, 155f, 40f);
+		Image image = rectTransform.gameObject.AddComponent<Image>();
+		WildNetworkUI.ApplySprite(image, frame.tabNormal, Color.white);
+		image.raycastTarget = true;
+		Button button = rectTransform.gameObject.AddComponent<Button>();
+		button.targetGraphic = image;
+		button.transition = Selectable.Transition.SpriteSwap;
+		SpriteState spriteState = button.spriteState;
+		spriteState.highlightedSprite = frame.tabHover;
+		spriteState.pressedSprite = frame.tabActive;
+		spriteState.selectedSprite = frame.tabNormal;
+		spriteState.disabledSprite = frame.tabActive;
+		button.spriteState = spriteState;
+		button.interactable = !chosen;
+		button.onClick.AddListener(delegate
+		{
+			if ((Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
+			{
+				EmporiumAudioPlayer.Instance.audioLampClick.Play();
+			}
+			onClick();
+		});
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "label", 0f, 0f, 155f, 40f, FontLoader.FontRole.Lubrifont, 20f, WildNetworkStyle.TAB_TEXT, TextAlignmentOptions.Center, wrap: false);
+		textMeshProUGUI.fontStyle = FontStyles.UpperCase;
+		textMeshProUGUI.text = label;
+		WildNetworkUI.AutoSize(textMeshProUGUI, 12f);
 	}
 
 	private static TextMeshProUGUI TermRow(RectTransform parent, string name, string label, float y, Action less, Action more)
@@ -424,6 +506,10 @@ internal static class VersusRequestWindow
 		if ((Object)(object)daysText != (Object)null)
 		{
 			daysText.text = days.ToString(CultureInfo.InvariantCulture);
+		}
+		if ((Object)(object)priceText != (Object)null)
+		{
+			priceText.text = BrokerPrice.ToString(CultureInfo.InvariantCulture);
 		}
 	}
 
@@ -551,16 +637,21 @@ internal static class VersusRequestWindow
 		{
 			frame.infoTitle.text = (tab == 1) ? Lang.Tr("Open requests") : Lang.Tr("Pick an item");
 			frame.infoSubtitle.text = "";
-			frame.infoDescription.text = (tab == 1) ? Lang.Tr("Fill a rival's request at your PC with the goods it asks for: the offer is paid to you and the goods go to their counter.") : Lang.Tr("Pick what you want from your rivals, how many, your offer and how long it stays up.");
+			frame.infoDescription.text = (tab == 1) ? Lang.Tr("Fill a rival's request at your PC with the goods it asks for: the offer is paid to you and the goods go to their counter.") : (broker ? Lang.Tr("Pick what you want the broker to find, and how many.") : Lang.Tr("Pick what you want from your rivals, how many, your offer and how long it stays up."));
 			Line(frame.infoCooldown, "", WildNetworkStyle.INFO_COOLDOWN);
 			Line(frame.infoMessage, "", WildNetworkStyle.INFO_WARNING);
 			frame.useButton.gameObject.SetActive(false);
 			return;
 		}
-		int offer = Offer;
-		int tax = Tax;
 		frame.infoTitle.text = count.ToString(CultureInfo.InvariantCulture) + " " + kind.Name;
 		frame.infoSubtitle.text = Lang.Trf("Worth {0} each by the game, {1} in all", kind.Value.ToString(CultureInfo.InvariantCulture), VersusRequests.Base(kind, count).ToString(CultureInfo.InvariantCulture));
+		if (broker)
+		{
+			ShowBroker(kind);
+			return;
+		}
+		int offer = Offer;
+		int tax = Tax;
 		frame.infoDescription.text = Lang.Trf("You offer {0} ({1}% of its value) for {2} day(s). The host holds the offer and pays it to the first rival who delivers; the goods come to your counter, hot ones still hot. The tax of {3} ({4}% of the offer per day, at least {5}) is not returned. If nobody delivers, the offer comes back.", offer.ToString(CultureInfo.InvariantCulture), percent.ToString(CultureInfo.InvariantCulture), days.ToString(CultureInfo.InvariantCulture), tax.ToString(CultureInfo.InvariantCulture), VersusRequests.TaxPercentPerDay.ToString(CultureInfo.InvariantCulture), VersusRequests.MinTax.ToString(CultureInfo.InvariantCulture));
 		if (kind.Water)
 		{
@@ -574,6 +665,28 @@ internal static class VersusRequestWindow
 		frame.useButton.interactable = flag;
 		frame.useLabel.text = Lang.Tr("Post");
 		frame.usePrice.text = LocHelper.GetLocalizedUI("network_ui_cost", offer + tax);
+		frame.useInnerBorder.color = (flag ? WildNetworkStyle.BUTTON_INNER : WildNetworkStyle.BUTTON_INNER_UNAVAILABLE);
+		frame.useLabel.color = (flag ? WildNetworkStyle.BUTTON_TEXT : WildNetworkStyle.WithAlpha(WildNetworkStyle.BUTTON_TEXT, 0.3f));
+		frame.usePrice.color = (flag ? WildNetworkStyle.BUTTON_TEXT : WildNetworkStyle.BUTTON_TEXT_UNAVAILABLE);
+	}
+
+	/// The broker's terms: the price for the count, paid now, and the goods tomorrow morning.
+	private static void ShowBroker(VsReqKind kind)
+	{
+		int price = BrokerPrice;
+		frame.infoDescription.text = Lang.Trf("The broker finds what nobody on the street will sell. Pay {0} now and the goods are on your counter tomorrow morning.", price.ToString(CultureInfo.InvariantCulture));
+		if (VersusRequests.BrokerUses > 0)
+		{
+			frame.infoDescription.text = frame.infoDescription.text + " " + Lang.Tr("The broker's price rises with each order this week.");
+		}
+		string text = VersusRequests.LocalBrokerRefusal(selectedId, count);
+		Line(frame.infoCooldown, Lang.Tr("Arrives tomorrow morning"), WildNetworkStyle.INFO_COOLDOWN);
+		Line(frame.infoMessage, text ?? "", WildNetworkStyle.INFO_WARNING);
+		frame.useButton.gameObject.SetActive(true);
+		bool flag = text == null;
+		frame.useButton.interactable = flag;
+		frame.useLabel.text = Lang.Tr("Order");
+		frame.usePrice.text = LocHelper.GetLocalizedUI("network_ui_cost", price);
 		frame.useInnerBorder.color = (flag ? WildNetworkStyle.BUTTON_INNER : WildNetworkStyle.BUTTON_INNER_UNAVAILABLE);
 		frame.useLabel.color = (flag ? WildNetworkStyle.BUTTON_TEXT : WildNetworkStyle.WithAlpha(WildNetworkStyle.BUTTON_TEXT, 0.3f));
 		frame.usePrice.color = (flag ? WildNetworkStyle.BUTTON_TEXT : WildNetworkStyle.BUTTON_TEXT_UNAVAILABLE);

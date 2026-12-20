@@ -11,7 +11,9 @@ namespace ProbablyTogether.Bots.Scripts;
 /// at its value for 1 day. The first shows on the host's own PC board as a StoreRequest naming the player; the host fills
 /// it with the game's own card button and is paid the offer; the toilet paper lands on the player's open counter. The
 /// second expires at the first bedtime: its offer comes back, its tax does not. The host also checks that bottled water
-/// may be asked for at a price, and that only a bottle full of clean, rightly labelled water fills such a request.
+/// may be asked for at a price, and that only a bottle full of clean, rightly labelled water fills such a request. The
+/// player also orders energy drinks from the broker twice, 2 then 1, paying 250% and then 300% of their value; neither
+/// order is on the host's board, and the goods are on the player's counter, owned and not stolen, at the next opening.
 public abstract class VersusRequestBase : VersusEffectsBase
 {
 	protected const string WantedA = "toilet_paper";
@@ -28,6 +30,20 @@ public abstract class VersusRequestBase : VersusEffectsBase
 
 	/// A water bottle: asked for full of clean water.
 	protected const string Water = "bottled_water";
+
+	/// From the broker: 2, then 1 more the same week.
+	protected const string Brokered = "energy_drink";
+
+	protected const int BrokerCountA = 2;
+
+	protected const int BrokerCountB = 1;
+
+	/// The broker's price at a percent of the kind's value.
+	protected static int BrokerAt(string kind, int count, int percent)
+	{
+		VsReqKind vsReqKind = VersusRequests.KindOf(kind);
+		return (vsReqKind == null) ? (-1) : ((int)Math.Round((double)vsReqKind.Value * (double)count * (double)percent / 100.0, MidpointRounding.AwayFromZero));
+	}
 
 	protected static string Qx => VersusRequests.Describe() + "; window " + ProbablyTogether.UI.VersusRequestWindow.IsOpen + " (opened " + ProbablyTogether.UI.VersusRequestWindow.Opened + "), cash " + (BotProbes.InShop ? DayNightBotBase.Ps.playerCash : 0) + ", unlocked " + (BotProbes.InShop && VersusRequests.Unlocked()) + "; " + Where;
 
@@ -216,11 +232,15 @@ public sealed class VersusRequestHost : VersusRequestBase
 			return "closed";
 		});
 		WaitFor("the-items-went-to-the-player", 60f, () => HostRecord.Contains("\"done\": true"), () => HostFile);
+		WaitFor("the-player-ordered-twice-from-the-broker", 180f, () => VersusRequests.HostBrokered == 2, () => Qx);
+		Check("the-broker's-orders-are-not-on-our-board", () => !VersusRequests.OnBoard().Any((StoreRequest r) => r.requiredItem == Brokered) && !VersusRequests.Open.Any((MsgVsReqEntry e) => e.item == Brokered) && HostRecord.Contains("\"broker\": true") && HostRecord.Contains("\"state\": \"ordered\""), () => Board() + "; " + Qx);
 		CloseAndGoToBed("night1");
 		WaitFor("the-second-expired-at-the-bedtime", 180f, () => VersusRequests.HostExpired == 1 && Versus.Rules.lobbyDay == 2, () => Qx);
 		Check("the-run-records-it-expired", () => HostRecord.Contains("\"state\": \"expired\""), () => HostFile);
 		WaitFor("gone-from-our-board-in-the-morning", 120f, () => DayNightBotBase.Day == 2 && B == null && VersusRequests.Open.Count == 0, () => Board() + "; " + Qx);
 		Check("nothing-expired-twice", () => VersusRequests.HostExpired == 1 && VersusRequests.HostPosted == 2, () => Qx);
+		WaitFor("the-broker's-goods-went-to-the-player", 120f, () => VersusRequests.HostBrokerSent == 2 && !HostRecord.Contains("\"state\": \"ordered\""), () => Qx);
+		Check("the-broker-orders-were-never-on-our-board", () => !VersusRequests.OnBoard().Any((StoreRequest r) => r.requiredItem == Brokered) && VersusRequests.HostBrokered == 2, () => Board() + "; " + Qx);
 	}
 }
 
@@ -241,6 +261,12 @@ public sealed class VersusRequestB : VersusRequestBase
 	private int taxB;
 
 	private int counterBefore;
+
+	private int brokerA;
+
+	private int brokerB;
+
+	private int brokerCounter;
 
 	protected override void Build()
 	{
@@ -291,6 +317,33 @@ public sealed class VersusRequestB : VersusRequestBase
 		WaitFor("the-host-took-the-second", 30f, () => VersusRequests.Posted == 2 && VersusRequests.TaxPaid == taxA + taxB, () => Qx);
 		WaitFor("both-on-the-run's-list", 30f, () => VersusRequests.Mine.Count() == 2, () => Qx);
 		Check("our-own-requests-are-not-on-our-board", () => VersusRequests.OnBoard().Count == 0, () => Board());
+		Do("order-two-energy-drinks-from-the-broker", delegate
+		{
+			ProbablyTogether.UI.VersusRequestWindow.Open();
+			ProbablyTogether.UI.VersusRequestWindow.Choose(Brokered);
+			ProbablyTogether.UI.VersusRequestWindow.SetBroker(true);
+			ProbablyTogether.UI.VersusRequestWindow.SetCount(BrokerCountA);
+			brokerA = ProbablyTogether.UI.VersusRequestWindow.BrokerPrice;
+			cash0 = DayNightBotBase.Ps.playerCash;
+			return (ProbablyTogether.UI.VersusRequestWindow.Confirm() ?? "sent") + "; price " + brokerA + ", value " + VersusRequests.KindOf(Brokered)?.Value;
+		});
+		Check("the-broker-charged-250-percent", () => brokerA > 0 && brokerA == BrokerAt(Brokered, BrokerCountA, 250) && DayNightBotBase.Ps.playerCash == cash0 - brokerA, () => "price " + brokerA + " (expected " + BrokerAt(Brokered, BrokerCountA, 250) + "), cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
+		WaitFor("the-broker-took-it", 30f, () => VersusRequests.BrokerOrdered == 1, () => Qx);
+		Do("order-one-more-the-same-week", delegate
+		{
+			ProbablyTogether.UI.VersusRequestWindow.SetCount(BrokerCountB);
+			brokerB = ProbablyTogether.UI.VersusRequestWindow.BrokerPrice;
+			cash0 = DayNightBotBase.Ps.playerCash;
+			return (ProbablyTogether.UI.VersusRequestWindow.Confirm() ?? "sent") + "; price " + brokerB;
+		});
+		Check("the-broker-charged-300-percent-the-second-time", () => brokerB > 0 && brokerB == BrokerAt(Brokered, BrokerCountB, 300) && DayNightBotBase.Ps.playerCash == cash0 - brokerB, () => "price " + brokerB + " (expected " + BrokerAt(Brokered, BrokerCountB, 300) + "), cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
+		WaitFor("the-broker-took-the-second", 30f, () => VersusRequests.BrokerOrdered == 2 && VersusRequests.BrokerPaid == brokerA + brokerB && VersusRequests.BrokerUses == 2, () => Qx);
+		Check("broker-orders-are-not-requests", () => VersusRequests.Mine.Count() == 2 && VersusRequests.Posted == 2 && VersusRequests.OnBoard().Count == 0 && !VersusRequests.Open.Any((MsgVsReqEntry e) => e.item == Brokered), () => Board() + "; " + Qx);
+		Do("close-the-window", delegate
+		{
+			ProbablyTogether.UI.VersusRequestWindow.Close();
+			return "closed";
+		});
 		Do("open-the-shop", delegate
 		{
 			PCUIManager.Instance.HideUI();
@@ -310,5 +363,24 @@ public sealed class VersusRequestB : VersusRequestBase
 		Check("the-offer-back-not-the-tax", () => VersusRequests.Refunded == offerB && VersusRequests.TaxPaid == taxA + taxB && VersusRequests.Posted == 2, () => "refunded " + VersusRequests.Refunded + " (offer " + offerB + ", tax " + taxB + "); " + Qx);
 		WaitFor("none-of-ours-open", 60f, () => !VersusRequests.Mine.Any(), () => Qx);
 		WaitFor("the-night-ran", 120f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
+		WaitFor("the-broker's-goods-wait-for-the-opening", 120f, () => VersusRequests.Waiting == BrokerCountA + BrokerCountB && VersusRequests.BrokerDelivered == 0, () => Qx);
+		Do("open-the-shop-on-day-2", delegate
+		{
+			brokerCounter = OnCounter(Brokered);
+			PCUIManager.Instance.HideUI();
+			if ((int)DayNightBotBase.Ps.storeState == 2)
+			{
+				StoreShutterButton.Instance.OpenShutter();
+			}
+			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
+			return "state " + DayNightBotBase.State + "; counter has " + brokerCounter + " " + Brokered;
+		});
+		WaitFor("open-on-day-2", 20f, () => DayNightBotBase.State == "OPEN", () => Where);
+		WaitFor("the-broker's-goods-arrived", 60f, () => VersusRequests.BrokerDelivered == BrokerCountA + BrokerCountB && VersusRequests.Waiting == 0, () => Qx);
+		Check("on-our-counter-owned-not-stolen", delegate
+		{
+			GameGridInventory frontInvinvElement = EmporiumEntry.Instance.frontInvinvElement;
+			return OnCounter(Brokered) >= brokerCounter + BrokerCountA + BrokerCountB && !frontInvinvElement.childItems.Any((GameItem i) => i != null && i.identifier == Brokered && StolenHelper.IsStolenItem(i));
+		}, () => "counter has " + OnCounter(Brokered) + " owned " + Brokered + " (before " + brokerCounter + "); " + Qx);
 	}
 }
