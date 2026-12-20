@@ -121,6 +121,9 @@ public sealed class MsgVsParcelResult
 	public string id = "";
 
 	public List<int> bought = new List<int>();
+
+	/// What the recipient's game charged for an item it bought on its own, by place; the rest go at their asking prices.
+	public Dictionary<int, int> paid = new Dictionary<int, int>();
 }
 
 /// Host to the sender: the money for what was bought, and what comes back.
@@ -222,6 +225,8 @@ public static class VersusParcels
 		public readonly Dictionary<GameItem, int> Places = new Dictionary<GameItem, int>();
 
 		public readonly List<int> Bought = new List<int>();
+
+		public readonly Dictionary<int, int> Paid = new Dictionary<int, int>();
 	}
 
 	// Host
@@ -675,7 +680,8 @@ public static class VersusParcels
 			return;
 		}
 		vsParcel.sold = (m.bought ?? new List<int>()).Where((int i) => i >= 0 && i < vsParcel.items.Count).Distinct().OrderBy((int i) => i).ToList();
-		vsParcel.paid = vsParcel.sold.Sum((int i) => vsParcel.items[i].price);
+		Dictionary<int, int> charged = m.paid ?? new Dictionary<int, int>();
+		vsParcel.paid = vsParcel.sold.Sum((int i) => (charged.TryGetValue(i, out var value) && value >= 0) ? Math.Min(value, vsParcel.items[i].price) : vsParcel.items[i].price);
 		vsParcel.state = "settled";
 		HostSettled++;
 		SaveHost();
@@ -1166,8 +1172,20 @@ public static class VersusParcels
 		value.Unpacked = true;
 		for (int i = 0; i < value.Parcel.items.Count; i++)
 		{
+			long playerCash = store.playerCash;
 			GameItem gameItem = PutOnCounter(store, value.Parcel.items[i], owned: false);
-			if (gameItem != null)
+			if (gameItem != null && GeneralHelper.IsItemOwned(gameItem))
+			{
+				// Gambling Addiction buys lottery tickets as they land, at the game's own price.
+				int num = (int)Math.Max(0L, Math.Min(100000L, playerCash - store.playerCash));
+				value.Bought.Add(i);
+				value.Paid[i] = num;
+				ItemsBought++;
+				SpentOnParcels += num;
+				LastParcel = "bought " + gameItem.identifier + " for " + num;
+				Log.Info("versus: our game bought " + gameItem.GetDisplayName() + " from " + value.Other + "'s parcel as it landed, for " + num);
+			}
+			else if (gameItem != null)
 			{
 				value.Places[gameItem] = i;
 				prices[gameItem] = value.Parcel.items[i].price;
@@ -1204,11 +1222,11 @@ public static class VersusParcels
 			prices.Remove(key);
 		}
 		live.Remove(value.Id);
-		Finish(value.Parcel, value.Bought);
+		Finish(value.Parcel, value.Bought, value.Paid);
 	}
 
 	/// Tells the host what was bought from a parcel; the rest goes back to its sender.
-	private static void Finish(MsgVsParcelDeliver p, List<int> bought)
+	private static void Finish(MsgVsParcelDeliver p, List<int> bought, Dictionary<int, int> paid = null)
 	{
 		Here.incoming.RemoveAll((MsgVsParcelDeliver x) => x.id == p.id);
 		SaveHere();
@@ -1222,7 +1240,8 @@ public static class VersusParcels
 		Versus.ToHost(KResult, new MsgVsParcelResult
 		{
 			id = p.id,
-			bought = bought.ToList()
+			bought = bought.ToList(),
+			paid = ((paid != null) ? new Dictionary<int, int>(paid) : new Dictionary<int, int>())
 		});
 	}
 
