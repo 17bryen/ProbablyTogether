@@ -111,8 +111,8 @@ public sealed class VsIntelState
 }
 
 /// Versus: information dealers sell intel on rivals. The morning after a fixer job against a shop, a dealer comes to
-/// its opening and sells the buyer's name; now and then the game's own dealer offers a rival's figures, trade, hires or
-/// requests instead of a forecast. An armed False informant against the shop makes the intel false; the next morning
+/// its opening and sells the buyer's name; now and then the game's own dealer offers word of who hired the fixer on whom
+/// instead of a forecast. An armed False informant against the shop makes the intel false; the next morning
 /// report (or, for a buyer's name, the morning after the gossip tells the truth) says the dealer lied.
 public static class VersusIntel
 {
@@ -152,8 +152,6 @@ public static class VersusIntel
 
 		public VsIntelHire Hire;
 
-		public MsgVsReqEntry Request;
-
 		public VsIntelTip Tip;
 
 		public int Price;
@@ -185,8 +183,6 @@ public static class VersusIntel
 
 	private static readonly Random rng = new Random();
 
-	private static readonly string[] Trades = new string[14] { "WATER_MERCHANT", "APPRENTICE", "SCAV", "FENCE", "MOONSHINER", "DRUG_DEALER", "ORGAN_TRADER", "PHARMACIST", "STREET_FOOD_VENDOR", "FARMER", "GUNSMITH", "ROCK_BOTTOM", "RANCHER", "AQUAFARMER" };
-
 	public static int DealersQueued;
 
 	public static int TipDealersQueued;
@@ -208,10 +204,6 @@ public static class VersusIntel
 	public static bool LastFalse;
 
 	public static int LastPrice;
-
-	public static int LastCash;
-
-	public static int LastPnl;
 
 	public static string LastService = "";
 
@@ -490,7 +482,7 @@ public static class VersusIntel
 		}
 	}
 
-	/// A dealer selling intel of this kind (figures, trade, hires, requests; any when null), or null when there is none.
+	/// A dealer selling intel of this kind (hires; any when null), or null when there is none.
 	internal static StoreClient MakeDealer(string kind)
 	{
 		Deal deal = General(kind);
@@ -504,68 +496,28 @@ public static class VersusIntel
 
 	private static Deal General(string kind)
 	{
-		List<VsRow> list = Rivals();
-		List<MsgVsReqEntry> list2 = VersusRequests.Open.Where((MsgVsReqEntry e) => e.player != Net.LocalPlayer).ToList();
-		List<string> list3 = new List<string>();
-		if (list.Count > 0)
-		{
-			list3.Add("figures");
-		}
-		if (list.Any((VsRow r) => r.spec.Length > 0))
-		{
-			list3.Add("trade");
-		}
-		if (news.Count > 0)
-		{
-			list3.Add("hires");
-		}
-		if (list2.Count > 0)
-		{
-			list3.Add("requests");
-		}
-		if (kind != null)
-		{
-			list3 = list3.Where((string k) => k == kind).ToList();
-		}
-		if (list3.Count == 0)
+		// Only what the scoreboard and the request board do not show: who hired the fixer on whom.
+		if (news.Count == 0 || (kind != null && kind != "hires"))
 		{
 			return null;
 		}
-		Deal deal = new Deal
+		return new Deal
 		{
-			Kind = list3[rng.Next(list3.Count)]
+			Kind = "hires",
+			Hire = news[rng.Next(news.Count)],
+			Price = 150
 		};
-		switch (deal.Kind)
+	}
+
+	/// Bots: a dealer selling this hire.
+	internal static StoreClient MakeHireDealer(VsIntelHire hire)
+	{
+		return Dealer(new Deal
 		{
-		case "figures":
-		{
-			VsRow vsRow = list[rng.Next(list.Count)];
-			deal.Rival = vsRow.player;
-			deal.RivalName = vsRow.name;
-			deal.Price = 75;
-			break;
-		}
-		case "trade":
-		{
-			List<VsRow> list4 = list.Where((VsRow r) => r.spec.Length > 0).ToList();
-			VsRow vsRow2 = list4[rng.Next(list4.Count)];
-			deal.Rival = vsRow2.player;
-			deal.RivalName = vsRow2.name;
-			deal.Price = 50;
-			break;
-		}
-		case "hires":
-			deal.Hire = news[rng.Next(news.Count)];
-			deal.Price = 150;
-			break;
-		default:
-			deal.Request = list2[rng.Next(list2.Count)];
-			deal.Rival = deal.Request.player;
-			deal.RivalName = deal.Request.name;
-			deal.Price = 50;
-			break;
-		}
-		return deal;
+			Kind = "hires",
+			Hire = hire,
+			Price = 150
+		});
 	}
 
 	private static string Who(string name)
@@ -603,13 +555,9 @@ public static class VersusIntel
 			text2 = string.IsNullOrEmpty(d.Tip.offer) ? Lang.Tr("Something's coming to the market, and I know what.") : d.Tip.offer;
 			text3 = Lang.Trf("{0} credits and you'll hear it before it happens.", text);
 			break;
-		case "hires":
+		default:
 			text2 = VersusTalk.Join(Lang.Tr("Forget the market."), Lang.Tr("I know who's been paying the fixer lately, and who they had hit."));
 			text3 = VersusTalk.Join(Lang.Tr("That kind of thing costs."), Lang.Trf("{0} credits.", text));
-			break;
-		default:
-			text2 = VersusTalk.Join(Lang.Tr("Forget the market."), Lang.Trf("I've got word on one of your rivals: {0}.", Who(d.RivalName)));
-			text3 = Lang.Trf("{0} credits and it's yours.", text);
 			break;
 		}
 		Dialogue mainDialogue = c.mainDialogue;
@@ -659,37 +607,7 @@ public static class VersusIntel
 		case "tip":
 			d.Text = !flag ? d.Tip.tip : (string.IsNullOrEmpty(d.Tip.falseTip) ? VersusTalk.Join(Lang.Tr("Nothing's coming."), Lang.Tr("The market stays as it is, mark my words.")) : d.Tip.falseTip);
 			break;
-		case "figures":
-		{
-			VsRow vsRow = Versus.Row(d.Rival);
-			int num = vsRow?.cash ?? 0;
-			int num2 = vsRow?.pnlYesterday ?? 0;
-			if (flag)
-			{
-				num = FakeCash(num);
-				num2 = FakePnl(num2);
-			}
-			LastCash = num;
-			LastPnl = num2;
-			d.Text = (num2 >= 0) ? Lang.Trf("{0} had {1} credits in the till when I last looked, and made {2} yesterday.", Who(d.RivalName), Credits(num), Credits(num2)) : Lang.Trf("{0} had {1} credits in the till when I last looked, and lost {2} yesterday.", Who(d.RivalName), Credits(num), Credits(-num2));
-			break;
-		}
-		case "trade":
-		{
-			VsRow vsRow2 = Versus.Row(d.Rival);
-			string text6 = vsRow2?.spec ?? "";
-			List<string> list = vsRow2?.perks ?? new List<string>();
-			if (flag)
-			{
-				List<string> list2 = Trades.Where((string t) => t != text6).ToList();
-				text6 = list2[rng.Next(list2.Count)];
-				list = FakePerks(list);
-			}
-			string text7 = (list.Count == 0) ? Lang.Tr("nothing special") : string.Join(", ", list.Select(Perks.NameOfPerk));
-			d.Text = VersusTalk.Join(Lang.Trf("{0} runs {1}.", Who(d.RivalName), VersusGossip.Trade(text6)), Lang.Trf("They started out with {0}.", text7));
-			break;
-		}
-		case "hires":
+		default:
 		{
 			VsIntelHire hire = d.Hire;
 			string text8 = flag ? FakeBuyer(hire.buyer, hire.target) : hire.buyer;
@@ -698,14 +616,6 @@ public static class VersusIntel
 			int num3 = LobbyDay - hire.lobbyDay;
 			string text9 = (num3 <= 0) ? Lang.Tr("today") : ((num3 == 1) ? Lang.Tr("yesterday") : Lang.Tr("a few days back"));
 			d.Text = Lang.Trf("{0} paid the fixer for the {1} job on {2}, {3}.", Who(text8), Title(hire.service), Who(hire.target), text9);
-			break;
-		}
-		default:
-		{
-			MsgVsReqEntry request = d.Request;
-			int num4 = flag ? (request.offer * 2 + 50) : request.offer;
-			int num5 = flag ? (request.count + 1) : request.count;
-			d.Text = VersusTalk.Join(Lang.Trf("{0} has a request out for {1} {2}, paying {3} credits.", Who(d.RivalName), num5.ToString(CultureInfo.InvariantCulture), request.itemName, Credits(num4)), Lang.Tr("They'll take them from anyone."));
 			break;
 		}
 		}
@@ -799,41 +709,6 @@ public static class VersusIntel
 		list.Add(Lang.Tr("a Black Market crew"));
 		list.Add(Lang.Tr("an Upper Levels broker"));
 		return list[rng.Next(list.Count)];
-	}
-
-	private static int FakeCash(int real)
-	{
-		int num = (real <= 0) ? rng.Next(500, 3000) : ((int)((double)real * ((rng.Next(2) == 0) ? (0.4 + rng.NextDouble() * 0.3) : (1.5 + rng.NextDouble() * 0.8))));
-		num = num / 10 * 10;
-		return (num == real) ? (num + 250) : num;
-	}
-
-	private static int FakePnl(int real)
-	{
-		int num = (real == 0) ? (((rng.Next(2) == 0) ? 1 : (-1)) * rng.Next(200, 1200)) : (-real - Math.Sign(real) * rng.Next(50, 400));
-		num = num / 10 * 10;
-		return (num == real) ? (num + 150) : num;
-	}
-
-	private static List<string> FakePerks(List<string> real)
-	{
-		List<string> list = new List<string>();
-		try
-		{
-			list = (StartingPerkList.Perks ?? new List<StartingPerk>()).Where((StartingPerk p) => p != null && !real.Contains(p.id)).Select((StartingPerk p) => p.id).ToList();
-		}
-		catch
-		{
-		}
-		List<string> list2 = new List<string>();
-		int num = Math.Max(1, real.Count);
-		while (list2.Count < num && list.Count > 0)
-		{
-			int index = rng.Next(list.Count);
-			list2.Add(list[index]);
-			list.RemoveAt(index);
-		}
-		return list2;
 	}
 
 	/// The gossip named the real buyer of a job: a dealer's lie about it shows in the next morning report.

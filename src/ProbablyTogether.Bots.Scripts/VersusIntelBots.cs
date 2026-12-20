@@ -5,17 +5,13 @@ using Lang = ProbablyTogether.UI.Lang;
 
 namespace ProbablyTogether.Bots.Scripts;
 
-/// Versus information dealers: the host is the victim and a player the buyer. A dealer's intel on the rival's figures
-/// is true; after a hired vandal a dealer joins the host's next morning queue and, paid, names the buyer and the
+/// Versus information dealers: the host is the victim and a player the buyer. No dealer sells what the scoreboard or
+/// the request board shows; after a hired vandal a dealer joins the host's next morning queue and, paid, names the buyer and the
 /// service, while no customer hints at it that first morning; after a False informant the next intel the host buys is
 /// false, and the morning after says so.
 public abstract class VersusIntelBase : VersusEffectsBase
 {
-	protected static string Nx => "intel: dealers " + VersusIntel.DealersQueued + ", sold " + VersusIntel.IntelSold + ", buyers named " + VersusIntel.BuyersNamed + ", false " + VersusIntel.FalseIntel + ", exposed " + VersusIntel.Exposed + " ('" + VersusIntel.LastExposed + "'), last " + VersusIntel.LastKind + " for " + VersusIntel.LastPrice + (VersusIntel.LastFalse ? " (false)" : "") + " '" + VersusIntel.LastIntel + "' (cash " + VersusIntel.LastCash + ", pnl " + VersusIntel.LastPnl + "); queued " + (VersusIntel.QueuedDealer?.identifier ?? "-") + " at " + VersusIntel.QueuedDealer?.serviceCost + ", in queue " + InQueue(VersusIntel.QueuedDealer) + "; gossip: hits known " + VersusGossip.HitsKnown + ", hit lines " + VersusGossip.HitLinesSpoken + ", due " + VersusGossip.HintDue + "; informant: armed " + VersusEffectsInformant.Armed + ", lies " + VersusEffectsInformant.Lies + ", intel lies " + VersusEffectsInformant.IntelLies + ", reported " + VersusEffectsInformant.Reported + "; " + Fx;
-
-	protected int realCash;
-
-	protected int realPnl;
+	protected static string Nx => "intel: dealers " + VersusIntel.DealersQueued + ", sold " + VersusIntel.IntelSold + ", buyers named " + VersusIntel.BuyersNamed + ", false " + VersusIntel.FalseIntel + ", exposed " + VersusIntel.Exposed + " ('" + VersusIntel.LastExposed + "'), last " + VersusIntel.LastKind + " for " + VersusIntel.LastPrice + (VersusIntel.LastFalse ? " (false)" : "") + " '" + VersusIntel.LastIntel + "'; queued " + (VersusIntel.QueuedDealer?.identifier ?? "-") + " at " + VersusIntel.QueuedDealer?.serviceCost + ", in queue " + InQueue(VersusIntel.QueuedDealer) + "; gossip: hits known " + VersusGossip.HitsKnown + ", hit lines " + VersusGossip.HitLinesSpoken + ", due " + VersusGossip.HintDue + "; informant: armed " + VersusEffectsInformant.Armed + ", lies " + VersusEffectsInformant.Lies + ", intel lies " + VersusEffectsInformant.IntelLies + ", reported " + VersusEffectsInformant.Reported + "; " + Fx;
 
 	protected static bool InQueue(StoreClient c)
 	{
@@ -36,21 +32,26 @@ public abstract class VersusIntelBase : VersusEffectsBase
 		DayNightBotBase.Ps.storeClientManager.clientStack.Remove(c);
 	}
 
-	/// Buys the rival's figures from a dealer, keeping what the board says they are.
-	protected void BuyFigures(string name)
+	/// Buys word of a hire from a dealer: the rival paid the fixer for vandals on a shop that is not ours.
+	protected void BuyHire(string name)
 	{
 		Do(name, delegate
 		{
-			VsRow vsRow = Versus.Row(Rival.player);
-			realCash = vsRow.cash;
-			realPnl = vsRow.pnlYesterday;
-			StoreClient storeClient = VersusIntel.MakeDealer("figures");
+			StoreClient storeClient = VersusIntel.MakeHireDealer(new VsIntelHire
+			{
+				buyer = Rival.name,
+				buyerId = Rival.player,
+				target = "Rig Third",
+				targetId = 99,
+				service = "bm_vandal",
+				lobbyDay = Versus.Rules.lobbyDay
+			});
 			if (storeClient == null)
 			{
 				return "no dealer; " + Nx;
 			}
 			Pay(storeClient);
-			return "real cash " + realCash + ", pnl " + realPnl + "; " + Nx;
+			return Nx;
 		});
 	}
 
@@ -76,8 +77,7 @@ public sealed class VersusIntelHost : VersusIntelBase
 			StoreStation.Instance.dayCounter = 4;
 			return "day " + StoreStation.Instance.dayCounter;
 		});
-		BuyFigures("buy-the-rival's-figures");
-		Check("the-figures-are-true", () => VersusIntel.IntelSold == 1 && VersusIntel.LastKind == "figures" && !VersusIntel.LastFalse && VersusIntel.LastCash == realCash && VersusIntel.LastPnl == realPnl && VersusIntel.LastIntel.Contains(Rival.name) && NoHeOrShe(VersusIntel.LastIntel), () => "real cash " + realCash + ", pnl " + realPnl + "; " + Nx);
+		Check("no-dealer-sells-what-the-boards-show", () => VersusIntel.MakeDealer(null) == null && VersusIntel.MakeDealer("figures") == null && VersusIntel.MakeDealer("trade") == null && VersusIntel.MakeDealer("requests") == null, () => Nx);
 		WaitFor("vandals-are-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 1, () => Nx);
 		CloseAndGoToBed("night1");
 		WaitFor("our-shop-was-vandalised", 120f, () => VersusEffects.Vandalised == 1, () => Nx);
@@ -104,8 +104,8 @@ public sealed class VersusIntelHost : VersusIntelBase
 		CloseAndGoToBed("night2");
 		WaitFor("the-informant-waits", 120f, () => VersusEffectsInformant.Armed == 1, () => Nx);
 		Check("a-hint-is-due-from-the-second-day", () => VersusGossip.HintDue, () => Nx);
-		BuyFigures("buy-the-rival's-figures-again");
-		Check("this-intel-is-false", () => VersusIntel.IntelSold == 3 && VersusIntel.FalseIntel == 1 && VersusIntel.LastFalse && VersusIntel.LastCash != realCash && VersusEffectsInformant.IntelLies == 1 && VersusEffectsInformant.Lies == 0, () => "real cash " + realCash + ", pnl " + realPnl + "; " + Nx);
+		BuyHire("buy-word-of-a-hire");
+		Check("this-intel-is-false", () => VersusIntel.IntelSold == 2 && VersusIntel.FalseIntel == 1 && VersusIntel.LastFalse && VersusIntel.LastKind == "hires" && !VersusIntel.LastIntel.StartsWith(Rival.name) && VersusEffectsInformant.IntelLies == 1 && VersusEffectsInformant.Lies == 0, () => Nx);
 		CloseAndGoToBed("night3");
 		WaitFor("the-informant-is-done", 120f, () => VersusEffectsInformant.Reported == 1, () => Nx);
 		WaitFor("the-morning-report-says-the-dealer-lied", 60f, () => VersusIntel.Exposed == 1 && VersusIntel.LastExposed.Contains(Rival.name), () => Nx);
