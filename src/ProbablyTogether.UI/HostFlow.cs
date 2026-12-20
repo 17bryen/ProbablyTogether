@@ -247,6 +247,48 @@ internal static class HostFlow
 		}
 	}
 
+	/// Return to lobby from the shop: the host flow comes on again at that shop's lobby, a co-op shop's slot or a Rival
+	/// Shops run's folder. Null when the lobby is up; else the reason it is not, and the list comes instead.
+	internal static string OpenLobby(int slot, string runFolder)
+	{
+		CustomUIManager instance = CustomUIManager.Instance;
+		if (Active || !Ui.AtMenu || Net.IsOnline || (Object)(object)instance == (Object)null || (Object)(object)instance.loadGamePrefab == (Object)null)
+		{
+			return "the menu is not ready for the host flow";
+		}
+		if (!Paths.SetOverride(HostMenu.HostFolder))
+		{
+			return "the hosted shop folder could not be used";
+		}
+		Paths.KeepSettings = true;
+		SaveUIManager.InvalidateCache();
+		Active = true;
+		scanned = false;
+		Slot = 0;
+		MorningFile = null;
+		pending = null;
+		versusPending = null;
+		Opened++;
+		string text;
+		if (runFolder != null)
+		{
+			text = ContinueVersus(runFolder);
+		}
+		else
+		{
+			Slot = slot;
+			text = LobbyLoaded();
+		}
+		if (text != null)
+		{
+			Slot = 0;
+			ShowList();
+			return text;
+		}
+		Log.Info("host: back in the lobby of " + ((runFolder != null) ? ("the Rival Shops run in " + runFolder) : ("shop " + slot)));
+		return null;
+	}
+
 	private static void ShowSetup()
 	{
 		JObject jObject = Config();

@@ -435,7 +435,7 @@ public static class VersusRequests
 	/// Starts afresh for a new run; the host reads the run's requests back.
 	private static void EnsureRun()
 	{
-		string text = Versus.Rules?.run ?? "";
+		string text = Versus.RunKey;
 		if (text == runId)
 		{
 			return;

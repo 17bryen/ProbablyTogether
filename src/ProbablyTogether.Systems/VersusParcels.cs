@@ -309,7 +309,7 @@ public static class VersusParcels
 
 	private static void EnsureRun()
 	{
-		string text = Versus.Rules?.run ?? "";
+		string text = Versus.RunKey;
 		if (text == runId)
 		{
 			return;
@@ -697,9 +697,9 @@ public static class VersusParcels
 	{
 		get
 		{
-			if (loadedFor != Versus.RunFolder)
+			if (loadedFor != Versus.FolderKey)
 			{
-				loadedFor = Versus.RunFolder;
+				loadedFor = Versus.FolderKey;
 				here = new VsParcelHere();
 				try
 				{

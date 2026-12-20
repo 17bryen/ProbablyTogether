@@ -356,11 +356,11 @@ public static class VersusEffectsInformant
 
 	private static void Load()
 	{
-		if (loadedFor == Versus.RunFolder)
+		if (loadedFor == Versus.FolderKey)
 		{
 			return;
 		}
-		loadedFor = Versus.RunFolder;
+		loadedFor = Versus.FolderKey;
 		lies.Clear();
 		buying = false;
 		pending = null;
