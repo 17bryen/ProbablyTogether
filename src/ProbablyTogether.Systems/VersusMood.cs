@@ -812,11 +812,11 @@ public static class VersusMood
 
 	private static void Load()
 	{
-		if (loadedFor == Versus.RunFolder)
+		if (loadedFor == Versus.FolderKey)
 		{
 			return;
 		}
-		loadedFor = Versus.RunFolder;
+		loadedFor = Versus.FolderKey;
 		kept = new VsMoodRecord();
 		try
 		{

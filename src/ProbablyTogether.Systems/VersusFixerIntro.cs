@@ -216,7 +216,7 @@ public static class VersusFixerIntro
 
 	private static void EnsureLoaded()
 	{
-		string runFolder = Versus.RunFolder;
+		string runFolder = Versus.FolderKey;
 		if (runFolder == loadedFor)
 		{
 			return;

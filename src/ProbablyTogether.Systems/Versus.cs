@@ -351,6 +351,13 @@ public static class Versus
 
 	internal static string RunFolder => runFolder;
 
+	/// Times the run's files were put back to an earlier day this session; the systems that cache them read them again.
+	internal static int Loads;
+
+	internal static string RunKey => (Rules?.run ?? "") + "#" + Loads.ToString(CultureInfo.InvariantCulture);
+
+	internal static string FolderKey => (runFolder == null) ? null : (runFolder + "#" + Loads.ToString(CultureInfo.InvariantCulture));
+
 	internal static IReadOnlyList<VsRow> Board => board;
 
 	internal static int SecondsLeft
@@ -893,6 +900,7 @@ public static class Versus
 		continueSlot = -1;
 		restoreSlot = -1;
 		restoreParts = null;
+		rollingBack = false;
 		AwaitingChoice = false;
 		choiceMade = false;
 		resetDay = 0;
@@ -909,6 +917,13 @@ public static class Versus
 	internal const string KRestoreAsk = "vs.run.restoreask";
 
 	internal const string KRestore = "vs.run.restore";
+
+	internal const string KRollback = "vs.run.rollback";
+
+	/// The host put the run back to an earlier day: the copy that comes is loaded in place.
+	private static bool rollingBack;
+
+	internal static int Rollbacks;
 
 	private static int continueSlot = -1;
 
@@ -1057,11 +1072,30 @@ public static class Versus
 				Log.Warn("versus: the host's copy arrived damaged; not used");
 				return;
 			}
-			File.WriteAllBytes(Paths.Under(SaveFiles.Slot(restoreSlot)), array);
+			string text = Paths.Under(SaveFiles.Slot(restoreSlot));
+			bool flag = File.Exists(text) && Hash(File.ReadAllBytes(text)) == m.hash;
+			if (!flag)
+			{
+				// Our own newer save stays in the game's history for this slot.
+				if (File.Exists(text))
+				{
+					SaveFiles.RotateIntoHistory(restoreSlot);
+				}
+				File.WriteAllBytes(text, array);
+			}
 			Restores++;
-			Log.Info("versus: our shop is restored from the host's copy (day " + m.day + ", slot " + restoreSlot + ")");
-			ProbablyTogether.UI.Notices.Show(Lang.Trf("Your shop was restored from the host's copy of day {0}.", m.day.ToString(CultureInfo.InvariantCulture)), "versus");
-			continueSlot = restoreSlot;
+			Log.Info("versus: our shop is restored from the host's copy (day " + m.day + ", slot " + restoreSlot + ")" + (flag ? "; it was our save already" : ""));
+			if (rollingBack)
+			{
+				rollingBack = false;
+				ProbablyTogether.UI.Notices.Show(Lang.Trf("The host went back to day {0}.", m.day.ToString(CultureInfo.InvariantCulture)), "versus");
+				ReloadOwnShop(restoreSlot);
+			}
+			else
+			{
+				ProbablyTogether.UI.Notices.Show(Lang.Trf("Your shop was restored from the host's copy of day {0}.", m.day.ToString(CultureInfo.InvariantCulture)), "versus");
+				continueSlot = restoreSlot;
+			}
 		}
 		catch (Exception ex)
 		{
@@ -1072,6 +1106,148 @@ public static class Versus
 			restoreSlot = -1;
 			restoreParts = null;
 		}
+	}
+
+	private static void OnRollback(MsgVsNight m)
+	{
+		if (m == null || Rules == null || Net.LinkServer)
+		{
+			return;
+		}
+		Rules.lobbyDay = m.day;
+		PlayerStore store = Game.Store;
+		int num = (store != null && store.saveSlotId >= 0) ? store.saveSlotId : LocalSave().Key;
+		rollingBack = true;
+		restoreSlot = (num >= 0) ? num : 1;
+		restoreParts = null;
+		Log.Info("versus: the host put the run back to lobby day " + m.day + ": asking for our copy of that day");
+		ToHost(KRestoreAsk, new MsgVsBed());
+	}
+
+	/// The host puts the run back to a kept day while everyone plays on: every connected shop loads its copy of that
+	/// day in place. Null when under way; else the reason it was not.
+	internal static string HostRollback(string dayName)
+	{
+		if (!Net.LinkHost || runFolder == null || Rules == null)
+		{
+			return "not hosting a run";
+		}
+		string text = VersusDays.Rollback(runFolder, dayName);
+		if (text != null)
+		{
+			return text;
+		}
+		PlayerStore store = Game.Store;
+		int num = (store != null && store.saveSlotId >= 0) ? store.saveSlotId : LocalSave().Key;
+		VersusDays.ApplyHost(num);
+		ReloadRun();
+		int num2 = 0;
+		foreach (VsRow item in rows.Values.ToList())
+		{
+			if (item.player != Net.LocalPlayer && item.player > 0 && item.state != "offline" && item.copyHash.Length > 0)
+			{
+				ToPlayer(item.player, KRollback, new MsgVsNight
+				{
+					day = Rules.lobbyDay
+				});
+				num2++;
+			}
+		}
+		Rollbacks++;
+		Log.Info("versus: the run is back on lobby day " + Rules.lobbyDay + "; " + num2 + " connected shop(s) load their copy of it");
+		ReloadOwnShop(num);
+		return null;
+	}
+
+	/// The run's record and the board as run.json has them.
+	private static void ReloadRun()
+	{
+		JObject jObject = JObject.Parse(File.ReadAllText(runFolder + "/run.json"));
+		VsRules vsRules = jObject.ToObject<VsRules>(Wire.Serializer);
+		if (vsRules != null)
+		{
+			vsRules.run = Rules.run;
+			Rules = vsRules;
+		}
+		foreach (JToken item in (jObject["players"] as JArray) ?? new JArray())
+		{
+			ulong.TryParse(((string)item["steam"]) ?? "", out var steam);
+			string name = ((string)item["name"]) ?? "";
+			VsRow vsRow = rows.Values.FirstOrDefault((VsRow r) => (steam != 0L) ? (r.steam == steam) : (r.name == name));
+			if (vsRow == null)
+			{
+				continue;
+			}
+			vsRow.spec = ((string)item["spec"]) ?? vsRow.spec;
+			vsRow.day = ((int?)item["day"]) ?? vsRow.day;
+			vsRow.cash = ((int?)item["cash"]) ?? vsRow.cash;
+			vsRow.debt = ((int?)item["debt"]) ?? vsRow.debt;
+			vsRow.stock = ((int?)item["stock"]) ?? vsRow.stock;
+			vsRow.contraband = ((int?)item["contraband"]) ?? vsRow.contraband;
+			vsRow.start = ((int?)item["start"]) ?? vsRow.start;
+			vsRow.owned = ((bool?)item["owned"]) ?? false;
+			vsRow.retired = ((bool?)item["retired"]) ?? false;
+			vsRow.resets = ((int?)item["resets"]) ?? 0;
+			vsRow.perks = ((item["perks"] as JArray) ?? new JArray()).Select((JToken t) => (string)t).Where((string t) => !string.IsNullOrEmpty(t)).ToList();
+			if (vsRow.retired)
+			{
+				vsRow.state = "over";
+			}
+		}
+		foreach (VsRow value in rows.Values)
+		{
+			value.ready = false;
+			ReadCopyRecord(value);
+		}
+		uploads.Clear();
+		bedDeadlineMs = 0L;
+		bedEvalMs = 0L;
+		dayStartMs = Clock.Ms;
+		boardDirty = true;
+	}
+
+	/// This copy's shop loads again from its slot without leaving the run.
+	private static void ReloadOwnShop(int slot)
+	{
+		shopUp = false;
+		picking = false;
+		localReady = false;
+		nightPending = false;
+		closeWaitUntil = -1f;
+		saveDirty = false;
+		lastSaveHash = "";
+		lastSaveDay = 0;
+		lastStatus = "";
+		startValue = -1;
+		stockAt = -10f;
+		cashDay = -1;
+		pnlYesterday = 0;
+		AwaitingChoice = false;
+		choiceMade = false;
+		NightAllowed = false;
+		VersusFixer.Reset();
+		VersusEffects.Reset();
+		Loads++;
+		try
+		{
+			PlayerStore store = Game.Store;
+			if (store != null)
+			{
+				store.Reset();
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: PlayerStore.Reset: " + ex.Message);
+		}
+		Game.ResetShopStatics();
+		NewGameData instance = NewGameData.Instance;
+		instance.saveSlot = slot;
+		instance.saveFile = null;
+		instance.isLoadFromMainMenu = false;
+		loadStarted = true;
+		Log.Info("versus: our shop loads again from slot " + slot + " (lobby day " + (Rules?.lobbyDay ?? 0) + ")");
+		LoadShopScene();
 	}
 
 	/// The game-over screen is up: ask once whether to stop or start again.
@@ -1300,6 +1476,10 @@ public static class Versus
 		{
 			return "the run's folder could not be used";
 		}
+		if (VersusDays.HostPending)
+		{
+			VersusDays.ApplyHost(LocalSave().Key);
+		}
 		foreach (JToken item in (jObject["players"] as JArray) ?? new JArray())
 		{
 			ulong.TryParse(((string)item["steam"]) ?? "", out var result);
@@ -1476,6 +1656,9 @@ public static class Versus
 				break;
 			case KRestore:
 				OnRestore(Wire.To<MsgVsSave>(d));
+				break;
+			case KRollback:
+				OnRollback(Wire.To<MsgVsNight>(d));
 				break;
 			case KEnd:
 				ApplyBoard(Wire.To<MsgVsBoard>(d));
@@ -2233,6 +2416,8 @@ public static class Versus
 				["at"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
 			};
 			File.WriteAllText(text + "/copy.json", jObject.ToString());
+			WriteRun();
+			VersusDays.CopyStored(runFolder, CopyDir(value), bytes, jObject.ToString(), Net.LinkHost && player == Net.LocalPlayer);
 		}
 		catch (Exception ex)
 		{
@@ -2282,7 +2467,12 @@ public static class Versus
 
 	private static string CopyFolder(VsRow r)
 	{
-		return runFolder + "/players/" + ((r.steam != 0L) ? r.steam.ToString(CultureInfo.InvariantCulture) : ("player" + r.player));
+		return runFolder + "/players/" + CopyDir(r);
+	}
+
+	internal static string CopyDir(VsRow r)
+	{
+		return (r.steam != 0L) ? r.steam.ToString(CultureInfo.InvariantCulture) : ("player" + r.player);
 	}
 
 	private static void ReadCopyRecord(VsRow r)

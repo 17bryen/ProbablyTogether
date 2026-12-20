@@ -670,6 +670,13 @@ internal static class HostMenu
 				Log.Info("ui: host flow test: in the lobby as " + ProbablyTogether.Systems.LobbyNet.Describe(ProbablyTogether.Systems.LobbyNet.Mine) + "; its Start hosts the shop");
 				HostFlow.LobbyStart();
 			}
+			else if (!string.IsNullOrEmpty(Args.Get("--br-ui-host-drawer")))
+			{
+				DrawerTest(text, Args.Get("--br-ui-host-drawer"));
+				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up") + " after the drawer's Load");
+				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
+				HostFlow.LobbyStart();
+			}
 			else
 			{
 				instance2.saveSlot = int.Parse(text, CultureInfo.InvariantCulture);
@@ -686,6 +693,40 @@ internal static class HostMenu
 		{
 			Log.Error("ui: host flow test threw: " + ex);
 		}
+	}
+
+	/// Headless test: --br-ui-host-drawer=credit:<n>|newest|oldest opens the drawer of shop <slot> (or of the Rival Shops run,
+	/// --br-ui-host-slot=run) on the list and presses Load on that earlier save.
+	private static void DrawerTest(string slot, string pick)
+	{
+		int id = (slot == "run") ? SaveUIManager.GetOrderedSlotIds().FirstOrDefault(HostRuns.Is) : int.Parse(slot, CultureInfo.InvariantCulture);
+		object plate = null;
+		if (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("bound").GetValue() is System.Collections.IDictionary dictionary)
+		{
+			foreach (object value in dictionary.Values)
+			{
+				if (HarmonyLib.Traverse.Create(value).Field("slotId").GetValue() is int num && num == id)
+				{
+					plate = value;
+				}
+			}
+		}
+		object index = HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("expandedIndex").GetValue();
+		object index2 = (plate != null) ? HarmonyLib.Traverse.Create(plate).Field("index").GetValue() : null;
+		if (plate != null && !Equals(index, index2))
+		{
+			HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "ToggleExpanded").Invoke(null, new object[1] { plate });
+		}
+		List<SaveHistoryEntry> list = (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("expandedHistory").GetValue() as List<SaveHistoryEntry>) ?? new List<SaveHistoryEntry>();
+		Log.Info("ui: host flow test: drawer of " + id + " " + ((plate != null) ? "open" : "NOT found") + " with " + list.Count + " earlier save(s): " + string.Join(" | ", list.Select((SaveHistoryEntry h) => h.file + " day " + h.dayCount + " credit " + h.credit)));
+		SaveHistoryEntry saveHistoryEntry = pick.StartsWith("credit:", StringComparison.Ordinal) ? list.FirstOrDefault((SaveHistoryEntry h) => h.credit.ToString(CultureInfo.InvariantCulture) == pick.Substring(7)) : ((pick == "newest") ? list.FirstOrDefault() : list.LastOrDefault());
+		if (saveHistoryEntry == null)
+		{
+			Log.Error("ui: host flow test: no earlier save in the drawer for '" + pick + "'");
+			return;
+		}
+		Log.Info("ui: host flow test: Load on " + saveHistoryEntry.file + " (day " + saveHistoryEntry.dayCount + ")");
+		HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "OnLoadClicked").Invoke(null, new object[3] { id, saveHistoryEntry.file, saveHistoryEntry.version });
 	}
 
 	/// Headless test: --br-ui-host opens the window, --br-ui-host-slot=new|<n> and --br-ui-host-scenario=<ID> choose,
