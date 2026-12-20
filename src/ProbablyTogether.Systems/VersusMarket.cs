@@ -628,11 +628,11 @@ public static class VersusMarket
 
 	private static void Load()
 	{
-		if (loadedFor == Versus.RunFolder)
+		if (loadedFor == Versus.FolderKey)
 		{
 			return;
 		}
-		loadedFor = Versus.RunFolder;
+		loadedFor = Versus.FolderKey;
 		records.Clear();
 		applied.Clear();
 		mine.Clear();

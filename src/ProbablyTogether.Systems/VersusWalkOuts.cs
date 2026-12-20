@@ -599,7 +599,7 @@ public static class VersusWalkOuts
 
 	private static void EnsureLoaded()
 	{
-		string runFolder = Versus.RunFolder;
+		string runFolder = Versus.FolderKey;
 		if (runFolder == loadedFrom)
 		{
 			return;
@@ -654,7 +654,7 @@ public static class VersusWalkOuts
 
 	private static void EnsureHost()
 	{
-		string runFolder = Versus.RunFolder;
+		string runFolder = Versus.FolderKey;
 		if (runFolder == hostLoadedFrom)
 		{
 			return;

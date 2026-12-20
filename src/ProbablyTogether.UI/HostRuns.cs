@@ -61,8 +61,8 @@ internal static class HostRuns
 
 	private static bool warnedPlate;
 
-	/// The game's load list is the hosted shops' list while the host flow is on.
-	internal static bool Listing => HostFlow.Active;
+	/// The game's load list is the hosted shops' list while the host flow is on, or the shop's own list in the shop.
+	internal static bool Listing => HostFlow.Active || HostSaves.InGame;
 
 	private static string Base => HostMenu.HostFolder + "/versus";
 
@@ -106,6 +106,45 @@ internal static class HostRuns
 		{
 			Log.Warn("host: listing the versus runs threw: " + ex.Message);
 		}
+	}
+
+	/// The list holds this run alone (the save list in the shop). Its id, or -1.
+	internal static int Only(string folder)
+	{
+		runs.Clear();
+		if (string.IsNullOrEmpty(folder) || !File.Exists(folder + "/run.json"))
+		{
+			return -1;
+		}
+		Run run = Read(folder.Replace('\\', '/'), folder + "/run.json");
+		if (run == null)
+		{
+			return -1;
+		}
+		if (!ids.TryGetValue(run.Folder, out var value))
+		{
+			value = nextId++;
+			ids[run.Folder] = value;
+		}
+		runs[value] = run;
+		return value;
+	}
+
+	/// The run's earlier days for the list's drawer, the newest first.
+	internal static List<SaveHistoryEntry> History(int id)
+	{
+		if (!runs.TryGetValue(id, out var value))
+		{
+			return null;
+		}
+		return Systems.VersusDays.Earlier(value.Folder).Select((Systems.VersusDays.Day d) => new SaveHistoryEntry
+		{
+			file = Systems.VersusDays.FilePrefix + d.Name,
+			dayCount = d.LobbyDay,
+			credit = d.Cash,
+			saveDateTime = d.At,
+			version = ""
+		}).ToList();
 	}
 
 	private static Run Read(string folder, string path)
@@ -221,12 +260,17 @@ internal static class HostRuns
 			Transform transform2 = ((Object)(object)transform != (Object)null) ? transform.Find("Duplicate") : null;
 			if ((Object)(object)transform2 != (Object)null)
 			{
-				transform2.gameObject.SetActive(!flag);
+				transform2.gameObject.SetActive(!flag && !HostSaves.InGame);
+			}
+			Transform transform4 = ((Object)(object)transform != (Object)null) ? transform.Find("Delete") : null;
+			if ((Object)(object)transform4 != (Object)null)
+			{
+				transform4.gameObject.SetActive(!HostSaves.InGame);
 			}
 			Transform transform3 = ((Object)(object)transform != (Object)null) ? transform.Find("LoadLatest") : null;
 			if ((Object)(object)transform3 != (Object)null)
 			{
-				transform3.gameObject.SetActive(!flag || !value.Ended);
+				transform3.gameObject.SetActive(!flag || !value.Ended || HostSaves.InGame);
 			}
 			if (!flag)
 			{
@@ -276,14 +320,26 @@ internal static class HostRuns
 		}
 	}
 
-	/// Load on a versus run continues that run. True when the id is a run's.
-	internal static bool Load(int id)
+	/// Load on a versus run continues that run; on one of its earlier days, the run goes back to that day first.
+	/// True when the id is a run's.
+	internal static bool Load(int id, string file)
 	{
 		if (!Listing || !runs.TryGetValue(id, out var value))
 		{
 			return false;
 		}
 		NewGameUIElements.PlayClick();
+		if (!string.IsNullOrEmpty(file))
+		{
+			string text0 = file.StartsWith(Systems.VersusDays.FilePrefix, StringComparison.Ordinal) ? Systems.VersusDays.Rollback(value.Folder, file.Substring(Systems.VersusDays.FilePrefix.Length)) : "not a day of the run";
+			if (text0 != null)
+			{
+				Log.Warn("host: the run did not go back to " + file + ": " + text0);
+				Say(Lang.Tr("That save could not be loaded."));
+				return true;
+			}
+			value.Ended = false;
+		}
 		if (value.Ended)
 		{
 			Say(Lang.Tr("That Rival Shops run is over."));
@@ -360,9 +416,25 @@ internal static class HostRunsOrderPatch
 {
 	private static void Postfix(ref List<int> __result)
 	{
-		if (HostRuns.Listing && __result != null)
+		if (HostSaves.InGame)
+		{
+			__result = HostSaves.Ids();
+		}
+		else if (HostRuns.Listing && __result != null)
 		{
 			__result = HostRuns.Merge(__result);
+		}
+	}
+}
+
+[HarmonyPatch(typeof(SaveFiles), "LoadHistory")]
+internal static class HostRunsHistoryPatch
+{
+	private static void Postfix(int slotId, ref List<SaveHistoryEntry> __result)
+	{
+		if (HostRuns.Is(slotId))
+		{
+			__result = HostRuns.History(slotId) ?? __result;
 		}
 	}
 }
@@ -391,9 +463,14 @@ internal static class HostRunsBindPatch
 [HarmonyPatch(typeof(LoadGameUI), "OnLoadClicked")]
 internal static class HostRunsLoadPatch
 {
-	private static bool Prefix(int slotId)
+	private static bool Prefix(int slotId, string file)
 	{
-		return !HostRuns.Load(slotId);
+		if (HostSaves.InGame)
+		{
+			HostSaves.Load(slotId, file);
+			return false;
+		}
+		return !HostRuns.Load(slotId, file);
 	}
 }
 
@@ -422,6 +499,6 @@ internal static class HostRunsRenamePatch
 {
 	private static bool Prefix(object plate)
 	{
-		return !HostRuns.IsPlate(plate);
+		return !HostSaves.InGame && !HostRuns.IsPlate(plate);
 	}
 }

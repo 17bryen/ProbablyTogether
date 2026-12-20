@@ -26,6 +26,10 @@ internal static class UiLeavePatch
 
 	private static bool Prefix(EscapeUIManager __instance)
 	{
+		if (!HostSaves.AskMainMenu(__instance))
+		{
+			return false;
+		}
 		if (Net.HostAway)
 		{
 			try

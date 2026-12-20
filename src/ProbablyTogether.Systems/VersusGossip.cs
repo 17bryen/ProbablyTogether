@@ -189,7 +189,7 @@ public static class VersusGossip
 	/// Starts afresh for a new run.
 	private static void EnsureRun()
 	{
-		string text = Versus.Rules?.run ?? "";
+		string text = Versus.RunKey;
 		if (text == runId)
 		{
 			return;

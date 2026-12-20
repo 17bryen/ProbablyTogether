@@ -240,7 +240,7 @@ public static class VersusIntel
 
 	private static void EnsureRun()
 	{
-		string text = Versus.Rules?.run ?? "";
+		string text = Versus.RunKey;
 		if (text != runId)
 		{
 			runId = text;
@@ -893,11 +893,11 @@ public static class VersusIntel
 
 	private static void Load()
 	{
-		if (loadedFor == Versus.RunFolder)
+		if (loadedFor == Versus.FolderKey)
 		{
 			return;
 		}
-		loadedFor = Versus.RunFolder;
+		loadedFor = Versus.FolderKey;
 		state = new VsIntelState();
 		try
 		{

@@ -304,6 +304,7 @@ internal static class ServerMode
 		bool keep = KeepMenuChoices;
 		KeepMenuChoices = false;
 		instance.saveFile = (!newRun && !string.IsNullOrEmpty(morning) && System.IO.File.Exists(Paths.Under(morning))) ? morning : null;
+		fromEarlier = instance.saveFile != null;
 		instance.isLoadFromMainMenu = false;
 		if (!newRun)
 		{
@@ -583,7 +584,7 @@ internal static class ServerMode
 			Snapshot.SuppressRotate = false;
 		}
 		Ids.AfterLoad();
-		bool flag2 = Snapshot.NewMorning(newRun ? "new run" : "server start");
+		bool flag2 = Snapshot.NewMorning(newRun ? "new run" : (flag ? "reload" : "server start"));
 		if (!flag2)
 		{
 			Log.Error("server: the first morning snapshot failed; joins will retry it");
@@ -616,7 +617,7 @@ internal static class ServerMode
 		}
 		if (flag && flag2)
 		{
-			Snapshot.SendToAll("new run");
+			Snapshot.SendToAll(newRun ? "new run" : "reload");
 		}
 		WriteShopCard();
 		PanelLink.MarkDirty(newRun ? "new run" : "shop up");
@@ -748,6 +749,67 @@ internal static class ServerMode
 		return null;
 	}
 
+	internal static int Reloads;
+
+	/// The shop came from an earlier morning: its next save keeps the newer one in the game's history.
+	private static bool fromEarlier;
+
+	/// The shop loads again from its slot, or from one of its earlier mornings, while every player stays connected;
+	/// they get the loaded shop as after a new run. Null when loading; else the reason it was not.
+	internal static string ReloadInPlace(string morning, string why)
+	{
+		string text = NewRunRefusal();
+		if (text != null)
+		{
+			Log.Warn("server: reload (" + why + ") refused: " + text);
+			return text;
+		}
+		string text2 = SaveFiles.Slot(cfg.saveSlot);
+		string text3 = (!string.IsNullOrEmpty(morning) && File.Exists(Paths.Under(morning))) ? morning : null;
+		string reason;
+		string text4 = (text3 == null) ? CheckSave(text2) : (SaveFiles.IsSaveFileIntact(SaveFiles.AbsolutePath(text3), out reason) ? null : reason);
+		if (text4 != null)
+		{
+			Log.Warn("server: reload (" + why + ") refused: " + (text3 ?? text2) + " is unreadable: " + text4);
+			return text4;
+		}
+		foreach (KeyValuePair<string, int> item in Locks.Table())
+		{
+			Locks.Release(item.Key, -1);
+		}
+		saveQueued = false;
+		nightSnapshotAtMs = -1L;
+		RunEnded = false;
+		Ending = "";
+		Server.ShopReady = false;
+		NewGameData instance = NewGameData.Instance;
+		instance.saveSlot = cfg.saveSlot;
+		instance.saveFile = text3;
+		instance.isLoadFromMainMenu = false;
+		fromEarlier = text3 != null;
+		newRun = false;
+		inPlace = true;
+		inPlaceWhy = why;
+		Reloads++;
+		Log.Info("server: the shop loads again in place (" + why + ") from " + (text3 ?? text2) + "; " + Server.PlayerCount + " player(s) stay connected");
+		try
+		{
+			PlayerStore store = Game.Store;
+			if (store != null)
+			{
+				store.Reset();
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("server: PlayerStore.Reset: " + ex.Message);
+		}
+		Game.ResetShopStatics();
+		BeginLoad();
+		PanelLink.MarkDirty("reload");
+		return null;
+	}
+
 	private static void ReloadNewRunSettings()
 	{
 		try
@@ -820,6 +882,7 @@ internal static class ServerMode
 	internal static void OnSlotSaved(bool quiet)
 	{
 		savesSeen++;
+		fromEarlier = false;
 		WriteShopCard();
 		PanelLink.NoteSaved(quiet ? "quiet" : "save");
 		if (!quiet && phase == Phase.Running)
@@ -1102,7 +1165,7 @@ internal static class ServerMode
 		}
 		if ((int)store.storeState == 2)
 		{
-			Snapshot.SuppressRotate = true;
+			Snapshot.SuppressRotate = !fromEarlier;
 			try
 			{
 				store.SaveGame();

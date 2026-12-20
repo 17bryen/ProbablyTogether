@@ -318,7 +318,7 @@ public static class VersusEffectsCustomers
 
 	private static void EnsureLoaded()
 	{
-		string runFolder = Versus.RunFolder;
+		string runFolder = Versus.FolderKey;
 		if (runFolder == loadedFrom)
 		{
 			return;

@@ -229,7 +229,7 @@ public static class VersusOrders
 
 	private static void EnsureRun()
 	{
-		string text = Versus.Rules?.run ?? "";
+		string text = Versus.RunKey;
 		if (text == runId)
 		{
 			return;
