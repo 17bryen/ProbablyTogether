@@ -477,7 +477,7 @@ public static class VersusRequests
 	}
 
 	/// Why a request may not ask for this item, or null: no machines, containers or documents.
-	private static string Disallowed(GameItem item)
+	internal static string Disallowed(GameItem item)
 	{
 		if (Specs.Machine(item) || item.IsGameItemType("MACHINE"))
 		{

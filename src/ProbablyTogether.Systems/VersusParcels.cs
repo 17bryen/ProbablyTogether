@@ -918,14 +918,11 @@ public static class VersusParcels
 	/// Why a parcel may not take this item, or null: no machines, containers or documents, as requests.
 	internal static string GoodsRefusal(GameItem item)
 	{
-		VsReqKind vsReqKind = VersusRequests.KindOf(item.identifier);
-		if (vsReqKind == null)
+		// The item itself, not an empty one of its kind: a bottle is worth its water.
+		string text = VersusRequests.Disallowed(item);
+		if (text != null)
 		{
-			return Lang.Tr("The game could not read this item.");
-		}
-		if (!vsReqKind.Allowed)
-		{
-			return vsReqKind.Why;
+			return text;
 		}
 		if (ValueOf(item) <= 0)
 		{
