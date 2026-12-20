@@ -367,7 +367,7 @@ public static class VersusWalkOuts
 
 	private static bool Ordinary(StoreClient c)
 	{
-		return c != null && !string.IsNullOrEmpty(c.identifier) && StoreClientListDict.storeClientDict.ContainsKey(c.identifier) && !c.isSecurity && !c.isWanted && c.dismissable && c.clientIntent != StoreClient.ClientIntent.INSPECTION && c.clientIntent != StoreClient.ClientIntent.RENT && c.clientIntent != StoreClient.ClientIntent.LOAN_SHARK && c.clientIntent != StoreClient.ClientIntent.DIALOGUE;
+		return OrdinaryCustomers.Is(c) && !string.IsNullOrEmpty(c.identifier) && StoreClientListDict.storeClientDict.ContainsKey(c.identifier) && !c.isSecurity && !c.isWanted && c.dismissable && c.clientIntent != StoreClient.ClientIntent.INSPECTION && c.clientIntent != StoreClient.ClientIntent.RENT && c.clientIntent != StoreClient.ClientIntent.LOAN_SHARK && c.clientIntent != StoreClient.ClientIntent.DIALOGUE;
 	}
 
 	internal static void OnOpened(PlayerStore ps)

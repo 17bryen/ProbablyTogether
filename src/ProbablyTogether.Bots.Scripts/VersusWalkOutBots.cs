@@ -238,7 +238,9 @@ public sealed class VersusWalkOutHost : VersusWalkOutBase
 		{
 			for (int i = 0; i < n; i++)
 			{
-				DayNightBotBase.Ps.storeClientManager.clientStack.Add(StoreClientListDict.CreateStoreClient("spacerFoodVariety"));
+				StoreClient storeClient = StoreClientListDict.CreateStoreClient("spacerFoodVariety");
+				OrdinaryCustomers.Drawn(storeClient);
+				DayNightBotBase.Ps.storeClientManager.clientStack.Add(storeClient);
 			}
 			return "queue [" + QueueLine + "]";
 		});
