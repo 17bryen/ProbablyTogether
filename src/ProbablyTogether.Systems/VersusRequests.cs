@@ -568,7 +568,8 @@ public static class VersusRequests
 		{
 			return Lang.Tr("Containers cannot be requested.");
 		}
-		if (item.IsGameItemType("DOCUMENT") || item.IsTag("IMPORTANT_TAG"))
+		// Guides, permits and story papers are important; scratchers are plain documents.
+		if (item.IsTag("IMPORTANT_TAG"))
 		{
 			return Lang.Tr("Documents cannot be requested.");
 		}
