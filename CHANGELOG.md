@@ -31,8 +31,9 @@ Protocol 23. Every player needs it.
   kept in their own earlier saves. As many earlier saves are kept as the game's Save history option allows.
 - Manage Saves on the host's Esc menu: the save list for the shop being played, with its earlier saves. Loading one
   reloads every connected player in place; a save whose players differ from those connected asks first.
-- Return to lobby on the host's Esc menu goes back to the shop's lobby. The host is asked first before Return to lobby,
-  Main menu or Exit, as every player is disconnected.
+- Return to lobby on the host's Esc menu takes the host and every player, still connected, back to the shop's lobby on
+  the menu, behind the loading screen; the host's Start opens the shop again for everyone. The host is asked first
+  before Return to lobby, and before Main menu or Exit, which disconnect every player.
 - The Fixer, in every player's phone book in a Rival Shops run, hires out jobs against a rival, each behind a standing with a
   faction and a price: a vandal, a petty thief, a burglar or a crew (Black Market); a tip, a formal complaint or a
   watchlist (Security); a discount hunter, time-wasters or a poached regular (Lower Levels); false advertisement, a

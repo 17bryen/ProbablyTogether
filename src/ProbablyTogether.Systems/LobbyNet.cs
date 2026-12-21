@@ -88,6 +88,11 @@ public sealed class MsgLobbyReady
 	public bool ready;
 }
 
+/// "lobby.back", host to each player in the shop: the host went back to the lobby; load the menu and stay connected.
+public sealed class MsgLobbyBack
+{
+}
+
 /// "lobby.start", host to each player: the shop opens.
 public sealed class MsgLobbyStart
 {
@@ -117,6 +122,12 @@ public static class LobbyNet
 	internal const string KStart = "lobby.start";
 
 	internal const string KRefused = "lobby.refused";
+
+	internal const string KBack = "lobby.back";
+
+	internal static int Backs;
+
+	private static float refreshAt;
 
 	// Host
 	private static bool hosting;
@@ -175,6 +186,10 @@ public static class LobbyNet
 	{
 		Net.Disconnected += delegate(string why)
 		{
+			if (Net.ToLobby)
+			{
+				return;
+			}
 			if (view != null)
 			{
 				Log.Info("lobby: left the lobby (" + why + ")");
@@ -223,6 +238,19 @@ public static class LobbyNet
 		lobbyPlayer.steam = num.ToString(CultureInfo.InvariantCulture);
 		lobbyPlayer.offline = false;
 		lobbyPlayer.host = true;
+		foreach (Server.Peer item2 in Server.LobbyPeers())
+		{
+			LobbyPlayer lobbyPlayer2 = Returning(item2.Info.SteamId, item2.Info.Name) ?? new LobbyPlayer();
+			if (!state.players.Contains(lobbyPlayer2))
+			{
+				state.players.Add(lobbyPlayer2);
+			}
+			lobbyPlayer2.id = item2.Info.Id;
+			lobbyPlayer2.name = item2.Info.Name;
+			lobbyPlayer2.steam = item2.Info.SteamId.ToString(CultureInfo.InvariantCulture);
+			lobbyPlayer2.offline = false;
+			lobbyPlayer2.ready = false;
+		}
 		Log.Info("lobby: open for '" + state.name + "' (" + (versus ? "Rival Shops" : "co-op") + (loaded ? (", a loaded save with " + (saved?.Count ?? 0) + " player(s)") : ", a new shop") + ", up to " + maxPlayers + " player(s), difficulty " + state.difficulty + ")");
 		Changed();
 	}
@@ -847,6 +875,9 @@ public static class LobbyNet
 			case KRefused:
 				ProbablyTogether.UI.Lobby.Refused(Wire.To<MsgLobbyRefused>(d)?.why ?? "");
 				break;
+			case KBack:
+				ClientBack();
+				break;
 			default:
 				Log.Warn("lobby: unexpected " + kind + " from the host");
 				break;
@@ -888,6 +919,33 @@ public static class LobbyNet
 		if (!clientStarting && !(flag2 && ProbablyTogether.UI.Lobby.Up))
 		{
 			ProbablyTogether.UI.Lobby.Refresh();
+		}
+	}
+
+	/// The host went back to the lobby: this copy leaves the shop for the menu, still connected, and waits there for
+	/// the lobby under the loading screen.
+	private static void ClientBack()
+	{
+		Backs++;
+		Log.Info("lobby: the host went back to the lobby; we follow, still connected");
+		view = null;
+		viewSent = null;
+		clientStarting = false;
+		ProbablyTogether.UI.LoadingScreen.CoverBackToLobby();
+		Net.ToLobby = true;
+		try
+		{
+			Net.LeaveSession();
+			Net.RaiseDisconnected("the host went back to the lobby");
+		}
+		finally
+		{
+			Net.ToLobby = false;
+		}
+		Client.State = ProbablyTogether.ClientState.Lobby;
+		if (!ProbablyTogether.UI.Ui.AtMenu)
+		{
+			Game.ToMainMenu("the host went back to the lobby");
 		}
 	}
 
@@ -972,6 +1030,12 @@ public static class LobbyNet
 				{
 					SendState();
 				}
+			}
+			// Back from the shop: the lobby shows as soon as the menu is up, not at the host's next state.
+			if (view != null && !hosting && !clientStarting && Client.State == ProbablyTogether.ClientState.Lobby && ProbablyTogether.UI.Ui.AtMenu && !ProbablyTogether.UI.Lobby.Up && Time.realtimeSinceStartup >= refreshAt)
+			{
+				refreshAt = Time.realtimeSinceStartup + 0.5f;
+				ProbablyTogether.UI.Lobby.Refresh();
 			}
 			if (clientStarting && (Client.State != ProbablyTogether.ClientState.Lobby || !ProbablyTogether.UI.Ui.AtMenu))
 			{

@@ -125,6 +125,24 @@ public static class LoadingScreen
 	/// Host mode: set when "Host" is pressed, cleared when the shop is up or hosting stops.
 	internal static bool HostStarting;
 
+	/// Back to the lobby from the shop: covered until the lobby is up.
+	internal static bool BackToLobby;
+
+	private static float backSince = -1f;
+
+	/// What ended the last cover back to the lobby: lobby, timeout or idle; and whether it was up on the menu.
+	internal static string BackEnded = "";
+
+	internal static bool BackCoveredMenu;
+
+	internal static void CoverBackToLobby()
+	{
+		BackToLobby = true;
+		backSince = -1f;
+		BackEnded = "";
+		BackCoveredMenu = false;
+	}
+
 	/// The menu's own fade to the shop is full: the game's loading shows, as for its own start or load.
 	private static bool MenuFadeShown()
 	{
@@ -176,7 +194,26 @@ public static class LoadingScreen
 		bool starting = Systems.LobbyNet.ClientStarting && Ui.AtMenu && !rival;
 		// A Rival Shops joiner already under the cover whose own shop loads next: held until the game's fade takes over.
 		bool holding = Visible && Ui.AtMenu && Systems.Versus.OwnLoadPending;
-		bool flag = (hosting || starting || holding || (byte)num != 0) && !MenuFadeShown();
+		if (BackToLobby)
+		{
+			if (backSince < 0f)
+			{
+				backSince = Time.realtimeSinceStartup;
+			}
+			if (Lobby.Up || Time.realtimeSinceStartup - backSince > 30f || (Net.Link == Role.Off && Client.State == ClientState.Idle))
+			{
+				BackEnded = Lobby.Up ? "lobby" : ((Time.realtimeSinceStartup - backSince > 30f) ? "timeout" : "idle");
+				BackToLobby = false;
+				backSince = -1f;
+			}
+			else if (Ui.AtMenu && Visible)
+			{
+				BackCoveredMenu = true;
+			}
+		}
+		bool back = BackToLobby;
+		bool flag = (hosting || starting || holding || back || (byte)num != 0) && !MenuFadeShown();
+
 		if (flag != Visible)
 		{
 			Visible = flag;
@@ -187,7 +224,7 @@ public static class LoadingScreen
 			((Component)Overlay.LoadingRoot).gameObject.SetActive(flag);
 			if (flag)
 			{
-				Log.Info("ui: loading screen up (" + (hosting ? "starting a shop" : (starting ? "the lobby started" : clientState.ToString())) + (GameStyle ? "" : ", the mod's plate") + ")");
+				Log.Info("ui: loading screen up (" + (hosting ? "starting a shop" : (starting ? "the lobby started" : (back ? "back to the lobby" : clientState.ToString()))) + (GameStyle ? "" : ", the mod's plate") + ")");
 			}
 			else if (Ui.AtMenu && MenuFadeShown())
 			{
@@ -209,7 +246,7 @@ public static class LoadingScreen
 			return;
 		}
 		string n = (string.IsNullOrEmpty(Net.ServerName) ? Net.ServerAddress : Net.ServerName);
-		string text2 = hosting ? Lang.Trf("Starting {0}...", Kit.Name(n)) : ((starting && clientState == ClientState.Lobby) || holding) ? Lang.Trf("Loading {0}...", Kit.Name(n)) : clientState switch
+		string text2 = hosting ? Lang.Trf("Starting {0}...", Kit.Name(n)) : ((starting && clientState == ClientState.Lobby) || holding || back) ? Lang.Trf("Loading {0}...", Kit.Name(n)) : clientState switch
 		{
 			ClientState.Connecting => Lang.Trf("Connecting to {0}...", Kit.Name(Net.ServerAddress)),
 			ClientState.Handshake => Lang.Trf("Joining {0}...", Kit.Name(n)),

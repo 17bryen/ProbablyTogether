@@ -68,6 +68,10 @@ public static class Net
 	/// Versus mode: each player runs their own shop; the session carries only the versus link (Systems.Versus).
 	public static bool Versus { get; internal set; }
 
+	/// Set while a player leaves the shop for the host's lobby, still connected: the disconnect's clean-up runs, its
+	/// menu notices do not.
+	internal static bool ToLobby;
+
 	/// The session's own role, also in versus mode. Only the link layer reads it.
 	public static Role Link => link;
 

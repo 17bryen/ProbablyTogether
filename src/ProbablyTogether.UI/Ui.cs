@@ -124,7 +124,10 @@ public static class Ui
 			Chat.ClientReset();
 			NewRun.Reset();
 			Notices.ClientReset();
-			JoinMenu.OnDisconnected(why);
+			if (!Net.ToLobby)
+			{
+				JoinMenu.OnDisconnected(why);
+			}
 		}
 	}
 

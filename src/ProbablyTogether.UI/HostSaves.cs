@@ -311,7 +311,7 @@ internal static class HostSaves
 		{
 			return;
 		}
-		Confirm(Lang.Tr("Return to the lobby? Every player is disconnected, and the shop starts again from the start of the last day."), ReturnToLobby);
+		Confirm(Lang.Tr("Return to the lobby? The shop starts again from the start of the last day."), ReturnToLobby);
 	}
 
 	/// Leaves the shop for the menu, where the shop's lobby opens again.
@@ -323,26 +323,26 @@ internal static class HostSaves
 		}
 		lobbyPending = true;
 		LobbyReturns++;
+		LoadingScreen.CoverBackToLobby();
 		if (Net.Versus)
 		{
 			lobbyRun = Versus.RunFolder;
 			lobbySlot = 0;
 			Log.Info("host: back to the lobby of the Rival Shops run in " + lobbyRun);
-			Versus.Leave(Lang.Tr("The host went back to the lobby."));
-			Game.ToMainMenu("the host went back to the lobby");
+			Versus.HostToLobby();
 			return;
 		}
 		lobbyRun = null;
 		lobbySlot = ServerMode.Config.saveSlot;
 		Log.Info("host: back to the lobby of shop " + lobbySlot);
-		ServerMode.HostLeave();
+		ServerMode.HostToLobby();
 	}
 
 	/// On the menu after Return to lobby: the shop's lobby opens.
 	[SystemTick]
 	private static void MenuTick()
 	{
-		if (!lobbyPending || !Ui.AtMenu || Net.LinkOnline || (Object)(object)NewGameData.Instance == (Object)null || (Object)(object)MainMenuUIController.Instance == (Object)null || Core.MenuUpFor < 1.5f)
+		if (!lobbyPending || !Ui.AtMenu || Net.Versus || (Object)(object)NewGameData.Instance == (Object)null || (Object)(object)MainMenuUIController.Instance == (Object)null || Core.MenuUpFor < 0.5f)
 		{
 			return;
 		}
@@ -351,6 +351,20 @@ internal static class HostSaves
 		if (text != null)
 		{
 			Log.Warn("host: the shop's lobby did not open again: " + text);
+			LoadingScreen.BackToLobby = false;
+			// The players waiting in it go back to their menu.
+			foreach (ProbablyTogether.Server.Peer item in ProbablyTogether.Server.LobbyPeers())
+			{
+				ProbablyTogether.Server.RefuseLobby(item, Lang.Tr("The host closed the shop."));
+			}
+			if (!LobbyNet.Hosting && ProbablyTogether.Server.Listening)
+			{
+				ProbablyTogether.Server.StopListening();
+				ProbablyTogether.Server.ResetAfterHost();
+				Net.Role = Role.Off;
+				Net.LocalPlayer = 0;
+				Net.Players.Clear();
+			}
 		}
 	}
 

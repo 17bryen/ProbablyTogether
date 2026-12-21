@@ -1136,6 +1136,35 @@ internal static class ServerMode
 		Game.ToMainMenu("the host left");
 	}
 
+	/// The host goes back to the shop's lobby: the shop is saved as on leaving, every player goes into the lobby still
+	/// connected, and the server waits on the menu for the lobby's Start.
+	internal static bool HostToLobby()
+	{
+		if (!Net.IsHost || Net.HostAway || cfg == null)
+		{
+			return false;
+		}
+		ProbablyTogether.UI.HostAwayUi.Reset();
+		if (phase == Phase.Running)
+		{
+			SaveForStop();
+		}
+		Server.ToLobby("the host went back to the lobby");
+		ProbablyTogether.UI.LoadingScreen.HostStarting = false;
+		Hold = true;
+		phase = Phase.WaitMenu;
+		menuSince = -1f;
+		nightSnapshotAtMs = -1L;
+		newRun = false;
+		inPlace = false;
+		saveQueued = false;
+		RunEnded = false;
+		Ending = "";
+		Locks.ServerClear();
+		Game.ToMainMenu("the host went back to the lobby");
+		return true;
+	}
+
 	internal static void LoadFailed(Exception e)
 	{
 		if (phase < Phase.Stopping)

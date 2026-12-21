@@ -43,6 +43,17 @@ internal static class SaveListProbe
 		}
 	}
 
+	internal static string LobbyText => "client " + Net.ClientState + ", at menu " + Ui.AtMenu + ", lobby up " + Lobby.Up + ", hosting " + LobbyNet.Hosting + ", lobby players [" + string.Join(", ", (LobbyNet.View?.players ?? new List<LobbyPlayer>()).Select((LobbyPlayer p) => p.name + (p.offline ? " offline" : "") + (p.ready ? " ready" : ""))) + "], backs " + LobbyNet.Backs + ", cover ended by '" + LoadingScreen.BackEnded + "' (on the menu " + LoadingScreen.BackCoveredMenu + "), loading " + LoadingScreen.Visible + ", lobby peers " + ProbablyTogether.Server.LobbyPeers().Count;
+
+	/// The other player is in the host's lobby, connected.
+	internal static bool OtherInLobby(string steam)
+	{
+		return LobbyNet.Hosting && ProbablyTogether.Server.LobbyPeers().Any((ProbablyTogether.Server.Peer p) => p.Info.SteamId.ToString() == steam) && (LobbyNet.View?.players.Any((LobbyPlayer p) => p.steam == steam && !p.offline) ?? false);
+	}
+
+	/// This player followed the host into the lobby without ever leaving the server.
+	internal static bool FollowedIntoLobby => Net.ClientState == ClientState.Lobby && Ui.AtMenu && Lobby.Up && LobbyNet.Backs == 1 && LoadingScreen.BackEnded == "lobby" && LoadingScreen.BackCoveredMenu;
+
 	internal static string OpenEscape()
 	{
 		EscapeUIManager escapeUIManager = Object.FindObjectOfType<EscapeUIManager>();
@@ -165,7 +176,21 @@ public sealed class HostSavesHost : HostSavesBase
 			return Hs;
 		});
 		WaitFor("in-the-shop's-lobby", 120f, () => Boot.Scene == "EmporiumMenu" && HostFlow.Active && HostPanels.LobbyOpen && LobbyNet.Hosting && HostFlow.Slot == slot, () => "scene " + Boot.Scene + ", flow " + HostFlow.Active + ", lobby " + HostPanels.LobbyOpen + ", hosting " + LobbyNet.Hosting + ", slot " + HostFlow.Slot + "; " + Hs);
+		Check("covered-from-the-shop-to-the-lobby", () => LoadingScreen.BackEnded == "lobby" && LoadingScreen.BackCoveredMenu, () => SaveListProbe.LobbyText);
+		WaitFor("b-is-in-the-lobby-still-connected", 60f, () => SaveListProbe.OtherInLobby("76561190000007002"), () => SaveListProbe.LobbyText);
 		Check("the-earlier-save-is-the-latest-and-the-newer-is-kept", () => Cash(SaveFiles.Slot(slot)) == 1111 && SaveFiles.LoadHistory(slot).Count >= 1 && Cash(SaveFiles.LoadHistory(slot)[0].file) == 2222, () => "latest " + Cash(SaveFiles.Slot(slot)) + "; " + string.Join(" | ", SaveFiles.LoadHistory(slot).Select((SaveHistoryEntry h) => h.file + " " + Cash(h.file))));
+		Do("ready", delegate
+		{
+			LobbyNet.SetReady(ready: true);
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("every-player-ready", 60f, () => LobbyNet.AllReady, () => SaveListProbe.LobbyText);
+		Do("start-from-the-lobby", delegate
+		{
+			HostFlow.LobbyStart();
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("in-the-shop-again-with-b", 180f, () => Net.IsHost && DayNightBotBase.Live && Net.Players.Count == 2 && DayNightBotBase.Ps.playerCash == 1111, () => Hs);
 	}
 }
 
@@ -188,7 +213,13 @@ public sealed class HostSavesB : HostSavesBase
 			return "loads " + loads;
 		});
 		WaitFor("the-host's-earlier-save", 200f, () => DayNightBotBase.Live && Snapshot.Loads > loads && Snapshot.LastReason == "reload" && DayNightBotBase.Ps.playerCash == 1111, () => Hs);
-		WaitFor("sent-away-when-the-host-goes-to-the-lobby", 200f, () => Boot.Scene == "EmporiumMenu" && Net.ClientState == ClientState.Idle, () => "scene " + Boot.Scene + ", state " + Net.ClientState);
+		WaitFor("in-the-lobby-with-the-host-still-connected", 200f, () => SaveListProbe.FollowedIntoLobby, () => SaveListProbe.LobbyText);
+		Do("ready", delegate
+		{
+			LobbyNet.SetReady(ready: true);
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("in-the-shop-again", 200f, () => DayNightBotBase.Live && Net.ClientState == ClientState.Ready && DayNightBotBase.Ps.playerCash == 1111, () => Hs + "; " + SaveListProbe.LobbyText);
 	}
 }
 
@@ -265,8 +296,29 @@ public sealed class VersusSavesHost : VersusSavesBase
 		Check("our-day-2-cash", () => Near(DayNightBotBase.Ps.playerCash, 6000), () => Vs);
 		Check("run-json-is-on-day-2", () => File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"lobbyDay\": 2"), () => Versus.RunFolder);
 		Check("our-newer-save-kept-in-the-history", () => System.IO.Directory.GetFiles(Versus.RunFolder, "save_*_day3_*.es3").Length >= 1, () => string.Join(", ", System.IO.Directory.GetFiles(Versus.RunFolder, "save_*.es3").Select(Path.GetFileName)));
-		WaitFor("b-is-back-on-day-2", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.day == 2 && r.copyDay == 2), () => Vs);
+		WaitFor("b-is-back-on-day-2", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.day == 2 && r.copyDay == 2 && r.InSync), () => Vs);
 		Check("the-current-day-is-day-2", () => VersusDays.Current(Versus.RunFolder)?.LobbyDay == 2, () => Vs);
+		Do("return-to-the-lobby", delegate
+		{
+			HostSaves.ReturnToLobby();
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("in-the-run's-lobby", 120f, () => Ui.AtMenu && HostFlow.Active && HostPanels.LobbyOpen && LobbyNet.Hosting && (LobbyNet.View?.versus ?? false), () => SaveListProbe.LobbyText);
+		Check("covered-from-the-shop-to-the-lobby", () => LoadingScreen.BackEnded == "lobby" && LoadingScreen.BackCoveredMenu, () => SaveListProbe.LobbyText);
+		WaitFor("b-is-in-the-lobby-still-connected", 60f, () => SaveListProbe.OtherInLobby("76561190000007002"), () => SaveListProbe.LobbyText);
+		Do("ready", delegate
+		{
+			LobbyNet.SetReady(ready: true);
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("every-player-ready", 60f, () => LobbyNet.AllReady, () => SaveListProbe.LobbyText);
+		Do("start-from-the-lobby", delegate
+		{
+			HostFlow.LobbyStart();
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("our-shop-again-on-day-2", 180f, () => Net.Versus && Versus.ShopUp && Game.ShopLoaded && DayNightBotBase.Day == 2, () => Vs);
+		WaitFor("b-is-back-in-the-run", 180f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.state != "offline" && r.day == 2), () => Vs);
 	}
 }
 
@@ -289,7 +341,13 @@ public sealed class VersusSavesB : VersusSavesBase
 		WaitFor("the-host-took-us-back-to-day-2", 300f, () => Versus.Restores == 1 && Versus.ShopUp && Game.ShopLoaded && DayNightBotBase.Day == 2 && Versus.Rules.lobbyDay == 2, () => Vs);
 		Check("our-day-2-cash", () => Near(DayNightBotBase.Ps.playerCash, 7000), () => Vs);
 		Check("our-day-3-save-kept-in-the-history", () => System.IO.Directory.GetFiles(Versus.RunFolder, "save_*_day3_*.es3").Length >= 1, () => string.Join(", ", System.IO.Directory.GetFiles(Versus.RunFolder, "save_*.es3").Select(Path.GetFileName)));
-		WaitFor("our-copy-is-day-2-again", 120f, () => (Mine?.InSync ?? false) && Mine.copyDay == 2, () => Vs);
+		WaitFor("in-the-lobby-with-the-host-still-connected", 200f, () => SaveListProbe.FollowedIntoLobby, () => SaveListProbe.LobbyText);
+		Do("ready", delegate
+		{
+			LobbyNet.SetReady(ready: true);
+			return SaveListProbe.LobbyText;
+		});
+		WaitFor("our-shop-again-on-day-2", 200f, () => Net.Versus && Versus.ShopUp && Game.ShopLoaded && DayNightBotBase.Day == 2, () => Vs + "; " + SaveListProbe.LobbyText);
 	}
 
 }

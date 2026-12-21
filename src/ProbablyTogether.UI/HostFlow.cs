@@ -252,7 +252,7 @@ internal static class HostFlow
 	internal static string OpenLobby(int slot, string runFolder)
 	{
 		CustomUIManager instance = CustomUIManager.Instance;
-		if (Active || !Ui.AtMenu || Net.IsOnline || (Object)(object)instance == (Object)null || (Object)(object)instance.loadGamePrefab == (Object)null)
+		if (Active || !Ui.AtMenu || (Net.IsOnline && !Server.Listening) || (Object)(object)instance == (Object)null || (Object)(object)instance.loadGamePrefab == (Object)null)
 		{
 			return "the menu is not ready for the host flow";
 		}
@@ -442,7 +442,7 @@ internal static class HostFlow
 		{
 			text2 = Lang.Tr("That Rival Shops run is no longer in the folder.");
 		}
-		else if (!HostPanels.PortFree(port))
+		else if (!Server.Listening && !HostPanels.PortFree(port))
 		{
 			text2 = Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
 		}
@@ -623,7 +623,7 @@ internal static class HostFlow
 		NewGameData instance = NewGameData.Instance;
 		JObject jObject = Config();
 		int port = ((int?)jObject["port"]) ?? 27700;
-		if (!HostPanels.PortFree(port))
+		if (!Server.Listening && !HostPanels.PortFree(port))
 		{
 			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
 		}
@@ -689,7 +689,7 @@ internal static class HostFlow
 		HostPanels.VersusRules versusRules = versusPending;
 		JObject jObject = Config();
 		int port = ((int?)jObject["port"]) ?? 27700;
-		if (!HostPanels.PortFree(port))
+		if (!Server.Listening && !HostPanels.PortFree(port))
 		{
 			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
 		}

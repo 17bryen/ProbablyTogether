@@ -117,6 +117,14 @@ internal static class Server
 
 	internal static bool Start(ServerConfig cfg)
 	{
+		if (listening && listener != null && cfg.port == Config?.port)
+		{
+			// Back in the lobby with the shop's players still connected: the same listener goes on.
+			Config = cfg;
+			UpdateStatus();
+			Log.Info("server: still listening on TCP " + cfg.port + " (" + LobbyCount() + " player(s) connected)");
+			return true;
+		}
 		Config = cfg;
 		salt = Auth.Random16();
 		passwordKey = null;
@@ -868,6 +876,54 @@ internal static class Server
 		Net.RaisePlayerJoined(peer.Info);
 		PanelLink.MarkDirty("join");
 		return peer;
+	}
+
+	/// The host goes back to the lobby with the shop: every player in the shop goes into the lobby, still connected,
+	/// and is told to load the menu. The host leaves its seat. Returns how many players went.
+	internal static int ToLobby(string why)
+	{
+		RemoveHost(why);
+		int num = 0;
+		foreach (Peer item in new List<Peer>(ByPlayer.Values))
+		{
+			if (item.Conn == null || item.Conn.IsLoopback || item.Info == null)
+			{
+				continue;
+			}
+			PlayerInfo info = item.Info;
+			ByPlayer.Remove(info.Id);
+			Dispatch.Forget(info.Id);
+			Log.ForgetPrefix("s" + info.Id + "|");
+			Net.Players.Remove(info.Id);
+			Locks.ReleaseAll(info.Id);
+			if (Net.Versus)
+			{
+				Systems.Versus.OnLeft(info);
+			}
+			Net.RaisePlayerLeft(info);
+			item.State = PeerState.Lobby;
+			item.LobbyHello = new MsgHello
+			{
+				protocol = Protocol.Version,
+				mod = item.ModVersion,
+				game = Application.version,
+				name = info.Name,
+				steamId = info.SteamId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+			};
+			item.Info = new PlayerInfo
+			{
+				Id = info.Id,
+				Name = info.Name,
+				SteamId = info.SteamId
+			};
+			item.ReadyMs = Clock.Ms;
+			item.Conn.Send(Systems.LobbyNet.KBack, new Systems.MsgLobbyBack());
+			num++;
+		}
+		ShopReady = false;
+		Log.Info("server: back to the lobby (" + why + "): " + num + " player(s) go with the host, still connected");
+		PanelLink.MarkDirty("lobby");
+		return num;
 	}
 
 	/// The host leaves its seat; the server keeps running.

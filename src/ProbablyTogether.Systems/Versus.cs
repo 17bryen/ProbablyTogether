@@ -1124,6 +1124,20 @@ public static class Versus
 		ToHost(KRestoreAsk, new MsgVsBed());
 	}
 
+	/// The host goes back to the run's lobby: every player goes into it still connected; the session's own state goes
+	/// with the menu and the run continues from its folder at the lobby's Start.
+	internal static bool HostToLobby()
+	{
+		if (!Net.LinkHost || runFolder == null)
+		{
+			return false;
+		}
+		Server.ToLobby("the host went back to the lobby");
+		Net.Versus = false;
+		Game.ToMainMenu("the host went back to the lobby");
+		return true;
+	}
+
 	/// The host puts the run back to a kept day while everyone plays on: every connected shop loads its copy of that
 	/// day in place. Null when under way; else the reason it was not.
 	internal static string HostRollback(string dayName)
