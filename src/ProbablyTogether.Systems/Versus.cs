@@ -2091,7 +2091,8 @@ public static class Versus
 		value.saveHash = m.saveHash ?? "";
 		value.stock = Math.Max(0, m.stock);
 		value.contraband = Math.Max(0, m.contraband);
-		value.start = Math.Max(0, m.start);
+		// The run's record of a shop's start stands; a copy that lost its own (a duplicated run) would count its whole shop.
+		value.start = (value.start > 0) ? value.start : Math.Max(0, m.start);
 		if (m.owned && !value.owned)
 		{
 			Log.Info("versus: " + value.name + " owns their shop outright (day " + m.day + ")");
