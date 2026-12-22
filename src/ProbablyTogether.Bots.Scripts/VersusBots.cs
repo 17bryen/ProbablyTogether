@@ -81,6 +81,12 @@ public abstract class VersusBotBase : DayNightBotBase
 		WaitFor("asked-for-bed-" + day, 15f, () => (Versus.LocalReady && (Mine?.ready ?? false)) || Versus.Ended || Versus.NightsRun > nightsBefore, () => Where);
 	}
 
+	/// The day-1 timer ran out: a start chime, a click at 5 to 1 and one cue as the night starts.
+	protected void TimerCueChecks()
+	{
+		Check("the-timer-cues-played-once-each", () => BedtimeCues.Started >= 1 && BedtimeCues.Ticks == 5 && BedtimeCues.Zero == 1, () => "started " + BedtimeCues.Started + ", one minute " + BedtimeCues.OneMinute + ", ticks " + BedtimeCues.Ticks + ", zero " + BedtimeCues.Zero);
+	}
+
 	protected void FinalChecks()
 	{
 		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
@@ -110,6 +116,7 @@ public sealed class VersusHost : VersusBotBase
 		Delay("the-night-waits", 8f);
 		Check("the-night-waits-for-c", () => DayNightBotBase.Day == 1 && Versus.NightsRun == 0 && !(RowOf("FARMER")?.ready ?? true) && Versus.SecondsLeft > 0, () => Where + "; " + Versus.SecondsLeft + " s left");
 		WaitFor("the-timer-sends-every-shop-to-bed", 120f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
+		TimerCueChecks();
 		WaitFor("every-shop-on-day-2", 120f, () => AllOnDay(2), () => Where);
 		WaitFor("every-day-2-save-copied", 120f, () => Versus.Board.All((VsRow r) => r.InSync && r.copyDay == 2), () => Where);
 		Check("the-copies-on-disk-match", delegate
@@ -151,6 +158,7 @@ public sealed class VersusB : VersusBotBase
 		Check("no-night-before-everyone", () => DayNightBotBase.Day == 1 && Versus.NightsRun == 0, () => Where);
 		WaitFor("the-night-comes", 150f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
 		Check("not-forced", () => Versus.NightsForced == 0, () => Where);
+		TimerCueChecks();
 		WaitFor("the-host-kept-our-day-2-save", 120f, () => Versus.SavesConfirmed >= 1 && (RowOf("GUNSMITH")?.InSync ?? false) && RowOf("GUNSMITH").copyDay == 2, () => Where + "; last answer " + Versus.LastSavedWhy);
 		WaitFor("everyone-on-day-2", 120f, () => AllOnDay(2), () => Where);
 		CloseAndGoToBed("day2");
@@ -171,6 +179,7 @@ public sealed class VersusC : VersusBotBase
 		SetCash(100);
 		WaitFor("the-timer-ends-our-day", 240f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
 		Check("our-day-was-ended-for-us", () => Versus.NightsForced == 1, () => Where);
+		TimerCueChecks();
 		WaitFor("everyone-on-day-2", 120f, () => AllOnDay(2), () => Where);
 		CloseAndGoToBed("day2");
 		FinalChecks();

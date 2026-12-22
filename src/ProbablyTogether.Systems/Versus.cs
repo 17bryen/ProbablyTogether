@@ -172,6 +172,12 @@ public sealed class MsgVsBoard
 
 	/// Seconds until bedtime is forced, or -1 while nobody is ready.
 	public int secondsLeft = -1;
+
+	/// The same in milliseconds, so every copy counts down from the same moment.
+	public int msLeft = -1;
+
+	/// On the run's end: the bedtime timer ran out.
+	public bool timedOut;
 }
 
 public sealed class MsgVsBed
@@ -249,6 +255,8 @@ public static class Versus
 	private static List<VsRow> board = new List<VsRow>();
 
 	private static int boardSecondsLeft = -1;
+
+	private static int boardMsLeft = -1;
 
 	private static float boardAt;
 
@@ -367,6 +375,11 @@ public static class Versus
 			if (boardSecondsLeft < 0)
 			{
 				return -1;
+			}
+			if (boardMsLeft >= 0)
+			{
+				double left = (double)boardMsLeft / 1000.0 - (double)(Time.realtimeSinceStartup - boardAt);
+				return Math.Max(0, (int)Math.Ceiling(left));
 			}
 			return Math.Max(0, boardSecondsLeft - (int)(Time.realtimeSinceStartup - boardAt));
 		}
@@ -878,6 +891,7 @@ public static class Versus
 		board = new List<VsRow>();
 		uploads.Clear();
 		boardSecondsLeft = -1;
+		boardMsLeft = -1;
 		bedDeadlineMs = 0L;
 		bedEvalMs = 0L;
 		picking = false;
@@ -1675,9 +1689,13 @@ public static class Versus
 				OnRollback(Wire.To<MsgVsNight>(d));
 				break;
 			case KEnd:
-				ApplyBoard(Wire.To<MsgVsBoard>(d));
+			{
+				MsgVsBoard msgVsBoard = Wire.To<MsgVsBoard>(d);
+				BedtimeCues.NightCalled(msgVsBoard?.timedOut ?? false);
+				ApplyBoard(msgVsBoard);
 				OnEnd();
 				break;
+			}
 			default:
 				Log.Warn("versus: unexpected " + kind + " from the host");
 				break;
@@ -2024,7 +2042,8 @@ public static class Versus
 		{
 			rules = Rules,
 			rows = Ranked(rows.Values),
-			secondsLeft = (bedDeadlineMs > 0) ? ((int)Math.Max(0L, (ForcedBedMs - Clock.Ms + 999) / 1000)) : (-1)
+			secondsLeft = (bedDeadlineMs > 0) ? ((int)Math.Max(0L, (ForcedBedMs - Clock.Ms + 999) / 1000)) : (-1),
+			msLeft = (bedDeadlineMs > 0) ? ((int)Math.Min(int.MaxValue, Math.Max(0L, ForcedBedMs - Clock.Ms))) : (-1)
 		};
 	}
 
@@ -2046,6 +2065,7 @@ public static class Versus
 		}
 		board = m.rows ?? new List<VsRow>();
 		boardSecondsLeft = m.secondsLeft;
+		boardMsLeft = (m.secondsLeft >= 0) ? m.msLeft : (-1);
 		boardAt = Time.realtimeSinceStartup;
 		BoardsSeen++;
 		VsRow vsRow = board.FirstOrDefault((VsRow r) => r.player == Net.LocalPlayer);
@@ -2167,7 +2187,9 @@ public static class Versus
 			Rules.ended = true;
 			WriteRun();
 			Log.Info("versus: day " + lobbyDay + " of " + Rules.days + " is over (" + text + "): the run ends (" + (flag3 ? ("bought out: " + string.Join(", ", rows.Values.Where((VsRow r) => r.owned).Select((VsRow r) => r.name))) : "the last day") + "); " + BoardText(Ranked(rows.Values)));
-			ToAll(KEnd, BuildBoard());
+			MsgVsBoard msgVsBoard = BuildBoard();
+			msgVsBoard.timedOut = !flag;
+			ToAll(KEnd, msgVsBoard);
 			return;
 		}
 		Rules.lobbyDay = lobbyDay + 1;
@@ -2202,6 +2224,7 @@ public static class Versus
 			Rules.lobbyDay = m.day + 1;
 		}
 		closeWaitUntil = -1f;
+		BedtimeCues.NightCalled(m.timeout);
 		Log.Info("versus: bedtime of lobby day " + m.day + (m.timeout ? " (the timer ran out)" : "") + ": our day " + nightFromDay + " ends");
 		if (m.timeout)
 		{
