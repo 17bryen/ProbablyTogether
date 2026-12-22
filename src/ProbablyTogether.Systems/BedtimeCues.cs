@@ -70,11 +70,6 @@ public static class BedtimeCues
 				Play(Source((EmporiumAudioPlayer p) => p.audioButton2), null);
 			}
 		}
-		// A shop holding the day pauses the timer on the host: no cues until it runs again.
-		if (Versus.Board.Any((VsRow r) => r.held))
-		{
-			return;
-		}
 		mostSeen = Math.Max(mostSeen, left);
 		if (!minuteDone && mostSeen > 60 && left <= 60)
 		{

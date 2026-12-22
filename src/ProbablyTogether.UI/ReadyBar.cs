@@ -20,6 +20,8 @@ public static class ReadyBar
 
 		public float SecondsLeft = -1f;
 
+		public bool Held;
+
 		public bool LocalReady;
 
 		public bool CanPress = true;
@@ -209,7 +211,7 @@ public static class ReadyBar
 		}
 		int num = ((current.Needed > 0) ? current.Needed : Net.Players.Count);
 		int num2 = current.Ready?.Count ?? 0;
-		string text = ((current.SecondsLeft >= 0f) ? ("  " + Countdown(current.SecondsLeft)) : "");
+		string text = ((current.SecondsLeft >= 0f) ? ("  " + (current.Held ? ("<color=#" + Kit.Hex(Kit.Bad) + ">" + Countdown(current.SecondsLeft) + "</color>") : Countdown(current.SecondsLeft))) : "");
 		string format = (versus ? "Bedtime: {0}/{1} shops ready" : "Ready for the night: {0}/{1}");
 		Kit.SetText(title, Lang.Trf(format, num2.ToString(CultureInfo.InvariantCulture), num.ToString(CultureInfo.InvariantCulture)) + text);
 		Kit.SetText(squares, "<color=#" + Kit.Hex(Kit.Good) + ">" + new string('■', num2) + "</color><color=#" + Kit.Hex(Kit.Dim) + ">" + new string('■', Mathf.Max(0, num - num2)) + "</color>");

@@ -57,6 +57,7 @@ internal static class VersusPanel
 		view.Ready = list.Where((VsRow r) => r.ready).Select((VsRow r) => r.player).ToList();
 		view.Needed = list.Count;
 		view.SecondsLeft = Versus.SecondsLeft;
+		view.Held = Versus.TimerHeld;
 		view.LocalReady = Versus.LocalReady;
 		view.CanPress = closed;
 		return view;

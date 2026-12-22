@@ -270,6 +270,8 @@ public static class Versus
 
 	private static long bedEvalMs;
 
+	private const long HeldMs = 60000L;
+
 	/// The bedtime timer's end, no sooner than the shortest day allows.
 	private static long ForcedBedMs => (bedDeadlineMs > 0) ? Math.Max(bedDeadlineMs, dayStartMs + (long)(Rules?.minDaySeconds ?? 0) * 1000L) : 0L;
 
@@ -368,6 +370,18 @@ public static class Versus
 
 	internal static IReadOnlyList<VsRow> Board => board;
 
+	internal static bool HeldNow => board.Any((VsRow r) => r.held);
+
+	/// The timer is stopped, waiting on a customer the day cannot end on.
+	internal static bool TimerHeld
+	{
+		get
+		{
+			int secondsLeft = SecondsLeft;
+			return secondsLeft >= 0 && secondsLeft <= HeldMs / 1000 && HeldNow;
+		}
+	}
+
 	internal static int SecondsLeft
 	{
 		get
@@ -376,12 +390,9 @@ public static class Versus
 			{
 				return -1;
 			}
-			if (boardMsLeft >= 0)
-			{
-				double left = (double)boardMsLeft / 1000.0 - (double)(Time.realtimeSinceStartup - boardAt);
-				return Math.Max(0, (int)Math.Ceiling(left));
-			}
-			return Math.Max(0, boardSecondsLeft - (int)(Time.realtimeSinceStartup - boardAt));
+			int num = ((boardMsLeft >= 0) ? Math.Max(0, (int)Math.Ceiling((double)boardMsLeft / 1000.0 - (double)(Time.realtimeSinceStartup - boardAt))) : Math.Max(0, boardSecondsLeft - (int)(Time.realtimeSinceStartup - boardAt)));
+			// The host holds the timer at a minute while a shop has a customer the day cannot end on.
+			return HeldNow ? Math.Max(num, Math.Min((int)(HeldMs / 1000), boardSecondsLeft)) : num;
 		}
 	}
 
@@ -1970,6 +1981,20 @@ public static class Versus
 		}
 	}
 
+	/// A day ended past the landlord left the calendar's days until rent below zero: back to the days until rent day.
+	private static void RepairRentDays(PlayerStore ps)
+	{
+		if (ps != null && ps.dayUntilRent < 0)
+		{
+			int dayUntilRent = ps.dayUntilRent;
+			ps.dayUntilRent = ps.GetRentDayCounter();
+			RentRepaired++;
+			Log.Info("versus: the days until rent were " + dayUntilRent + "; now " + ps.dayUntilRent);
+		}
+	}
+
+	public static int RentRepaired;
+
 	private static bool AtHome(PlayerStore ps)
 	{
 		if ((int)ps.playerLocation != 0)
@@ -2161,8 +2186,8 @@ public static class Versus
 		{
 			return;
 		}
-		// The timer stands still while a shop has a customer the game will not let the day end on.
-		if (bedDeadlineMs > 0 && list.Any((VsRow r) => r.held))
+		// While a shop has a customer the day cannot end on, the timer stops at a minute left until they are gone.
+		if (bedDeadlineMs > 0 && ForcedBedMs - ms <= HeldMs && list.Any((VsRow r) => r.held))
 		{
 			bedDeadlineMs += num;
 			dayStartMs += num;
@@ -2626,6 +2651,7 @@ public static class Versus
 			{
 				shopUp = true;
 				Log.Info("versus: our own shop is up (" + Game.Store.startType.ToString() + ", day " + Game.Day + ", cash " + Game.Store.playerCash + ", slot " + Game.Store.saveSlotId + ")");
+				RepairRentDays(Game.Store);
 				VersusFixer.LoadJobs();
 				VersusEffects.LoadWaiting();
 				VersusEffects.LoadReplacements();

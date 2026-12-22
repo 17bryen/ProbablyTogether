@@ -25,6 +25,8 @@ internal static class Kit
 
 	internal static readonly Color Warn = new Color(0.95f, 0.7f, 0.45f, 1f);
 
+	internal static readonly Color Bad = new Color(0.9f, 0.35f, 0.32f, 1f);
+
 	private static readonly RenderHandler.ColorPalette[] playerPalette;
 
 	private static readonly List<TextMeshProUGUI> labels;
