@@ -130,7 +130,7 @@ public sealed class VersusIntelB : VersusIntelBase
 			{
 				if (storeReputation.factionId == VersusFixer.BlackMarket || storeReputation.factionId == VersusFixer.UpperLevel)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			return Fx;

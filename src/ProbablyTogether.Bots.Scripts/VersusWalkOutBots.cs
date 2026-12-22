@@ -36,7 +36,7 @@ public abstract class VersusWalkOutBase : VersusEffectsBase
 		get
 		{
 			StoreReputation storeReputation = BotProbes.InShop ? DayNightBotBase.Ps.storeReputations?.FirstOrDefault((StoreReputation r) => r.factionId == Faction) : null;
-			return storeReputation?.influence ?? int.MinValue;
+			return storeReputation?.GetReputation() ?? int.MinValue;
 		}
 	}
 
@@ -89,7 +89,7 @@ public abstract class VersusWalkOutBase : VersusEffectsBase
 			{
 				if (storeReputation.factionId == Faction)
 				{
-					storeReputation.influence = value;
+					storeReputation.SetReputation(value);
 				}
 			}
 			return Wx;
@@ -176,7 +176,7 @@ public sealed class VersusWalkOutHost : VersusWalkOutBase
 			{
 				if (storeReputation.factionId == Faction)
 				{
-					storeReputation.influence = 20;
+					storeReputation.SetReputation(20);
 				}
 			}
 			return Wx;

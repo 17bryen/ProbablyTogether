@@ -193,7 +193,7 @@ public sealed class VersusSecurityB : VersusSecurityBase
 			{
 				if (storeReputation.factionId == VersusFixer.Security)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			return "security " + VersusFixer.Standing(VersusFixer.Security);

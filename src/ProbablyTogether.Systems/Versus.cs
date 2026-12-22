@@ -1791,7 +1791,7 @@ public static class Versus
 			{
 				if (storeReputation != null && !string.IsNullOrEmpty(storeReputation.factionId))
 				{
-					msgVsStatus.rep[storeReputation.factionId] = storeReputation.influence;
+					msgVsStatus.rep[storeReputation.factionId] = storeReputation.GetReputation();
 				}
 			}
 		}

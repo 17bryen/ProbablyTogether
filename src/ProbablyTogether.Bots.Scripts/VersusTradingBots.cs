@@ -148,7 +148,7 @@ public sealed class VersusTradingB : VersusTradingBase
 			{
 				if (storeReputation.factionId == VersusFixer.UpperLevel || storeReputation.factionId == VersusFixer.LowerLevel)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			return Fx;

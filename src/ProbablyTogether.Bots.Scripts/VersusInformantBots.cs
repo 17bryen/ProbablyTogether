@@ -108,7 +108,7 @@ public sealed class VersusInformantB : VersusInformantBase
 			{
 				if (storeReputation.factionId == VersusFixer.UpperLevel)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			return Fx + "; upper level " + VersusFixer.Standing(VersusFixer.UpperLevel);

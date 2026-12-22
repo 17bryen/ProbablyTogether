@@ -389,7 +389,7 @@ public sealed class VersusFixerB : VersusFixerBase
 			StoreReputation storeReputation = DayNightBotBase.Ps.storeReputations.FirstOrDefault((StoreReputation r) => r.factionId == VersusFixer.BlackMarket);
 			if (storeReputation != null)
 			{
-				storeReputation.influence = 0;
+				storeReputation.SetReputation(0);
 			}
 			return Fx;
 		});
@@ -513,7 +513,7 @@ public sealed class VersusEffectsB : VersusEffectsBase
 			{
 				if (storeReputation.factionId == VersusFixer.BlackMarket || storeReputation.factionId == VersusFixer.Revolution)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			stolenBefore = StolenOnCounter();

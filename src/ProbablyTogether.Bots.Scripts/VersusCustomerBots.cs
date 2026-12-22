@@ -200,7 +200,7 @@ public sealed class VersusCustomersB : VersusCustomersBase
 			{
 				if (storeReputation.factionId == VersusFixer.LowerLevel || storeReputation.factionId == VersusFixer.UpperLevel)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			return Cx;

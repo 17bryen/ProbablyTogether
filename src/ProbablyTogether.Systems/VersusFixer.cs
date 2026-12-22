@@ -228,7 +228,7 @@ public static class VersusFixer
 	{
 		PlayerStore store = Game.Store;
 		StoreReputation storeReputation = store?.storeReputations?.FirstOrDefault((StoreReputation r) => r != null && r.factionId == faction);
-		return storeReputation?.influence ?? 0;
+		return storeReputation?.GetReputation() ?? 0;
 	}
 
 	private static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
@@ -621,8 +621,7 @@ public static class VersusFixer
 		StoreReputation storeReputation = store?.storeReputations?.FirstOrDefault((StoreReputation r) => r != null && r.factionId == faction);
 		if (storeReputation != null)
 		{
-			int num = (storeReputation.maxInfluence > 0) ? storeReputation.maxInfluence : 100;
-			storeReputation.influence = Math.Min(num, storeReputation.influence + StandingGain);
+			storeReputation.ModReputationRaw(Math.Max(0, Math.Min(StandingGain, 100 - storeReputation.GetReputation())));
 		}
 	}
 

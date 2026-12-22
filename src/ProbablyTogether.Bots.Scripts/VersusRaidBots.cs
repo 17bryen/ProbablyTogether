@@ -416,7 +416,7 @@ public sealed class VersusRaidB : VersusRaidBase
 			{
 				if (storeReputation.factionId == VersusFixer.Revolution)
 				{
-					storeReputation.influence = 60;
+					storeReputation.SetReputation(60);
 				}
 			}
 			return Rx;
