@@ -5,15 +5,13 @@ using Object = UnityEngine.Object;
 
 namespace ProbablyTogether.Systems;
 
-/// Sound cues for the Rival Shops bedtime timer, read from the seconds left this copy shows: a chime when it starts,
-/// another at one minute, a click at 5 to 1 and the bedroll when the timer runs out and the night starts.
+/// Sound cues for the Rival Shops bedtime timer, read from the seconds left this copy shows: a soft chime when it
+/// starts, a lower one at one minute, a short one each second from 5 to 1 and a high one when the night starts.
 public static class BedtimeCues
 {
 	private const float StartGap = 5f;
 
 	private const float NightGrace = 2f;
-
-	private const string TickClip = "click_vintage";
 
 	public static int Started;
 
@@ -67,7 +65,7 @@ public static class BedtimeCues
 			{
 				lastStartAt = now;
 				Started++;
-				Play(Source((EmporiumAudioPlayer p) => p.audioButton2), null);
+				Play(ref startClip, 659.25f, 1.6f, 0.22f);
 			}
 		}
 		mostSeen = Math.Max(mostSeen, left);
@@ -77,7 +75,7 @@ public static class BedtimeCues
 			if (left > 5)
 			{
 				OneMinute++;
-				Play(Source((EmporiumAudioPlayer p) => p.audioButton3), null);
+				Play(ref minuteClip, 523.25f, 1.8f, 0.22f);
 			}
 		}
 		// One click per whole second, at most once each: a later board that adds time back plays nothing again.
@@ -85,7 +83,7 @@ public static class BedtimeCues
 		{
 			lastTick = left;
 			Ticks++;
-			PlayTick();
+			Play(ref tickClip, 783.99f, 0.5f, 0.16f);
 		}
 	}
 
@@ -103,52 +101,55 @@ public static class BedtimeCues
 		zeroDone = true;
 		lastTick = 0;
 		Zero++;
-		Play(Source((EmporiumAudioPlayer p) => p.audioBedroll), null);
+		Play(ref zeroClip, 1046.5f, 2f, 0.22f);
 	}
 
-	private static AudioSource Source(Func<EmporiumAudioPlayer, AudioSource> pick)
+	private static AudioClip startClip;
+
+	private static AudioClip minuteClip;
+
+	private static AudioClip tickClip;
+
+	private static AudioClip zeroClip;
+
+	/// One soft struck note: a near-pure tone with two faint overtones, a gentle attack and a long fade.
+	private static AudioClip Chime(float hz, float seconds, float amp)
 	{
-		EmporiumAudioPlayer player = EmporiumAudioPlayer.Instance;
-		return ((Object)(object)player == (Object)null) ? null : pick(player);
+		int rate = 44100;
+		int n = (int)(rate * seconds);
+		float[] data = new float[n];
+		for (int i = 0; i < n; i++)
+		{
+			float t = (float)i / (float)rate;
+			float attack = Mathf.Min(1f, t / 0.012f);
+			float v = Mathf.Exp(-4f * t / seconds) * Mathf.Sin(2f * Mathf.PI * hz * t) + 0.18f * Mathf.Exp(-8.8f * t / seconds) * Mathf.Sin(4f * Mathf.PI * hz * t) + 0.05f * Mathf.Exp(-14f * t / seconds) * Mathf.Sin(6f * Mathf.PI * hz * t);
+			data[i] = amp * attack * v / 1.23f;
+		}
+		AudioClip clip = AudioClip.Create("pt_bedtime_" + Mathf.RoundToInt(hz), n, 1, rate, false);
+		clip.SetData(data, 0);
+		return clip;
 	}
 
-	private static void PlayTick()
+	/// PlayOneShot of the chime on the game's own UI source, under the game's volume; made once, then kept.
+	private static void Play(ref AudioClip clip, float hz, float seconds, float amp)
 	{
-		AudioClip clip = null;
-		AudioSource source = null;
-		try
-		{
-			if (AudioManager.Exists && (Object)(object)AudioManager.Instance.audioDirectory != (Object)null && AudioManager.Instance.audioDirectory.HasAudioClip(TickClip))
-			{
-				source = AudioManager.Instance.audioSource3;
-				clip = AudioManager.Instance.audioDirectory.GetAudioClip(TickClip);
-			}
-		}
-		catch
-		{
-		}
-		if ((Object)(object)source == (Object)null || (Object)(object)clip == (Object)null)
-		{
-			source = Source((EmporiumAudioPlayer p) => p.audioButton1);
-			clip = null;
-		}
-		Play(source, clip);
-	}
-
-	/// PlayOneShot on the game's own source (its clip when none is given), under the game's volume.
-	private static void Play(AudioSource source, AudioClip clip)
-	{
-		if (DayLog.Replaying || !Game.ShopLoaded || (Object)(object)source == (Object)null)
+		if (DayLog.Replaying || !Game.ShopLoaded)
 		{
 			return;
 		}
 		try
 		{
-			AudioClip use = ((Object)(object)clip != (Object)null) ? clip : source.clip;
-			if ((Object)(object)use != (Object)null)
+			EmporiumAudioPlayer player = EmporiumAudioPlayer.Instance;
+			AudioSource source = ((Object)(object)player == (Object)null) ? null : player.audioButton2;
+			if ((Object)(object)source == (Object)null)
 			{
-				source.PlayOneShot(use);
+				return;
 			}
+			if ((Object)(object)clip == (Object)null)
+			{
+				clip = Chime(hz, seconds, amp);
+			}
+			source.PlayOneShot(clip);
 		}
 		catch (Exception ex)
 		{
