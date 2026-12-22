@@ -16,7 +16,9 @@ namespace ProbablyTogether.Bots.Scripts;
 /// player also orders energy drinks from the broker twice, 2 then 1, paying 250% and then 300% of their value; neither
 /// order is on the host's board, and the goods are on the player's counter, owned and not stolen, at the next opening.
 /// The window's search finds an item in neither of its lists; a kind of a trade nobody in the run has shows refused,
-/// naming the trade, and the host refuses it too when it is sent past the player's own checks.
+/// naming the trade, and the host refuses it too when it is sent past the player's own checks. The host also checks
+/// that a Pure water request is priced above a Basewater one and takes only Pure water, and that a printer chip is
+/// refused while no shop of the run supplies the Gunsmith's trade.
 public abstract class VersusRequestBase : VersusEffectsBase
 {
 	protected const string WantedA = "toilet_paper";
@@ -44,14 +46,33 @@ public abstract class VersusRequestBase : VersusEffectsBase
 	/// Kinds in neither of the window's lists: the first the shop does not hold is searched for.
 	protected static readonly string[] Searched = new string[4] { "rubbing_alcohol", "smelling_salt", "surgery_tool", "salve" };
 
-	/// A kind whose trade no shop of the run has, worth something, or null.
+	/// A Gunsmith's printer chip.
+	protected const string Chip = "printer_chip_pistol";
+
+	/// A kind whose trade no shop of the run has, worth something and searched for by its own name, or null.
 	protected static string Locked()
 	{
 		return VersusRequests.TradeKinds.OrderBy((string id) => id, StringComparer.Ordinal).FirstOrDefault(delegate(string id)
 		{
 			VsReqKind vsReqKind = VersusRequests.KindOf(id);
-			return vsReqKind != null && vsReqKind.Allowed && vsReqKind.Value > 0 && !VersusRequests.TradeHeld(VersusRequests.TradeOf(id));
+			return vsReqKind != null && vsReqKind.Allowed && !vsReqKind.Water && vsReqKind.Value > 0 && !VersusRequests.TradeHeld(VersusRequests.TradeOf(id));
 		});
+	}
+
+	/// Why a bottle of water filled this way does not fill a request of the grade, or null; the bottle is destroyed.
+	protected static string JudgeAtGrade(Action<GameItem> fill, int grade, out string what)
+	{
+		GameItem gameItem = DirectoryMaster.Item(Water);
+		try
+		{
+			fill?.Invoke(gameItem);
+			what = WaterHelper.GetTotalVolume(gameItem) / 1000 + " ml at purity " + WaterHelper.GetWaterPurity(gameItem);
+			return VersusRequests.NotFullOfWater(gameItem, grade);
+		}
+		finally
+		{
+			gameItem.Destroy();
+		}
 	}
 
 	protected static string TradeName(string kind)
@@ -162,6 +183,10 @@ public sealed class VersusRequestHost : VersusRequestBase
 
 	private bool waterJudged;
 
+	private bool pureJudged;
+
+	private const int PureGrade = 2;
+
 	private StoreRequest A => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedA);
 
 	private StoreRequest B => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedB);
@@ -199,6 +224,33 @@ public sealed class VersusRequestHost : VersusRequestBase
 			return "empty " + flag + " (" + why + "); full " + flag2 + " (" + why2 + "); half " + flag3 + " (" + why3 + "); rustwater " + flag4 + " (" + why4 + "); basewater labelled high quality " + flag5 + " (" + why5 + ")";
 		});
 		Check("the-water-request-judged-each-bottle", () => waterJudged, () => Qx);
+		Check("pure-water-is-priced-above-basewater", delegate
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(Water, 0);
+			VsReqKind vsReqKind2 = VersusRequests.KindOf(Water, PureGrade);
+			return vsReqKind != null && vsReqKind2 != null && vsReqKind2.Water && vsReqKind2.Allowed && vsReqKind2.Value > vsReqKind.Value && vsReqKind2.Name != vsReqKind.Name && VersusRequests.LocalRefusal(Water, 1, VersusRequests.MinOffer(vsReqKind2, 1), DaysB, PureGrade) == null;
+		}, delegate
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(Water, 0);
+			VsReqKind vsReqKind2 = VersusRequests.KindOf(Water, PureGrade);
+			return "basewater '" + vsReqKind?.Name + "' " + vsReqKind?.Value + "; pure '" + vsReqKind2?.Name + "' " + vsReqKind2?.Value + "; posting: " + ((vsReqKind2 == null) ? "no kind" : (VersusRequests.LocalRefusal(Water, 1, VersusRequests.MinOffer(vsReqKind2, 1), DaysB, PureGrade) ?? "ok"));
+		});
+		Do("a-pure-request-takes-only-pure-water", delegate
+		{
+			string text = JudgeAtGrade(WaterHelper.FillWithBaseWater, PureGrade, out var what);
+			string text2 = JudgeAtGrade(delegate(GameItem i)
+			{
+				VersusRequests.FillAtGrade(i, PureGrade);
+			}, PureGrade, out var what2);
+			pureJudged = text != null && text2 == null;
+			return "basewater (" + what + "): " + (text ?? "fills") + "; pure (" + what2 + "): " + (text2 ?? "fills");
+		});
+		Check("the-pure-request-judged-each-bottle", () => pureJudged, () => Qx);
+		Check("a-printer-chip-is-refused-while-nobody-supplies-the-gunsmith's-trade", delegate
+		{
+			string text = VersusRequests.TradeRefusal(Chip);
+			return VersusRequests.TradeOf(Chip) == "GUNSMITH" && (VersusRequests.TradeHeld("GUNSMITH") ? (text == null) : (text != null && text.Contains(TradeName(Chip)) && (VersusRequests.KindOf(Chip)?.Allowed != true || VersusRequests.LocalRefusal(Chip, 1, VersusRequests.MinOffer(VersusRequests.KindOf(Chip), 1), DaysB) == text)));
+		}, () => Chip + ": trade " + VersusRequests.TradeOf(Chip) + ", held " + VersusRequests.TradeHeld("GUNSMITH") + ", refusal " + (VersusRequests.TradeRefusal(Chip) ?? "none") + "; " + Qx);
 		Do("two-toilet-paper-in-our-shop", delegate
 		{
 			string text = "";

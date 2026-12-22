@@ -75,6 +75,9 @@ internal static class VersusRequestWindow
 
 	private static int days = 3;
 
+	/// The water grade picked for a water kind (VersusRequests.GradePurity).
+	private static int grade;
+
 	internal static int Opened;
 
 	internal static bool IsOpen => window != null && window.IsAlive && window.IsVisible;
@@ -89,15 +92,23 @@ internal static class VersusRequestWindow
 
 	internal static bool Broker => broker;
 
+	/// The grade the request asks for: the picked one for a water kind, 0 for any other.
+	internal static int Grade => IsWater(selectedId) ? grade : 0;
+
 	internal static string SearchText => searchText;
 
 	/// The kinds in the window's slots now.
 	internal static List<string> Shown => slots.Select((SlotView s) => s.Kind.Id).ToList();
 
 	/// Why the chosen kind cannot be posted or ordered now, or null.
-	internal static string Refusal => broker ? VersusRequests.LocalBrokerRefusal(selectedId, count) : VersusRequests.LocalRefusal(selectedId, count, Offer, days);
+	internal static string Refusal => broker ? VersusRequests.LocalBrokerRefusal(selectedId, count, Grade) : VersusRequests.LocalRefusal(selectedId, count, Offer, days, Grade);
 
-	private static VsReqKind Kind => VersusRequests.KindOf(selectedId);
+	private static VsReqKind Kind => VersusRequests.KindOf(selectedId, Grade);
+
+	private static bool IsWater(string id)
+	{
+		return VersusRequests.KindOf(id)?.Water ?? false;
+	}
 
 	internal static int Offer
 	{
@@ -234,9 +245,31 @@ internal static class VersusRequestWindow
 
 	internal static void Choose(string kind)
 	{
+		bool flag = IsWater(selectedId);
 		selectedId = kind;
 		count = Mathf.Clamp(count, 1, VersusRequests.MaxCount);
+		// The terms card has the grade buttons for a water kind only.
+		if (IsOpen && tab == 0 && flag != IsWater(kind))
+		{
+			Build();
+			return;
+		}
 		Refresh();
+	}
+
+	/// The terms card's grade buttons; the card is built again to show the pick.
+	internal static void SetGrade(int value)
+	{
+		value = Mathf.Clamp(value, 0, VersusRequests.Grades - 1);
+		if (grade == value)
+		{
+			return;
+		}
+		grade = value;
+		if (IsOpen && tab == 0)
+		{
+			Build();
+		}
 	}
 
 	internal static void SetCount(int value)
@@ -307,7 +340,7 @@ internal static class VersusRequestWindow
 	/// The Post or Order button: null when the request or the order went to the host.
 	internal static string Confirm()
 	{
-		string text = broker ? VersusRequests.OrderFromBroker(selectedId, count) : VersusRequests.Post(selectedId, count, Offer, days);
+		string text = broker ? VersusRequests.OrderFromBroker(selectedId, count, Grade) : VersusRequests.Post(selectedId, count, Offer, days, Grade);
 		if (text == null && (Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
 		{
 			EmporiumAudioPlayer.Instance.PlayRegister();
@@ -442,11 +475,14 @@ internal static class VersusRequestWindow
 		return rectTransform;
 	}
 
-	/// Who fills it as two tab buttons; count, and offer and days for the rivals, each with the game's slot plates as its
-	/// minus and plus buttons; the broker's price in their place for the broker.
+	/// Who fills it as two tab buttons; the water's grade as three for a water kind; count, and offer and days for the
+	/// rivals, each with the game's slot plates as its minus and plus buttons; the broker's price in their place for the
+	/// broker.
 	private static float BuildTerms(float x, float y)
 	{
-		float num = broker ? 272f : 348f;
+		bool flag = IsWater(selectedId);
+		float num2 = flag ? 78f : 0f;
+		float num = (broker ? 272f : 348f) + num2;
 		RectTransform parent = Card("terms", Lang.Tr("Terms"), x, y, num);
 		ModeButton(parent, "rivals", 20f, 54f, Lang.Tr("Rivals"), !broker, delegate
 		{
@@ -456,7 +492,20 @@ internal static class VersusRequestWindow
 		{
 			SetBroker(value: true);
 		});
-		countText = TermRow(parent, "count", Lang.Tr("How many"), 106f, delegate
+		if (flag)
+		{
+			TextMeshProUGUI textMeshProUGUI2 = NewText(parent, "grade_label", 20f, 106f, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);
+			textMeshProUGUI2.text = Lang.Tr("Water");
+			for (int i = 0; i < VersusRequests.Grades; i++)
+			{
+				int which = i;
+				ModeButton(parent, "grade_" + i, 20f + (float)i * 111f, 132f, 100f, VersusRequests.GradeName(i), grade == i, delegate
+				{
+					SetGrade(which);
+				});
+			}
+		}
+		countText = TermRow(parent, "count", Lang.Tr("How many"), 106f + num2, delegate
 		{
 			SetCount(count - 1);
 		}, delegate
@@ -465,20 +514,20 @@ internal static class VersusRequestWindow
 		});
 		if (broker)
 		{
-			TextMeshProUGUI textMeshProUGUI = NewText(parent, "price_label", 20f, 182f, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);
+			TextMeshProUGUI textMeshProUGUI = NewText(parent, "price_label", 20f, 182f + num2, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);
 			textMeshProUGUI.text = Lang.Tr("The broker's price");
-			priceText = NewText(parent, "price_value", 81f, 208f, 200f, 44f, FontLoader.FontRole.Noto_Sans, 22f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.Center, wrap: false);
+			priceText = NewText(parent, "price_value", 81f, 208f + num2, 200f, 44f, FontLoader.FontRole.Noto_Sans, 22f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.Center, wrap: false);
 			WildNetworkUI.AutoSize(priceText, 12f);
 			return num;
 		}
-		offerText = TermRow(parent, "offer", Lang.Tr("Offer"), 182f, delegate
+		offerText = TermRow(parent, "offer", Lang.Tr("Offer"), 182f + num2, delegate
 		{
 			SetPercent(percent - PercentStep);
 		}, delegate
 		{
 			SetPercent(percent + PercentStep);
 		});
-		daysText = TermRow(parent, "days", Lang.Tr("Days"), 258f, delegate
+		daysText = TermRow(parent, "days", Lang.Tr("Days"), 258f + num2, delegate
 		{
 			SetDays(days - 1);
 		}, delegate
@@ -491,7 +540,12 @@ internal static class VersusRequestWindow
 	/// A tab plate as a button; the chosen one is pressed and off, as the window's tabs are.
 	private static void ModeButton(RectTransform parent, string name, float x, float y, string label, bool chosen, Action onClick)
 	{
-		RectTransform rectTransform = NewRect(parent, "mode_" + name, x, y, 155f, 40f);
+		ModeButton(parent, name, x, y, 155f, label, chosen, onClick);
+	}
+
+	private static void ModeButton(RectTransform parent, string name, float x, float y, float width, string label, bool chosen, Action onClick)
+	{
+		RectTransform rectTransform = NewRect(parent, "mode_" + name, x, y, width, 40f);
 		Image image = rectTransform.gameObject.AddComponent<Image>();
 		WildNetworkUI.ApplySprite(image, frame.tabNormal, Color.white);
 		image.raycastTarget = true;
@@ -513,7 +567,7 @@ internal static class VersusRequestWindow
 			}
 			onClick();
 		});
-		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "label", 0f, 0f, 155f, 40f, FontLoader.FontRole.Lubrifont, 20f, WildNetworkStyle.TAB_TEXT, TextAlignmentOptions.Center, wrap: false);
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "label", 4f, 0f, width - 8f, 40f, FontLoader.FontRole.Lubrifont, 20f, WildNetworkStyle.TAB_TEXT, TextAlignmentOptions.Center, wrap: false);
 		textMeshProUGUI.fontStyle = FontStyles.UpperCase;
 		textMeshProUGUI.text = label;
 		WildNetworkUI.AutoSize(textMeshProUGUI, 12f);
@@ -781,9 +835,9 @@ internal static class VersusRequestWindow
 		frame.infoDescription.text = Lang.Trf("You offer {0} ({1}% of its value) for {2} day(s). The host holds the offer and pays it to the first rival who delivers; the goods come to your counter, hot ones still hot. The tax of {3} ({4}% of the offer per day, at least {5}) is not returned. If nobody delivers, the offer comes back.", offer.ToString(CultureInfo.InvariantCulture), percent.ToString(CultureInfo.InvariantCulture), days.ToString(CultureInfo.InvariantCulture), tax.ToString(CultureInfo.InvariantCulture), VersusRequests.TaxPercentPerDay.ToString(CultureInfo.InvariantCulture), VersusRequests.MinTax.ToString(CultureInfo.InvariantCulture));
 		if (kind.Water)
 		{
-			frame.infoDescription.text = Lang.Trf("Only full or almost full bottles of {0} or better, labelled as what they hold, fill it.", WaterFeatureHelper.GetWaterDisplayName(WaterFeatureHelper.BASE_WATER_PURITY)) + " " + frame.infoDescription.text;
+			frame.infoDescription.text = Lang.Trf("Only full or almost full bottles of {0} or better, labelled as what they hold, fill it.", VersusRequests.GradeName(Grade)) + " " + frame.infoDescription.text;
 		}
-		string text = VersusRequests.LocalRefusal(selectedId, count, offer, days);
+		string text = VersusRequests.LocalRefusal(selectedId, count, offer, days, Grade);
 		Line(frame.infoCooldown, Lang.Trf("Tax {0} + offer {1}", tax.ToString(CultureInfo.InvariantCulture), offer.ToString(CultureInfo.InvariantCulture)), WildNetworkStyle.INFO_COOLDOWN);
 		Line(frame.infoMessage, text ?? "", WildNetworkStyle.INFO_WARNING);
 		frame.useButton.gameObject.SetActive(true);
@@ -805,7 +859,7 @@ internal static class VersusRequestWindow
 		{
 			frame.infoDescription.text = frame.infoDescription.text + " " + Lang.Tr("The broker's price rises with each order this week.");
 		}
-		string text = VersusRequests.LocalBrokerRefusal(selectedId, count);
+		string text = VersusRequests.LocalBrokerRefusal(selectedId, count, Grade);
 		Line(frame.infoCooldown, Lang.Tr("Arrives tomorrow morning"), WildNetworkStyle.INFO_COOLDOWN);
 		Line(frame.infoMessage, text ?? "", WildNetworkStyle.INFO_WARNING);
 		frame.useButton.gameObject.SetActive(true);

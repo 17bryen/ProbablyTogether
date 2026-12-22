@@ -44,6 +44,9 @@ public sealed class VsRequest
 
 	public string itemName = "";
 
+	/// A water kind's grade (VersusRequests.GradePurity); 0, Basewater, for every other kind and older records.
+	public int grade;
+
 	public int count = 1;
 
 	public int offer;
@@ -94,6 +97,8 @@ public sealed class MsgVsReqPost
 
 	public string item = "";
 
+	public int grade;
+
 	public int count;
 
 	public int offer;
@@ -137,6 +142,8 @@ public sealed class MsgVsReqEntry
 
 	public string itemName = "";
 
+	public int grade;
+
 	public int count;
 
 	public int offer;
@@ -169,6 +176,9 @@ public sealed class MsgVsReqList
 	public int brokerWeek;
 
 	public List<MsgVsReqUses> broker = new List<MsgVsReqUses>();
+
+	/// The trades (StartType names) some shop of the run supplies, its own or opened through Joe Wild.
+	public List<string> held = new List<string>();
 }
 
 public sealed class MsgVsReqUses
@@ -237,6 +247,8 @@ public sealed class MsgVsReqDeliver
 
 	public string itemName = "";
 
+	public int grade;
+
 	public int count;
 
 	public int amount;
@@ -261,8 +273,10 @@ internal sealed class VsReqKind
 
 	public Sprite Icon;
 
-	/// A liquid container: asked for, priced and filled full of clean water.
+	/// A liquid container: asked for, priced and filled full of water of Grade or better.
 	public bool Water;
+
+	public int Grade;
 }
 
 /// Versus: requests between rival shops on the game's own marketplace board (the shop's PC). A player posts a request
@@ -458,6 +472,7 @@ public static class VersusRequests
 		lastLobbyDay = -1;
 		brokerUses = 0;
 		brokerWeek = -1;
+		heldTrades = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		if (Net.LinkServer)
 		{
 			LoadHost();
@@ -466,13 +481,52 @@ public static class VersusRequests
 
 	// ---- Item kinds
 
+	/// Grades of water a request may ask for: Basewater, High Quality, Pure.
+	internal const int Grades = 3;
+
+	/// Each grade's lowest purity and the game's water index for it.
+	private static readonly int[] gradePurity = new int[3] { WaterFeatureHelper.BASE_WATER_PURITY, WaterFeatureHelper.HIGH_QUALITY_WATER_PURITY, WaterFeatureHelper.PURE_WATER_PURITY };
+
+	private static readonly int[] gradeIndex = new int[3] { WaterFeatureHelper.BASE_WATER_INDEX, WaterFeatureHelper.HIGH_QUALITY_WATER_INDEX, WaterFeatureHelper.PURE_WATER_INDEX };
+
+	internal static bool ValidGrade(int grade)
+	{
+		return grade >= 0 && grade < Grades;
+	}
+
+	internal static int GradePurity(int grade)
+	{
+		return gradePurity[ValidGrade(grade) ? grade : 0];
+	}
+
+	/// The game's own name of a grade's water.
+	internal static string GradeName(int grade)
+	{
+		return WaterFeatureHelper.GetWaterDisplayName(GradePurity(grade));
+	}
+
 	internal static VsReqKind KindOf(string id)
 	{
-		if (string.IsNullOrEmpty(id))
+		return KindOf(id, 0);
+	}
+
+	/// The kind as asked for at a grade; null for a grade other than 0 of a kind that holds no water.
+	internal static VsReqKind KindOf(string id, int grade)
+	{
+		if (string.IsNullOrEmpty(id) || !ValidGrade(grade))
 		{
 			return null;
 		}
-		if (kinds.TryGetValue(id, out var value))
+		if (grade > 0)
+		{
+			VsReqKind vsReqKind = KindOf(id, 0);
+			if (vsReqKind == null || !vsReqKind.Water)
+			{
+				return null;
+			}
+		}
+		string key = (grade == 0) ? id : (id + "@" + grade.ToString(CultureInfo.InvariantCulture));
+		if (kinds.TryGetValue(key, out var value))
 		{
 			return value;
 		}
@@ -480,7 +534,7 @@ public static class VersusRequests
 		UnityEngine.Random.State state = UnityEngine.Random.state;
 		try
 		{
-			return MakeKind(id);
+			return MakeKind(id, grade, key);
 		}
 		finally
 		{
@@ -488,7 +542,7 @@ public static class VersusRequests
 		}
 	}
 
-	private static VsReqKind MakeKind(string id)
+	private static VsReqKind MakeKind(string id, int grade, string key)
 	{
 		VsReqKind value;
 		GameItem gameItem = null;
@@ -506,7 +560,8 @@ public static class VersusRequests
 		}
 		value = new VsReqKind
 		{
-			Id = id
+			Id = id,
+			Grade = grade
 		};
 		try
 		{
@@ -514,12 +569,12 @@ public static class VersusRequests
 			value.Value = (int)Math.Max(0L, Math.Min(100000L, gameItem.unitValue));
 			if (IsWaterKind(gameItem))
 			{
-				// A bottle is worth its water: the reference copy is filled with the game's Basewater at its lowest
-				// purity, and priced with its bottle and no events.
+				// A bottle is worth its water: the reference copy is filled with the grade's water at its lowest purity,
+				// and priced with its bottle and no events.
 				value.Water = true;
-				WaterHelper.AddWater(gameItem, WaterFeatureHelper.BASE_WATER_INDEX, -1, useRange: true, WaterFeatureHelper.BASE_WATER_PURITY, WaterFeatureHelper.BASE_WATER_PURITY);
+				FillAtGrade(gameItem, grade);
 				value.Value = (int)Math.Max(0L, Math.Min(100000L, gameItem.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: false, forceMarkup: false, 0L)));
-				value.Name = Lang.Trf("{0}, full of {1} or better", value.Name, WaterFeatureHelper.GetWaterDisplayName(WaterFeatureHelper.BASE_WATER_PURITY));
+				value.Name = Lang.Trf("{0}, full of {1} or better", value.Name, GradeName(grade));
 				Log.Info("versus: the item kind " + id + " is asked for full of water: " + WaterHelper.GetTotalVolume(gameItem) / 1000 + " ml at purity " + WaterHelper.GetWaterPurity(gameItem) + " is worth " + value.Value);
 			}
 			value.Why = Disallowed(gameItem);
@@ -553,8 +608,15 @@ public static class VersusRequests
 			{
 			}
 		}
-		kinds[id] = value;
+		kinds[key] = value;
 		return value;
+	}
+
+	/// Fills a liquid container with the grade's water at the grade's lowest purity.
+	internal static void FillAtGrade(GameItem item, int grade)
+	{
+		int num = GradePurity(grade);
+		WaterHelper.AddWater(item, gradeIndex[ValidGrade(grade) ? grade : 0], -1, useRange: true, num, num);
 	}
 
 	/// Why a request may not ask for this item, or null: no machines, containers or documents.
@@ -582,9 +644,14 @@ public static class VersusRequests
 		return item != null && item.IsTag(WaterHelper.LIQUID_CONTAINER_TAG) && !item.IsTag("WINE_CONTAINER_TAG");
 	}
 
-	/// Why this liquid container does not fill a request for water, or null: it must be full or almost full by the game's
-	/// own measure, of Basewater or better, labelled as what it is.
 	internal static string NotFullOfWater(GameItem item)
+	{
+		return NotFullOfWater(item, 0);
+	}
+
+	/// Why this liquid container does not fill a request for water of a grade, or null: it must be full or almost full by
+	/// the game's own measure, of the grade's lowest purity or better, labelled as what it is.
+	internal static string NotFullOfWater(GameItem item, int grade)
 	{
 		if (!IsWaterKind(item) || item.IsTag("CHEMICAL_PRODUCT_TAG"))
 		{
@@ -596,9 +663,9 @@ public static class VersusRequests
 			return "not full (" + text + ")";
 		}
 		int waterPurity = WaterHelper.GetWaterPurity(item);
-		if (waterPurity < WaterFeatureHelper.BASE_WATER_PURITY)
+		if (waterPurity < GradePurity(grade))
 		{
-			return "not clean (purity " + waterPurity + ")";
+			return "below the grade (purity " + waterPurity + ", wanted " + GradePurity(grade) + ")";
 		}
 		ItemFeature itemFeature = item.FindItemFeatureByCategory("CATEGORY_WATER_PURITY");
 		if (itemFeature == null || itemFeature.isDisabled)
@@ -613,11 +680,23 @@ public static class VersusRequests
 		return null;
 	}
 
-	/// The game's check for a rival's request or a faction order: a water kind takes only bottles full of clean water.
+	/// The game's check for a rival's request or a faction order: a water kind takes only bottles full of its grade.
 	internal static bool CanFill(StoreRequest r, GameItem item)
 	{
 		VsReqKind vsReqKind = KindOf(r.requiredItem);
-		return vsReqKind == null || !vsReqKind.Water || NotFullOfWater(item) == null;
+		return vsReqKind == null || !vsReqKind.Water || NotFullOfWater(item, GradeOf(r)) == null;
+	}
+
+	/// The grade of the run's request behind this board card; 0 for any other.
+	internal static int GradeOf(StoreRequest r)
+	{
+		if (!IsRival(r))
+		{
+			return 0;
+		}
+		string id = r.id.Substring(IdPrefix.Length);
+		MsgVsReqEntry msgVsReqEntry = list.FirstOrDefault((MsgVsReqEntry e) => e.id == id) ?? orders.FirstOrDefault((MsgVsReqEntry e) => e.id == id);
+		return (msgVsReqEntry != null && ValidGrade(msgVsReqEntry.grade)) ? msgVsReqEntry.grade : 0;
 	}
 
 	/// Kinds of items this shop holds that a request may ask for, by name.
@@ -666,7 +745,7 @@ public static class VersusRequests
 	internal static List<VsReqKind> StationKindList(IEnumerable<VsReqKind> except, int max)
 	{
 		HashSet<string> hashSet = new HashSet<string>(except.Select((VsReqKind k) => k.Id), StringComparer.Ordinal);
-		return StationKinds.Where((string id) => !hashSet.Contains(id)).Select(KindOf).Where((VsReqKind k) => k != null && k.Allowed).Take(max).ToList();
+		return StationKinds.Where((string id) => !hashSet.Contains(id)).Select((string id) => KindOf(id)).Where((VsReqKind k) => k != null && k.Allowed).Take(max).ToList();
 	}
 
 	// ---- Every item kind, for the window's search
@@ -827,11 +906,15 @@ public static class VersusRequests
 	/// Kinds no request may ask for, set by hand.
 	internal static readonly HashSet<string> Blacklist = new HashSet<string>(StringComparer.Ordinal);
 
-	/// Every printer chip is the Gunsmith's: a recipe of their printer, sold by their supplier or paid for gun orders.
+	/// Every printer chip but the glass ones is the Gunsmith's: a recipe of their printer, sold by their supplier, their
+	/// permits' and reloading's stock or paid for gun orders.
 	private const string ChipPrefix = "printer_chip_";
 
+	/// Chips the Inventor sells to any shop with a printer, which Joe Wild's Jackson and Winemaker give everyone.
+	private static readonly HashSet<string> openChips = new HashSet<string>(StringComparer.Ordinal) { "printer_chip_empty_beer_bottle", "printer_chip_wine_bottle" };
+
 	/// Kinds only one trade brings into the game (by the game's 1.0.1.5 code: made only by its machines or harvests,
-	/// or sold only by its own supplier or kit). A kind sold or dropped anywhere else is nobody's.
+	/// or sold only by its own supplier, kit or trade-group upgrades). A kind sold or dropped anywhere else is nobody's.
 	private static readonly Dictionary<string, string> tradeKinds = new Dictionary<string, string>(StringComparer.Ordinal)
 	{
 		{ "printer_module_metal", "GUNSMITH" },
@@ -841,12 +924,51 @@ public static class VersusRequests
 		{ "heavy_handmade_pistol_frame", "GUNSMITH" },
 		{ "stinger_smg_frame", "GUNSMITH" },
 		{ "decker_smg_frame", "GUNSMITH" },
+		{ "used_casing_22", "GUNSMITH" },
+		{ "used_casing_10", "GUNSMITH" },
+		{ "ammo_display", "GUNSMITH" },
+		{ "grip_gel", "GUNSMITH" },
+		{ "internal_springs", "GUNSMITH" },
+		{ "internal_springs_improved", "GUNSMITH" },
+		{ "match_barrel", "GUNSMITH" },
+		{ "pistol_switch", "GUNSMITH" },
+		{ "trigger_group", "GUNSMITH" },
+		{ "laser_toy", "GUNSMITH" },
+		{ "rds_makeshift", "GUNSMITH" },
+		{ "mag_22", "GUNSMITH" },
+		{ "mag_22_high", "GUNSMITH" },
+		{ "mag_22_ext", "GUNSMITH" },
+		{ "double_barrel_stock", "GUNSMITH" },
+		{ "double_barrel_pistol_grip", "GUNSMITH" },
 		{ "nightmare_dust", "DRUG_DEALER" },
 		{ "evaporator_module_solvent_recovery", "DRUG_DEALER" },
+		{ "chem_scanner", "DRUG_DEALER" },
+		{ "chem_module", "DRUG_DEALER" },
+		{ "1ml_dropper", "DRUG_DEALER" },
+		{ "5ml_dropper", "DRUG_DEALER" },
+		{ "25ml_cylinder", "DRUG_DEALER" },
+		{ "100ml_cylinder", "DRUG_DEALER" },
+		{ "pipette", "DRUG_DEALER" },
 		{ "fillerweed", "FARMER" },
 		{ "kotton_fiber", "FARMER" },
 		{ "meal_cap", "FARMER" },
 		{ "hydroreed_filter", "FARMER" },
+		{ "plant_analyser", "FARMER" },
+		{ "farm_module_nutrifruit", "FARMER" },
+		{ "farm_module_dream_cap", "FARMER" },
+		{ "farm_module_kotton_loom", "FARMER" },
+		{ "farm_module_nightmare_cap", "FARMER" },
+		{ "farm_module_fillerweed_production", "FARMER" },
+		{ "farm_module_hydroreed_filter", "FARMER" },
+		{ "farm_module_smuggler", "FARMER" },
+		{ "dream_cap_seed", "FARMER" },
+		{ "fillerweed_seed", "FARMER" },
+		{ "bloomberry_seed", "FARMER" },
+		{ "plant_dna_disk", "FARMER" },
+		{ "dna_manipulator_module_stabilizer", "FARMER" },
+		{ "dna_manipulator_module_positive_filter", "FARMER" },
+		{ "dna_manipulator_module_negative_filter", "FARMER" },
+		{ "dna_manipulator_module_precision", "FARMER" },
 		{ "serum_red", "RANCHER" },
 		{ "serum_green", "RANCHER" },
 		{ "feces_small", "RANCHER" },
@@ -861,6 +983,15 @@ public static class VersusRequests
 		{ "fish_scrap", "AQUAFARMER" },
 		{ "caviar", "AQUAFARMER" },
 		{ "sturgeon_roe", "AQUAFARMER" },
+		{ "industrial_fish_feed", "AQUAFARMER" },
+		{ "gutterflow_pellet", "AQUAFARMER" },
+		{ "tilapia", "AQUAFARMER" },
+		{ "tilapia_roe", "AQUAFARMER" },
+		{ "tilapia_fry", "AQUAFARMER" },
+		{ "eel", "AQUAFARMER" },
+		{ "electric_eel", "AQUAFARMER" },
+		{ "sturgeon", "AQUAFARMER" },
+		{ "tilapia_skin_graft", "AQUAFARMER" },
 		{ "rm_screw_set", "SCAV" },
 		{ "rm_access_panel", "SCAV" },
 		{ "rm_access_panel_small", "SCAV" },
@@ -870,6 +1001,20 @@ public static class VersusRequests
 		{ "rm_reinforced_panel", "SCAV" },
 		{ "rm_anti_tamper_powered", "SCAV" }
 	};
+
+	/// Each trade's own Specialist group (SpecialistHelper.UpgradeGroups): a shop that opened it gets the trade's supply.
+	private static readonly Dictionary<string, string> tradeGroups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+	{
+		{ "GUNSMITH", SpecialistHelper.GROUP_GUNSMITH },
+		{ "DRUG_DEALER", SpecialistHelper.GROUP_CHEMIST },
+		{ "FARMER", SpecialistHelper.GROUP_FARMER },
+		{ "RANCHER", SpecialistHelper.GROUP_RANCHER },
+		{ "AQUAFARMER", SpecialistHelper.GROUP_AQUACULTURE },
+		{ "SCAV", SpecialistHelper.GROUP_JUNKER }
+	};
+
+	/// The host's trades held in the run, as its last list said.
+	private static HashSet<string> heldTrades = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 	internal static IEnumerable<string> TradeKinds => tradeKinds.Keys;
 
@@ -884,22 +1029,45 @@ public static class VersusRequests
 		{
 			return value;
 		}
-		return id.StartsWith(ChipPrefix, StringComparison.Ordinal) ? "GUNSMITH" : null;
+		return (id.StartsWith(ChipPrefix, StringComparison.Ordinal) && !openChips.Contains(id)) ? "GUNSMITH" : null;
 	}
 
-	/// Some shop of the run that is still in it has this trade; this copy's own shop counts.
+	/// Some shop of the run that is still in it supplies this trade: it is the shop's own, or the shop opened the trade's
+	/// Specialist group through Joe Wild. This copy's own shop counts; a client takes the others' from the host's list.
 	internal static bool TradeHeld(string trade)
 	{
 		if (string.IsNullOrEmpty(trade))
 		{
 			return true;
 		}
+		string group = tradeGroups.TryGetValue(trade, out var value) ? value : null;
 		PlayerStore store = Game.Store;
-		if (!Net.LinkServer && store != null && Versus.ShopUp && string.Equals(store.startType.ToString(), trade, StringComparison.OrdinalIgnoreCase))
+		if (store != null && Versus.ShopUp)
+		{
+			if (!Net.LinkServer && string.Equals(store.startType.ToString(), trade, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+			if (group != null && VersusOrders.LocalGroups().Contains(group))
+			{
+				return true;
+			}
+		}
+		if (Versus.RunRows.Any((VsRow r) => r != null && !r.retired && string.Equals(r.spec, trade, StringComparison.OrdinalIgnoreCase)))
 		{
 			return true;
 		}
-		return Versus.RunRows.Any((VsRow r) => r != null && !r.retired && string.Equals(r.spec, trade, StringComparison.OrdinalIgnoreCase));
+		if (Net.LinkServer)
+		{
+			return group != null && VersusOrders.ShopGroups().Any((KeyValuePair<string, HashSet<string>> s) => s.Value.Contains(group));
+		}
+		return heldTrades.Contains(trade);
+	}
+
+	/// Host: the trades some shop of the run supplies, for the copies' own checks.
+	private static List<string> HeldTrades()
+	{
+		return tradeGroups.Keys.Where(TradeHeld).ToList();
 	}
 
 	/// Why nobody may ask for this kind in this run, or null: it is set by hand, or its trade is nobody's here.
@@ -975,14 +1143,14 @@ public static class VersusRequests
 	internal static IEnumerable<MsgVsReqEntry> Mine => list.Where((MsgVsReqEntry e) => e.player == Net.LocalPlayer);
 
 	/// Why this copy cannot post the request now, or null. The host checks again.
-	internal static string LocalRefusal(string item, int count, int offer, int days)
+	internal static string LocalRefusal(string item, int count, int offer, int days, int grade = 0)
 	{
-		string text = BaseRefusal(item, count);
+		string text = BaseRefusal(item, count, grade);
 		if (text != null)
 		{
 			return text;
 		}
-		VsReqKind vsReqKind = KindOf(item);
+		VsReqKind vsReqKind = KindOf(item, grade);
 		if (days < MinDays || days > MaxDays)
 		{
 			return Lang.Trf("A request lasts {0} to {1} days.", MinDays.ToString(CultureInfo.InvariantCulture), MaxDays.ToString(CultureInfo.InvariantCulture));
@@ -1005,14 +1173,14 @@ public static class VersusRequests
 	}
 
 	/// Why this copy cannot order from the broker now, or null. The host checks again.
-	internal static string LocalBrokerRefusal(string item, int count)
+	internal static string LocalBrokerRefusal(string item, int count, int grade = 0)
 	{
-		string text = BaseRefusal(item, count);
+		string text = BaseRefusal(item, count, grade);
 		if (text != null)
 		{
 			return text;
 		}
-		int num = BrokerPriceNow(KindOf(item), count);
+		int num = BrokerPriceNow(KindOf(item, grade), count);
 		PlayerStore store = Game.Store;
 		if (store.playerCash < num)
 		{
@@ -1022,7 +1190,7 @@ public static class VersusRequests
 	}
 
 	/// What a request and a broker's order both need: the run, the shop, the upgrade, an allowed kind and a count.
-	private static string BaseRefusal(string item, int count)
+	private static string BaseRefusal(string item, int count, int grade)
 	{
 		if (!Net.Versus || Versus.Rules == null)
 		{
@@ -1041,7 +1209,7 @@ public static class VersusRequests
 		{
 			return Lang.Tr("Needs Joe Wild's Marketplace Requests.");
 		}
-		VsReqKind vsReqKind = KindOf(item);
+		VsReqKind vsReqKind = KindOf(item, grade);
 		if (vsReqKind == null)
 		{
 			return Lang.Tr("Pick an item.");
@@ -1063,10 +1231,10 @@ public static class VersusRequests
 	}
 
 	/// Posts a request: the tax and the offer are paid now; the host's refusal pays both back.
-	internal static string Post(string item, int count, int offer, int days)
+	internal static string Post(string item, int count, int offer, int days, int grade = 0)
 	{
 		EnsureRun();
-		string text = LocalRefusal(item, count, offer, days);
+		string text = LocalRefusal(item, count, offer, days, grade);
 		if (text != null)
 		{
 			LastAnswer = text;
@@ -1079,6 +1247,7 @@ public static class VersusRequests
 		{
 			nonce = ++nonce,
 			item = item,
+			grade = grade,
 			count = count,
 			offer = offer,
 			tax = num,
@@ -1092,7 +1261,7 @@ public static class VersusRequests
 	}
 
 	/// Bots only: sends a request past this copy's own checks, so the host's are tried; paid and paid back as Post.
-	internal static void PostUnchecked(string item, int count, int offer, int days)
+	internal static void PostUnchecked(string item, int count, int offer, int days, int grade = 0)
 	{
 		EnsureRun();
 		PlayerStore store = Game.Store;
@@ -1102,6 +1271,7 @@ public static class VersusRequests
 		{
 			nonce = ++nonce,
 			item = item,
+			grade = grade,
 			count = count,
 			offer = offer,
 			tax = num,
@@ -1114,23 +1284,24 @@ public static class VersusRequests
 	}
 
 	/// Orders from the broker: the price is paid now and not returned; the host's refusal pays it back.
-	internal static string OrderFromBroker(string item, int count)
+	internal static string OrderFromBroker(string item, int count, int grade = 0)
 	{
 		EnsureRun();
-		string text = LocalBrokerRefusal(item, count);
+		string text = LocalBrokerRefusal(item, count, grade);
 		if (text != null)
 		{
 			LastAnswer = text;
 			return text;
 		}
 		PlayerStore store = Game.Store;
-		int num = BrokerPriceNow(KindOf(item), count);
+		int num = BrokerPriceNow(KindOf(item, grade), count);
 		store.playerCash -= num;
 		MsgVsReqPost msgVsReqPost = new MsgVsReqPost
 		{
 			nonce = ++nonce,
 			broker = true,
 			item = item,
+			grade = grade,
 			count = count,
 			offer = num
 		};
@@ -1150,7 +1321,7 @@ public static class VersusRequests
 		}
 		pending.Remove(m.nonce);
 		PlayerStore store = Game.Store;
-		VsReqKind vsReqKind = KindOf(value.item);
+		VsReqKind vsReqKind = KindOf(value.item, value.grade);
 		string text = vsReqKind?.Name ?? value.item;
 		if (value.broker)
 		{
@@ -1256,6 +1427,7 @@ public static class VersusRequests
 			name = q.name,
 			item = q.item,
 			itemName = q.itemName,
+			grade = q.grade,
 			count = q.count,
 			offer = q.offer,
 			left = Math.Max(1, q.expires - lobbyDay),
@@ -1275,7 +1447,8 @@ public static class VersusRequests
 			{
 				player = r.player,
 				uses = BrokerUsesOf(r.player)
-			}).Where((MsgVsReqUses u) => u.uses > 0).ToList()
+			}).Where((MsgVsReqUses u) => u.uses > 0).ToList(),
+			held = HeldTrades()
 		};
 	}
 
@@ -1421,7 +1594,7 @@ public static class VersusRequests
 			return;
 		}
 		VsRow vsRow = Versus.Row(from);
-		VsReqKind vsReqKind = KindOf(m.item);
+		VsReqKind vsReqKind = KindOf(m.item, m.grade);
 		string text = null;
 		if (Versus.Ended)
 		{
@@ -1433,7 +1606,7 @@ public static class VersusRequests
 		}
 		else if (vsReqKind == null)
 		{
-			text = "no such item";
+			text = (KindOf(m.item) != null) ? "no such grade of water" : "no such item";
 		}
 		else if (!vsReqKind.Allowed)
 		{
@@ -1484,6 +1657,7 @@ public static class VersusRequests
 			steam = vsRow.steam,
 			item = m.item,
 			itemName = vsReqKind.Name,
+			grade = m.grade,
 			count = m.count,
 			offer = m.offer,
 			tax = m.tax,
@@ -1513,7 +1687,7 @@ public static class VersusRequests
 	private static void ServerBroker(int from, MsgVsReqPost m)
 	{
 		VsRow vsRow = Versus.Row(from);
-		VsReqKind vsReqKind = KindOf(m.item);
+		VsReqKind vsReqKind = KindOf(m.item, m.grade);
 		int num = BrokerUsesOf(from);
 		string text = null;
 		if (Versus.Ended)
@@ -1526,7 +1700,7 @@ public static class VersusRequests
 		}
 		else if (vsReqKind == null)
 		{
-			text = "no such item";
+			text = (KindOf(m.item) != null) ? "no such grade of water" : "no such item";
 		}
 		else if (!vsReqKind.Allowed)
 		{
@@ -1569,6 +1743,7 @@ public static class VersusRequests
 			steam = vsRow.steam,
 			item = m.item,
 			itemName = vsReqKind.Name,
+			grade = m.grade,
 			count = m.count,
 			offer = m.offer,
 			lobbyDay = lobbyDay,
@@ -1629,6 +1804,7 @@ public static class VersusRequests
 			what = q.broker ? "broker" : (flag ? "items" : "refund"),
 			item = q.item,
 			itemName = q.itemName,
+			grade = q.grade,
 			count = q.count,
 			amount = (flag || q.broker) ? 0 : q.offer,
 			from = q.filler,
@@ -1815,6 +1991,7 @@ public static class VersusRequests
 		orders = msgVsReqList.orders ?? new List<MsgVsReqEntry>();
 		brokerWeek = msgVsReqList.brokerWeek;
 		brokerUses = (msgVsReqList.broker ?? new List<MsgVsReqUses>()).FirstOrDefault((MsgVsReqUses u) => u.player == Net.LocalPlayer)?.uses ?? 0;
+		heldTrades = new HashSet<string>(msgVsReqList.held ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
 		foreach (string item in filling.ToList())
 		{
 			if (!list.Any((MsgVsReqEntry e) => e.id == item) && !orders.Any((MsgVsReqEntry e) => e.id == item))
@@ -1851,7 +2028,7 @@ public static class VersusRequests
 	private static StoreRequest ToStoreRequest(MsgVsReqEntry e)
 	{
 		StoreRequest storeRequest = NewStoreRequest(e);
-		VsReqKind vsReqKind = KindOf(e.item);
+		VsReqKind vsReqKind = KindOf(e.item, e.grade);
 		if (vsReqKind != null && vsReqKind.Water)
 		{
 			// The card names what fills it: full bottles of clean water.
@@ -1883,7 +2060,7 @@ public static class VersusRequests
 		return new StoreRequest
 		{
 			id = IdPrefix + e.id,
-			title = KindOf(e.item)?.Name ?? (string.IsNullOrEmpty(e.itemName) ? e.item : e.itemName),
+			title = KindOf(e.item, e.grade)?.Name ?? (string.IsNullOrEmpty(e.itemName) ? e.item : e.itemName),
 			description = Lang.Trf("A rival shop wants this. The host holds {0}'s offer and pays it to the first shop that delivers.", Who(e.name)),
 			factionId = "",
 			requesterName = Who(e.name),
@@ -2044,7 +2221,7 @@ public static class VersusRequests
 	{
 		string text = r.requiredItemCount.ToString(CultureInfo.InvariantCulture);
 		VsReqKind vsReqKind = KindOf(r.requiredItem);
-		return (vsReqKind != null && vsReqKind.Water) ? Lang.Trf("You need {0} of them, full of {1} or better and labelled as what they hold.", text, WaterFeatureHelper.GetWaterDisplayName(WaterFeatureHelper.BASE_WATER_PURITY)) : Lang.Trf("You need {0} of them.", text);
+		return (vsReqKind != null && vsReqKind.Water) ? Lang.Trf("You need {0} of them, full of {1} or better and labelled as what they hold.", text, GradeName(GradeOf(r))) : Lang.Trf("You need {0} of them.", text);
 	}
 
 	/// After the game took the items and paid the reward: the host is told, and holds the items for the requester.
@@ -2309,10 +2486,11 @@ public static class VersusRequests
 	}
 
 	/// A broker's order on this copy's counter: fresh items of the kind, owned, not stolen; a water kind full of the
-	/// Basewater KindOf prices it with. One that does not fit pays its value instead.
+	/// grade's water KindOf prices it with. One that does not fit pays its value instead.
 	private static void BrokerGoods(PlayerStore ps, MsgVsReqDeliver m)
 	{
-		VsReqKind vsReqKind = KindOf(m.item);
+		int grade = ValidGrade(m.grade) ? m.grade : 0;
+		VsReqKind vsReqKind = KindOf(m.item, grade) ?? KindOf(m.item);
 		int num = vsReqKind?.Value ?? 0;
 		for (int i = 0; i < m.count; i++)
 		{
@@ -2328,7 +2506,7 @@ public static class VersusRequests
 				}
 				if (IsWaterKind(gameItem))
 				{
-					WaterHelper.AddWater(gameItem, WaterFeatureHelper.BASE_WATER_INDEX, -1, useRange: true, WaterFeatureHelper.BASE_WATER_PURITY, WaterFeatureHelper.BASE_WATER_PURITY);
+					FillAtGrade(gameItem, grade);
 				}
 				if (!ps.TryAddDirectSellingItemToTable(gameItem, isOwend: true, isStolen: false, ignorePerk: true, forcedHeat: 0))
 				{
