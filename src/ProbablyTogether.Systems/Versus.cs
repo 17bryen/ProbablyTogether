@@ -73,6 +73,12 @@ public sealed class VsRow
 	/// What the shop started with at full value (cash and items): the score counts from it.
 	public int start;
 
+	/// What the shop has paid for Joe Wild's network upgrades it holds.
+	public int invested;
+
+	/// The same when the run first counted it (-1: not yet); half of what is spent since adds to the score.
+	public int investedStart = -1;
+
 	/// The game holds the shop as owned outright.
 	public bool owned;
 
@@ -111,7 +117,7 @@ public sealed class VsRow
 	public List<VsShowItem> show = new List<VsShowItem>();
 
 	/// The score: cash, stock at half value and contraband at a quarter, less debt and the start.
-	public int Worth => cash + stock / 2 + contraband / 4 - debt - start;
+	public int Worth => cash + stock / 2 + contraband / 4 - debt - start + ((investedStart >= 0) ? (Math.Max(0, invested - investedStart) / 2) : 0);
 
 	public bool InSync
 	{
@@ -141,6 +147,8 @@ public sealed class MsgVsStatus
 	public int contraband;
 
 	public int start;
+
+	public int invested;
 
 	public bool owned;
 
@@ -1224,6 +1232,8 @@ public static class Versus
 			vsRow.stock = ((int?)item["stock"]) ?? vsRow.stock;
 			vsRow.contraband = ((int?)item["contraband"]) ?? vsRow.contraband;
 			vsRow.start = ((int?)item["start"]) ?? vsRow.start;
+			vsRow.invested = ((int?)item["invested"]) ?? vsRow.invested;
+			vsRow.investedStart = ((int?)item["investedStart"]) ?? -1;
 			vsRow.owned = ((bool?)item["owned"]) ?? false;
 			vsRow.retired = ((bool?)item["retired"]) ?? false;
 			vsRow.resets = ((int?)item["resets"]) ?? 0;
@@ -1468,6 +1478,8 @@ public static class Versus
 			value.resets++;
 			value.state = "starting";
 			value.start = 0;
+			value.invested = 0;
+			value.investedStart = -1;
 			value.cash = 0;
 			value.debt = 0;
 			value.stock = 0;
@@ -1785,6 +1797,7 @@ public static class Versus
 		}
 		ReadStock(msgVsStatus);
 		msgVsStatus.start = StartValue(msgVsStatus);
+		msgVsStatus.invested = Invested(store);
 		msgVsStatus.owned = store.IsPropertyPaid;
 		msgVsStatus.perks = (store.startingPerks ?? new List<StartingPerk>()).Where((StartingPerk p) => p != null).Select((StartingPerk p) => p.id).ToList();
 		TrackDayCash(store);
@@ -1856,6 +1869,29 @@ public static class Versus
 	private static string StartFile => runFolder + "/start.json";
 
 	/// The shop's start at full value, fixed the first time it is read and kept in the run's folder.
+	/// What the shop paid for the Joe Wild's network upgrades it holds, at their prices when bought.
+	private static int Invested(PlayerStore ps)
+	{
+		long num = 0L;
+		try
+		{
+			if (ps?.networkUpgrade != null)
+			{
+				foreach (NetworkUpgrade value in ps.networkUpgrade.Values)
+				{
+					if (value != null && value.IsUnlocked() && value.cost > 0)
+					{
+						num += value.cost;
+					}
+				}
+			}
+		}
+		catch
+		{
+		}
+		return (int)Math.Min(100000000L, num);
+	}
+
 	private static int StartValue(MsgVsStatus m)
 	{
 		if (startValue >= 0)
@@ -2093,6 +2129,11 @@ public static class Versus
 		value.contraband = Math.Max(0, m.contraband);
 		// The run's record of a shop's start stands; a copy that lost its own (a duplicated run) would count its whole shop.
 		value.start = (value.start > 0) ? value.start : Math.Max(0, m.start);
+		value.invested = Math.Max(0, m.invested);
+		if (value.investedStart < 0)
+		{
+			value.investedStart = value.invested;
+		}
 		if (m.owned && !value.owned)
 		{
 			Log.Info("versus: " + value.name + " owns their shop outright (day " + m.day + ")");
@@ -2629,7 +2670,7 @@ public static class Versus
 		{
 			JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
 			jObject["hires"] = VersusFixer.HiresRecord();
-			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.owned, r.retired, r.resets, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
+			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.invested, r.investedStart, r.owned, r.retired, r.resets, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
 			File.WriteAllText(runFolder + "/run.json", jObject.ToString());
 		}
 		catch (Exception ex)
