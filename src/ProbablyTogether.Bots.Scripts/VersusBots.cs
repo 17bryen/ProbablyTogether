@@ -170,6 +170,8 @@ public sealed class VersusC : VersusBotBase
 {
 	public override string Name => "vs-c";
 
+	private int unpaidCost;
+
 	public override float TimeoutSeconds => 600f;
 
 	protected override void Build()
@@ -177,8 +179,27 @@ public sealed class VersusC : VersusBotBase
 		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
 		SoloChecks();
 		SetCash(100);
+		Do("tick-a-service-the-cash-cannot-cover", delegate
+		{
+			StoreService janitorialService = StoreService.GetJanitorialService();
+			if (janitorialService == null)
+			{
+				return "no janitorial service";
+			}
+			janitorialService.unlocked = true;
+			janitorialService.isUsing = true;
+			unpaidCost = janitorialService.cost;
+			janitorialService.cost = 100000;
+			return "janitorial ticked at " + janitorialService.cost + ", cash " + DayNightBotBase.Ps.playerCash;
+		});
 		WaitFor("the-timer-ends-our-day", 240f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
 		Check("our-day-was-ended-for-us", () => Versus.NightsForced == 1, () => Where);
+		Check("the-night-skipped-what-the-cash-could-not-cover", () => Versus.ServicesSkipped >= 1 && !StoreService.GetJanitorialService().isUsing && DayNightBotBase.Ps.playerCash >= 0, () => "skipped " + Versus.ServicesSkipped + ", janitorial on " + StoreService.GetJanitorialService()?.isUsing + ", cash " + DayNightBotBase.Ps.playerCash);
+		Do("janitorial-back-to-its-price", delegate
+		{
+			StoreService.GetJanitorialService().cost = unpaidCost;
+			return "cost " + unpaidCost;
+		});
 		TimerCueChecks();
 		WaitFor("everyone-on-day-2", 120f, () => AllOnDay(2), () => Where);
 		CloseAndGoToBed("day2");
