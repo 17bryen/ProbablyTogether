@@ -672,7 +672,12 @@ internal static class HostMenu
 			}
 			else if (!string.IsNullOrEmpty(Args.Get("--br-ui-host-drawer")))
 			{
-				DrawerTest(text, Args.Get("--br-ui-host-drawer"));
+				int id = (text == "run") ? SaveUIManager.GetOrderedSlotIds().FirstOrDefault(HostRuns.Is) : int.Parse(text, CultureInfo.InvariantCulture);
+				if (!string.IsNullOrEmpty(Args.Get("--br-ui-host-copy")))
+				{
+					CopyRenameTest(id, Args.Get("--br-ui-host-copy"));
+				}
+				DrawerTest(id, Args.Get("--br-ui-host-drawer"));
 				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up") + " after the drawer's Load");
 				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
 				HostFlow.LobbyStart();
@@ -697,9 +702,54 @@ internal static class HostMenu
 
 	/// Headless test: --br-ui-host-drawer=credit:<n>|newest|oldest opens the drawer of shop <slot> (or of the Rival Shops run,
 	/// --br-ui-host-slot=run) on the list and presses Load on that earlier save.
-	private static void DrawerTest(string slot, string pick)
+	private static object BoundPlate(int id)
 	{
-		int id = (slot == "run") ? SaveUIManager.GetOrderedSlotIds().FirstOrDefault(HostRuns.Is) : int.Parse(slot, CultureInfo.InvariantCulture);
+		if (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("bound").GetValue() is System.Collections.IDictionary dictionary)
+		{
+			foreach (object value in dictionary.Values)
+			{
+				if (HarmonyLib.Traverse.Create(value).Field("slotId").GetValue() is int num && num == id)
+				{
+					return value;
+				}
+			}
+		}
+		return null;
+	}
+
+	/// Headless test: --br-ui-host-copy=<name> presses Duplicate on the shop, then renames the copy on its name:
+	/// a first click selects it, a second opens the game's name field.
+	private static void CopyRenameTest(int id, string name)
+	{
+		List<int> list = SaveUIManager.GetOrderedSlotIds().ToList();
+		HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "OnDuplicateClicked").Invoke(null, new object[1] { id });
+		int num = SaveUIManager.GetOrderedSlotIds().FirstOrDefault((int i) => !list.Contains(i));
+		object obj = BoundPlate(num);
+		Log.Info("ui: host flow test: Duplicate on " + id + " made " + num + " ('" + (SaveUIManager.GetPreview(num)?.GetDisplayName() ?? "?") + "')" + ((obj == null) ? "; its plate is NOT on the list" : ""));
+		if (obj == null)
+		{
+			return;
+		}
+		System.Reflection.MethodInfo methodInfo = HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "BeginRename");
+		methodInfo.Invoke(null, new object[1] { obj });
+		bool flag = HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("renamingPlate").GetValue() != null;
+		// Selecting rebuilds the list's plates: the second click lands on the new one.
+		obj = BoundPlate(num) ?? obj;
+		methodInfo.Invoke(null, new object[1] { obj });
+		TMP_InputField tMP_InputField = HarmonyLib.Traverse.Create(obj).Field("rename").GetValue() as TMP_InputField;
+		bool flag2 = HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("renamingPlate").GetValue() != null && (Object)(object)tMP_InputField != (Object)null;
+		Log.Info("ui: host flow test: the first click on the copy's name " + (flag ? "RENAMES" : "selects") + "; the second " + (flag2 ? "opens the name field" : "does NOT open the name field"));
+		if (!flag2)
+		{
+			return;
+		}
+		tMP_InputField.text = name;
+		HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "EndRename").Invoke(null, new object[1] { false });
+		Log.Info("ui: host flow test: the copy is now '" + (SaveUIManager.GetPreview(num)?.GetDisplayName() ?? "?") + "'");
+	}
+
+	private static void DrawerTest(int id, string pick)
+	{
 		object plate = null;
 		if (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("bound").GetValue() is System.Collections.IDictionary dictionary)
 		{

@@ -260,7 +260,7 @@ internal static class HostRuns
 			Transform transform2 = ((Object)(object)transform != (Object)null) ? transform.Find("Duplicate") : null;
 			if ((Object)(object)transform2 != (Object)null)
 			{
-				transform2.gameObject.SetActive(!flag && !HostSaves.InGame);
+				transform2.gameObject.SetActive(!HostSaves.InGame);
 			}
 			Transform transform4 = ((Object)(object)transform != (Object)null) ? transform.Find("Delete") : null;
 			if ((Object)(object)transform4 != (Object)null)
@@ -387,6 +387,144 @@ internal static class HostRuns
 		return true;
 	}
 
+	internal static int Duplicates;
+
+	internal static int Renames;
+
+	/// A plate the host clicked last: a second click on its name renames it.
+	private static int selected = -1;
+
+	/// The game's own copy name, as its Duplicate gives a save.
+	internal static string CopyName(string name)
+	{
+		return LocHelper.GetLocalizedOrDefault("MainMenu", "load_copy_name", "{0} (copy)", name);
+	}
+
+	/// Sets a field of the run's record and of every kept day's record, so a rollback keeps it.
+	private static void SetRunField(string folder, string key, string value)
+	{
+		List<string> list = new List<string> { folder + "/run.json" };
+		if (System.IO.Directory.Exists(folder + "/days"))
+		{
+			list.AddRange(System.IO.Directory.GetFiles(folder + "/days", "run.json", SearchOption.AllDirectories));
+		}
+		foreach (string item in list)
+		{
+			if (File.Exists(item))
+			{
+				JObject jObject = JObject.Parse(File.ReadAllText(item));
+				jObject[key] = value;
+				File.WriteAllText(item, jObject.ToString());
+			}
+		}
+	}
+
+	/// Duplicate on a run: the whole folder, its players' copies and kept days included, under a run id of its own.
+	/// True when the id is a run's.
+	internal static bool Duplicate(int id)
+	{
+		if (!Listing || !runs.TryGetValue(id, out var value))
+		{
+			return false;
+		}
+		NewGameUIElements.PlayClick();
+		try
+		{
+			string text = "vs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+			string text2 = text;
+			int num = 2;
+			while (System.IO.Directory.Exists(Base + "/" + text2))
+			{
+				text2 = text + "-" + num;
+				num++;
+			}
+			string text3 = Base + "/" + text2;
+			CopyTree(value.Folder, text3);
+			SetRunField(text3, "run", text2);
+			SetRunField(text3, "name", CopyName(Title(value)));
+			Duplicates++;
+			Log.Info("host: versus run '" + value.Name + "' duplicated as " + text3);
+			AccessTools.Method(typeof(LoadGameUI), "RebuildList")?.Invoke(null, null);
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: versus run '" + value.Name + "' could not be duplicated: " + ex.Message);
+			Say(LocHelper.GetLocalizedOrDefault("MainMenu", "load_duplicate_failed", "The save could not be copied."));
+		}
+		return true;
+	}
+
+	private static void CopyTree(string from, string to)
+	{
+		System.IO.Directory.CreateDirectory(to);
+		foreach (string file in System.IO.Directory.GetFiles(from))
+		{
+			File.Copy(file, to + "/" + Path.GetFileName(file));
+		}
+		foreach (string dir in System.IO.Directory.GetDirectories(from))
+		{
+			CopyTree(dir, to + "/" + Path.GetFileName(dir));
+		}
+	}
+
+	/// The run's new name goes into its record. True when the id is a run's.
+	internal static bool Rename(int id, string name)
+	{
+		if (!runs.TryGetValue(id, out var value))
+		{
+			return false;
+		}
+		string text = (name ?? "").Trim();
+		if (text.Length == 0)
+		{
+			return true;
+		}
+		try
+		{
+			SetRunField(value.Folder, "name", text);
+			value.Name = text;
+			Renames++;
+			Log.Info("host: versus run in " + value.Folder + " is now called '" + text + "'");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: the versus run's new name was not kept: " + ex.Message);
+		}
+		return true;
+	}
+
+	internal static void Selected(object plate)
+	{
+		if (plate != null)
+		{
+			selected = PlateSlot(plate);
+		}
+	}
+
+	/// A click on a plate's name: the first selects the plate, a second one renames it.
+	internal static bool RenameNow(object plate)
+	{
+		if (HostSaves.InGame)
+		{
+			return false;
+		}
+		if (!Listing || plate == null)
+		{
+			return true;
+		}
+		int num = PlateSlot(plate);
+		object obj = Traverse.Create(typeof(LoadGameUI)).Field("expandedIndex").GetValue();
+		object obj2 = Traverse.Create(plate).Field("index").GetValue();
+		if (num == selected || Equals(obj, obj2))
+		{
+			selected = num;
+			return true;
+		}
+		AccessTools.Method(typeof(LoadGameUI), "ToggleExpanded")?.Invoke(null, new object[1] { plate });
+		selected = num;
+		return false;
+	}
+
 	/// A line on the list's own dialog; the notice corner when the list is not up.
 	private static void Say(string text)
 	{
@@ -489,16 +627,43 @@ internal static class HostRunsDuplicatePatch
 {
 	private static bool Prefix(int slotId)
 	{
-		return !HostRuns.Is(slotId);
+		return !HostRuns.Duplicate(slotId);
 	}
 }
 
-/// A run's name is its run.json's; the plate's title does not rename it.
+[HarmonyPatch(typeof(SaveFiles), "RenameSlot")]
+internal static class HostRunsRenameSlotPatch
+{
+	private static bool Prefix(int slotId, string name)
+	{
+		return !(HostRuns.Is(slotId) && HostRuns.Rename(slotId, name));
+	}
+}
+
+[HarmonyPatch(typeof(LoadGameUI), "ToggleExpanded")]
+internal static class HostRunsSelectPatch
+{
+	private static void Postfix(object plate)
+	{
+		HostRuns.Selected(plate);
+	}
+}
+
+[HarmonyPatch(typeof(SaveFiles), "DuplicateSlot")]
+internal static class HostFlowDuplicatePatch
+{
+	private static void Postfix(int slotId, string copyName, int __result)
+	{
+		HostFlow.Duplicated(slotId, __result, copyName);
+	}
+}
+
+/// On the hosted shops' list the name renames on a second click, once its plate is selected.
 [HarmonyPatch(typeof(LoadGameUI), "BeginRename")]
 internal static class HostRunsRenamePatch
 {
 	private static bool Prefix(object plate)
 	{
-		return !HostSaves.InGame && !HostRuns.IsPlate(plate);
+		return HostRuns.RenameNow(plate);
 	}
 }

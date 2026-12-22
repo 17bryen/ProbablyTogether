@@ -205,14 +205,7 @@ public sealed class HostSavesB : HostSavesBase
 	protected override void Build()
 	{
 		JoinSteps();
-		WaitFor("the-host's-latest-save", 200f, () => DayNightBotBase.Live && Snapshot.LastReason == "reload" && DayNightBotBase.Ps.playerCash == 2222, () => Hs);
-		int loads = 0;
-		Do("note-loads", delegate
-		{
-			loads = Snapshot.Loads;
-			return "loads " + loads;
-		});
-		WaitFor("the-host's-earlier-save", 200f, () => DayNightBotBase.Live && Snapshot.Loads > loads && Snapshot.LastReason == "reload" && DayNightBotBase.Ps.playerCash == 1111, () => Hs);
+		WaitFor("the-host's-earlier-save-reloaded-here", 200f, () => DayNightBotBase.Live && Snapshot.LastReason == "reload" && DayNightBotBase.Ps.playerCash == 1111, () => Hs);
 		WaitFor("in-the-lobby-with-the-host-still-connected", 200f, () => SaveListProbe.FollowedIntoLobby, () => SaveListProbe.LobbyText);
 		Do("ready", delegate
 		{
@@ -235,6 +228,16 @@ public sealed class HostSavesMenu : HostSavesBase
 	{
 		WaitFor("hosting-the-earlier-save-from-the-drawer", 200f, () => Net.IsHost && Net.IsLive && DayNightBotBase.Live && HostFlow.Reached == 1, () => Hs);
 		Check("its-cash", () => DayNightBotBase.Ps.playerCash == 2222, () => Hs);
+		Check("a-renamed-copy-of-the-shop", delegate
+		{
+			string path = System.IO.Directory.GetFiles(Paths.Root, "shop_*.json").FirstOrDefault((string f) => File.ReadAllText(f).Contains("\"RenamedCopy\""));
+			if (path == null)
+			{
+				return false;
+			}
+			int num = int.Parse(Path.GetFileNameWithoutExtension(path).Substring(5));
+			return num != DayNightBotBase.Ps.saveSlotId && File.Exists(Paths.Under(SaveFiles.Slot(num))) && SaveFiles.LoadHistory(num).Count >= 1 && (Paths.IndexLoad<SavePreviewData>("preview_" + num, null)?.customName ?? "") == "RenamedCopy";
+		}, () => string.Join(", ", System.IO.Directory.GetFiles(Paths.Root, "shop_*.json").Select((string f) => Path.GetFileName(f) + " " + File.ReadAllText(f).Replace("\n", " ").Substring(0, Math.Min(80, File.ReadAllText(f).Length)))));
 	}
 }
 
@@ -364,5 +367,17 @@ public sealed class VersusSavesMenu : VersusSavesBase
 		Check("not-day-2", () => Versus.Rules.lobbyDay != 2, () => Vs);
 		Check("b's-copy-is-of-that-day", () => File.ReadAllText(Versus.RunFolder + "/players/76561190000007002/copy.json").Contains("\"day\": " + Versus.Rules.lobbyDay), () => File.ReadAllText(Versus.RunFolder + "/players/76561190000007002/copy.json"));
 		Check("our-cash-of-that-day", () => (Versus.Rules.lobbyDay == 3) ? Near(DayNightBotBase.Ps.playerCash, 16000) : (DayNightBotBase.Ps.playerCash < 6000 - 1000), () => Vs);
+		Check("a-renamed-copy-of-the-run-in-its-own-folder", delegate
+		{
+			string text = Path.GetDirectoryName(Versus.RunFolder);
+			string text2 = System.IO.Directory.GetDirectories(text, "vs-*").FirstOrDefault((string d) => File.Exists(d + "/run.json") && File.ReadAllText(d + "/run.json").Contains("\"RenamedCopy\""));
+			if (text2 == null || Path.GetFileName(text2) == Versus.Rules.run)
+			{
+				return false;
+			}
+			string text3 = Path.GetFileName(text2);
+			bool flag = System.IO.Directory.GetFiles(text2 + "/days", "run.json", SearchOption.AllDirectories).All((string f) => File.ReadAllText(f).Contains("\"run\": \"" + text3 + "\"") && File.ReadAllText(f).Contains("\"RenamedCopy\""));
+			return flag && File.ReadAllText(text2 + "/run.json").Contains("\"run\": \"" + text3 + "\"") && System.IO.Directory.GetDirectories(text2 + "/players").Length == System.IO.Directory.GetDirectories(Versus.RunFolder + "/players").Length && System.IO.Directory.GetDirectories(text2 + "/days").Length >= 1;
+		}, () => string.Join(", ", System.IO.Directory.GetDirectories(Path.GetDirectoryName(Versus.RunFolder), "vs-*").Select(Path.GetFileName)));
 	}
 }

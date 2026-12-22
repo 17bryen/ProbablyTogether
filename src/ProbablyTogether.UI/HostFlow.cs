@@ -160,9 +160,29 @@ internal static class HostFlow
 		}
 	}
 
+	/// A duplicated shop takes its card along, under the copy's name.
+	internal static void Duplicated(int from, int to, string name)
+	{
+		if (!Active || to <= 0 || HostRuns.Is(from))
+		{
+			return;
+		}
+		try
+		{
+			JObject jObject = Card(from) ?? new JObject();
+			jObject["name"] = new JValue(Strip(name));
+			File.WriteAllText(CardPath(to), jObject.ToString());
+			Log.Info("host: shop " + from + " duplicated as shop " + to + " '" + Strip(name) + "'");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: the duplicated shop's card was not written: " + ex.Message);
+		}
+	}
+
 	internal static void Renamed(int slot, string name)
 	{
-		if (!Active || syncing || slot <= 0)
+		if (!Active || syncing || slot <= 0 || HostRuns.Is(slot))
 		{
 			return;
 		}

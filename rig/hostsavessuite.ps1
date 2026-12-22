@@ -46,9 +46,9 @@ $done = Wait-Bots $logs
 Report 'phase 1' $logs $done
 
 Start-Sleep 2
-& "$rig\rig.ps1" start "hsv-menu" '--br-ui-host' '--br-ui-hostflow' '--br-ui-host-go' "--br-host-folder=$root\host" "--br-data=$root\account" '--br-ui-host-slot=1' '--br-ui-host-drawer=newest' '--br-name=BotHost' '--br-fps=60' '--br-steamid=76561190000007000' '--br-bot=hs-h2' | Out-Null
+& "$rig\rig.ps1" start "hsv-menu" '--br-ui-host' '--br-ui-hostflow' '--br-ui-host-go' "--br-host-folder=$root\host" "--br-data=$root\account" '--br-ui-host-slot=1' '--br-ui-host-drawer=newest' '--br-ui-host-copy=RenamedCopy' '--br-name=BotHost' '--br-fps=60' '--br-steamid=76561190000007000' '--br-bot=hs-h2' | Out-Null
 $logs = @("$rig\logs\hsv-menu.log")
 $done = Wait-Bots $logs
 & "$rig\rig.ps1" stop | Out-Null
 Report 'phase 2' $logs $done
-if (Test-Path "$rig\logs\hsv-menu.log") { Select-String -Path "$rig\logs\hsv-menu.log" -Pattern 'host flow test: (drawer|Load on|no earlier)' | ForEach-Object { '    ' + $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) } }
+if (Test-Path "$rig\logs\hsv-menu.log") { Select-String -Path "$rig\logs\hsv-menu.log" -Pattern 'host flow test: (drawer|Load on|no earlier|Duplicate|the first click|the copy)' | ForEach-Object { '    ' + $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) } }
