@@ -75,7 +75,7 @@ internal static class VersusRequestWindow
 
 	private static int days = 3;
 
-	/// The water grade picked for a water kind (VersusRequests.GradePurity).
+	/// The water grade picked for a water kind (VersusRequests.GradePurity), or VersusRequests.EmptyGrade.
 	private static int grade;
 
 	internal static int Opened;
@@ -260,7 +260,7 @@ internal static class VersusRequestWindow
 	/// The terms card's grade buttons; the card is built again to show the pick.
 	internal static void SetGrade(int value)
 	{
-		value = Mathf.Clamp(value, 0, VersusRequests.Grades - 1);
+		value = Mathf.Clamp(value, VersusRequests.EmptyGrade, VersusRequests.Grades - 1);
 		if (grade == value)
 		{
 			return;
@@ -496,10 +496,11 @@ internal static class VersusRequestWindow
 		{
 			TextMeshProUGUI textMeshProUGUI2 = NewText(parent, "grade_label", 20f, 106f, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);
 			textMeshProUGUI2.text = Lang.Tr("Water");
-			for (int i = 0; i < VersusRequests.Grades; i++)
+			for (int i = VersusRequests.EmptyGrade; i < VersusRequests.Grades; i++)
 			{
 				int which = i;
-				ModeButton(parent, "grade_" + i, 20f + (float)i * 111f, 132f, 100f, VersusRequests.GradeName(i), grade == i, delegate
+				int num3 = i - VersusRequests.EmptyGrade;
+				ModeButton(parent, "grade_" + num3, 20f + (float)num3 * 82f, 132f, 74f, VersusRequests.GradeName(i), grade == i, delegate
 				{
 					SetGrade(which);
 				});
@@ -833,7 +834,11 @@ internal static class VersusRequestWindow
 		int offer = Offer;
 		int tax = Tax;
 		frame.infoDescription.text = Lang.Trf("You offer {0} ({1}% of its value) for {2} day(s). The host holds the offer and pays it to the first rival who delivers; the goods come to your counter, hot ones still hot. The tax of {3} ({4}% of the offer per day, at least {5}) is not returned. If nobody delivers, the offer comes back.", offer.ToString(CultureInfo.InvariantCulture), percent.ToString(CultureInfo.InvariantCulture), days.ToString(CultureInfo.InvariantCulture), tax.ToString(CultureInfo.InvariantCulture), VersusRequests.TaxPercentPerDay.ToString(CultureInfo.InvariantCulture), VersusRequests.MinTax.ToString(CultureInfo.InvariantCulture));
-		if (kind.Water)
+		if (kind.Water && Grade == VersusRequests.EmptyGrade)
+		{
+			frame.infoDescription.text = Lang.Tr("Only empty ones fill it.") + " " + frame.infoDescription.text;
+		}
+		else if (kind.Water)
 		{
 			frame.infoDescription.text = Lang.Trf("Only full or almost full bottles of {0} or better, labelled as what they hold, fill it.", VersusRequests.GradeName(Grade)) + " " + frame.infoDescription.text;
 		}

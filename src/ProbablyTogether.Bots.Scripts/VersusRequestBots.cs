@@ -185,6 +185,8 @@ public sealed class VersusRequestHost : VersusRequestBase
 
 	private bool pureJudged;
 
+	private bool emptyJudged;
+
 	private const int PureGrade = 2;
 
 	private StoreRequest A => VersusRequests.OnBoard().FirstOrDefault((StoreRequest r) => r.requiredItem == WantedA);
@@ -246,6 +248,30 @@ public sealed class VersusRequestHost : VersusRequestBase
 			return "basewater (" + what + "): " + (text ?? "fills") + "; pure (" + what2 + "): " + (text2 ?? "fills");
 		});
 		Check("the-pure-request-judged-each-bottle", () => pureJudged, () => Qx);
+		Check("empty-is-priced-below-basewater", delegate
+		{
+			VsReqKind vsReqKind = VersusRequests.KindOf(Water, 0);
+			VsReqKind vsReqKind2 = VersusRequests.KindOf(Water, VersusRequests.EmptyGrade);
+			return vsReqKind != null && vsReqKind2 != null && vsReqKind2.Allowed && vsReqKind2.Value > 0 && vsReqKind2.Value < vsReqKind.Value && VersusRequests.LocalRefusal(Water, 1, VersusRequests.MinOffer(vsReqKind2, 1), DaysB, VersusRequests.EmptyGrade) == null;
+		}, () => "basewater " + VersusRequests.KindOf(Water, 0)?.Value + "; empty '" + VersusRequests.KindOf(Water, VersusRequests.EmptyGrade)?.Name + "' " + VersusRequests.KindOf(Water, VersusRequests.EmptyGrade)?.Value);
+		Do("an-empty-request-takes-only-empty-bottles", delegate
+		{
+			string text = JudgeAtGrade(null, VersusRequests.EmptyGrade, out var what);
+			string text2 = JudgeAtGrade(WaterHelper.FillWithBaseWater, VersusRequests.EmptyGrade, out var what2);
+			GameItem gameItem = VersusRequests.BrokerItem(Water, VersusRequests.EmptyGrade);
+			string text3;
+			try
+			{
+				text3 = (gameItem == null) ? "no item" : VersusRequests.NotFullOfWater(gameItem, VersusRequests.EmptyGrade);
+			}
+			finally
+			{
+				gameItem?.Destroy();
+			}
+			emptyJudged = text == null && text2 != null && text3 == null;
+			return "empty (" + what + "): " + (text ?? "fills") + "; full (" + what2 + "): " + (text2 ?? "fills") + "; the broker's empty: " + (text3 ?? "fills");
+		});
+		Check("the-empty-request-judged-each-bottle", () => emptyJudged, () => Qx);
 		Check("a-printer-chip-is-refused-while-nobody-supplies-the-gunsmith's-trade", delegate
 		{
 			string text = VersusRequests.TradeRefusal(Chip);

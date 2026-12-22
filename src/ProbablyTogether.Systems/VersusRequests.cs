@@ -481,8 +481,13 @@ public static class VersusRequests
 
 	// ---- Item kinds
 
-	/// Grades of water a request may ask for: Basewater, High Quality, Pure.
+	/// Grades of water a request may ask for: Basewater, High Quality, Pure; EmptyGrade asks for the empty container.
 	internal const int Grades = 3;
+
+	internal const int EmptyGrade = -1;
+
+	/// An empty container's price when the game gives it none.
+	private const int EmptyFloor = 5;
 
 	/// Each grade's lowest purity and the game's water index for it.
 	private static readonly int[] gradePurity = new int[3] { WaterFeatureHelper.BASE_WATER_PURITY, WaterFeatureHelper.HIGH_QUALITY_WATER_PURITY, WaterFeatureHelper.PURE_WATER_PURITY };
@@ -491,18 +496,18 @@ public static class VersusRequests
 
 	internal static bool ValidGrade(int grade)
 	{
-		return grade >= 0 && grade < Grades;
+		return grade >= EmptyGrade && grade < Grades;
 	}
 
 	internal static int GradePurity(int grade)
 	{
-		return gradePurity[ValidGrade(grade) ? grade : 0];
+		return gradePurity[(grade >= 0 && grade < Grades) ? grade : 0];
 	}
 
-	/// The game's own name of a grade's water.
+	/// The game's own name of a grade's water, or "Empty".
 	internal static string GradeName(int grade)
 	{
-		return WaterFeatureHelper.GetWaterDisplayName(GradePurity(grade));
+		return (grade == EmptyGrade) ? Lang.Tr("Empty") : WaterFeatureHelper.GetWaterDisplayName(GradePurity(grade));
 	}
 
 	internal static VsReqKind KindOf(string id)
@@ -517,7 +522,7 @@ public static class VersusRequests
 		{
 			return null;
 		}
-		if (grade > 0)
+		if (grade != 0)
 		{
 			VsReqKind vsReqKind = KindOf(id, 0);
 			if (vsReqKind == null || !vsReqKind.Water)
@@ -574,7 +579,20 @@ public static class VersusRequests
 				value.Water = true;
 				FillAtGrade(gameItem, grade);
 				value.Value = (int)Math.Max(0L, Math.Min(100000L, gameItem.GetCurrentValue(useRetailMarkup: false, withChild: true, includeEvents: false, forceMarkup: false, 0L)));
-				value.Name = Lang.Trf("{0}, full of {1} or better", value.Name, GradeName(grade));
+				if (grade == EmptyGrade)
+				{
+					// The container alone: the game's value of a fresh empty one, its base price, or a small floor.
+					if (value.Value <= 0)
+					{
+						value.Value = WaterHelper.GetContainerPrice(gameItem);
+					}
+					value.Value = (value.Value > 0) ? value.Value : EmptyFloor;
+					value.Name = Lang.Trf("{0}, empty", value.Name);
+				}
+				else
+				{
+					value.Name = Lang.Trf("{0}, full of {1} or better", value.Name, GradeName(grade));
+				}
 				Log.Info("versus: the item kind " + id + " is asked for full of water: " + WaterHelper.GetTotalVolume(gameItem) / 1000 + " ml at purity " + WaterHelper.GetWaterPurity(gameItem) + " is worth " + value.Value);
 			}
 			value.Why = Disallowed(gameItem);
@@ -615,6 +633,10 @@ public static class VersusRequests
 	/// Fills a liquid container with the grade's water at the grade's lowest purity.
 	internal static void FillAtGrade(GameItem item, int grade)
 	{
+		if (grade == EmptyGrade)
+		{
+			return;
+		}
 		int num = GradePurity(grade);
 		WaterHelper.AddWater(item, gradeIndex[ValidGrade(grade) ? grade : 0], -1, useRange: true, num, num);
 	}
@@ -650,12 +672,17 @@ public static class VersusRequests
 	}
 
 	/// Why this liquid container does not fill a request for water of a grade, or null: it must be full or almost full by
-	/// the game's own measure, of the grade's lowest purity or better, labelled as what it is.
+	/// the game's own measure, of the grade's lowest purity or better, labelled as what it is. For EmptyGrade it must hold
+	/// no liquid at all.
 	internal static string NotFullOfWater(GameItem item, int grade)
 	{
 		if (!IsWaterKind(item) || item.IsTag("CHEMICAL_PRODUCT_TAG"))
 		{
 			return "not a water container";
+		}
+		if (grade == EmptyGrade)
+		{
+			return (WaterHelper.IsEmpty(item) && WaterHelper.GetTotalVolume(item) == 0) ? null : ("not empty (" + WaterHelper.GetTotalVolume(item) + ")");
 		}
 		string text = WaterHelper.GetEstimatedVolume(WaterHelper.GetTotalVolume(item), WaterHelper.GetTotalCapacity(item));
 		if (text != "Full" && text != "Almost Full")
@@ -2221,6 +2248,10 @@ public static class VersusRequests
 	{
 		string text = r.requiredItemCount.ToString(CultureInfo.InvariantCulture);
 		VsReqKind vsReqKind = KindOf(r.requiredItem);
+		if (vsReqKind != null && vsReqKind.Water && GradeOf(r) == EmptyGrade)
+		{
+			return Lang.Trf("You need {0} of them, empty.", text);
+		}
 		return (vsReqKind != null && vsReqKind.Water) ? Lang.Trf("You need {0} of them, full of {1} or better and labelled as what they hold.", text, GradeName(GradeOf(r))) : Lang.Trf("You need {0} of them.", text);
 	}
 
@@ -2497,16 +2528,12 @@ public static class VersusRequests
 			GameItem gameItem = null;
 			try
 			{
-				gameItem = DirectoryMaster.Item(m.item);
+				gameItem = BrokerItem(m.item, grade);
 				if (gameItem == null)
 				{
 					ps.playerCash += num;
 					Log.Warn("versus: the game made no " + m.item + " for the broker's order " + m.id + "; its value " + num + " instead");
 					continue;
-				}
-				if (IsWaterKind(gameItem))
-				{
-					FillAtGrade(gameItem, grade);
 				}
 				if (!ps.TryAddDirectSellingItemToTable(gameItem, isOwend: true, isStolen: false, ignorePerk: true, forcedHeat: 0))
 				{
@@ -2533,6 +2560,17 @@ public static class VersusRequests
 				}
 			}
 		}
+	}
+
+	/// A fresh item of a broker's order: a water kind filled at the grade, empty for EmptyGrade.
+	internal static GameItem BrokerItem(string id, int grade)
+	{
+		GameItem gameItem = DirectoryMaster.Item(id);
+		if (gameItem != null && IsWaterKind(gameItem))
+		{
+			FillAtGrade(gameItem, grade);
+		}
+		return gameItem;
 	}
 
 	/// Asks the host for the open requests and whatever it holds for this copy.
