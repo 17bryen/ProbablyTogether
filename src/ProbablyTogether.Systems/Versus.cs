@@ -1981,6 +1981,63 @@ public static class Versus
 		}
 	}
 
+	/// Before a night the timer started: the night's services down the game's list, each kept only while the cash
+	/// left covers it, so the night never takes the shop below zero.
+	private static void PayWhatCashCovers(PlayerStore ps)
+	{
+		if (ps?.storeService == null)
+		{
+			return;
+		}
+		try
+		{
+			StoreService.GetDebrisRemovalService()?.UpdateCost();
+			StoreService.GetCurrentConverterService()?.UpdateCost();
+			long cash = ps.playerCash;
+			foreach (StoreService item in ps.storeService)
+			{
+				if (item != null && item.unlocked && item.isMandatory)
+				{
+					item.isUsing = true;
+					cash -= item.cost;
+				}
+			}
+			List<string> list = new List<string>();
+			foreach (StoreService item2 in ps.storeService)
+			{
+				if (item2 == null || !item2.unlocked || item2.isMandatory || !item2.isUsing)
+				{
+					continue;
+				}
+				if (item2.IsOnCooldown())
+				{
+					item2.isUsing = false;
+				}
+				else if (item2.cost <= cash)
+				{
+					cash -= item2.cost;
+				}
+				else
+				{
+					item2.isUsing = false;
+					list.Add(item2.displayName);
+				}
+			}
+			if (list.Count > 0)
+			{
+				ServicesSkipped += list.Count;
+				Log.Info("versus: the night's services skipped for want of cash: " + string.Join(", ", list));
+				ProbablyTogether.UI.Notices.Show(Lang.Trf("Not enough credits tonight for {0}.", string.Join(", ", list)), "versus");
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: checking the night's services threw: " + ex.Message);
+		}
+	}
+
+	public static int ServicesSkipped;
+
 	/// A day ended past the landlord left the calendar's days until rent below zero: back to the days until rent day.
 	private static void RepairRentDays(PlayerStore ps)
 	{
@@ -2310,6 +2367,7 @@ public static class Versus
 		closeWaitUntil = -1f;
 		VersusEffects.NightStarts();
 		NightAllowed = true;
+		PayWhatCashCovers(store);
 		try
 		{
 			instance.OnEndDayButtonClick();
