@@ -21,11 +21,7 @@ function Seed-Shop($dir, $save, $setup, $cfg) {
 }
 if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { & "$rig\rig.ps1" stop | Out-Null; Start-Sleep 2 }
 & "$rig\rig.ps1" stop | Out-Null
-if ($InstallBuild) {
-  $out = Join-Path (Split-Path -Parent $rig) "src\bin\Release\netstandard2.1"
-  Copy-Item "$out\ProbablyTogether.dll" "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll" -Force
-  Copy-Item "$out\manifest.xml" "$rig\game\Mods\ProbablyTogether\manifest.xml" -Force
-}
+if ($InstallBuild) { Sync-GameCopy $rig; Install-Build $rig }
 $root = "$rig\data\hostsuite-$Name"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 foreach ($d in 'host','b') { New-Item -ItemType Directory -Path "$root\$d" -Force | Out-Null; Set-Content "$root\$d\probably-together-lab.txt" "rig" }
 $cfg = @{ port = $Port; name = "Rig host $Name"; password = "rig"; maxPlayers = 4; counterTakeoverSeconds = $Takeover; individualOutings = [bool]$Individual }
@@ -40,9 +36,7 @@ Set-Content "$root\host\server.json" ($cfg | ConvertTo-Json)
 if ($Setup) { $HostBot = "lab-setup,$HostBot" }
 & "$rig\rig.ps1" start "$Name-host" '--br-host' "--br-config=$root\host\server.json" "--br-data=$root\host" '--br-name=BotHost' '--br-fps=60' "--br-steamid=$HostSteam" "--br-bot=$HostBot" | Out-Null
 Wait-ServerUp "$rig\logs\$Name-host.log" $Port
-$refused = Select-String -Path "$rig\logs\$Name-host.log" -Pattern '\[Probably Together\] (Not loaded|Changed)' -ErrorAction SilentlyContinue
-if ($refused) { & "$rig
-ig.ps1" stop | Out-Null; "== ${Name}: THE GAME DID NOT LOAD THE MOD"; $refused | ForEach-Object { '  ' + $_.Line }; return }
+if (Test-ModRefused $rig "$rig\logs\$Name-host.log" $Name) { return }
 $logs = @("$rig\logs\$Name-host.log")
 if ($B) { & "$rig\rig.ps1" start "$Name-b" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotB' '--br-fps=60' "--br-steamid=$BSteam" "--br-data=$root\b" "--br-bot=$B" | Out-Null; $logs += "$rig\logs\$Name-b.log" }
 $deadline = (Get-Date).AddSeconds($TimeoutSec); $done = $false
@@ -56,12 +50,4 @@ while ((Get-Date) -lt $deadline -and -not $done) {
 }
 & "$rig\rig.ps1" stop | Out-Null
 "== $Name on port $Port ($(if ($done) { 'finished' } else { 'TIMED OUT after ' + $TimeoutSec + ' s' }))"
-foreach ($l in $logs) {
-  $n = [IO.Path]::GetFileNameWithoutExtension($l)
-  if (-not (Test-Path $l)) { "  ${n}: no log"; continue }
-  $verdict = Select-String -Path $l -Pattern '\[bot\] (PASS|FAIL) \S+ done ' | Select-Object -Last 1
-  $pass = (Select-String -Path $l -Pattern '\[bot\] PASS ' | Measure-Object).Count; $fail = (Select-String -Path $l -Pattern '\[bot\] FAIL ' | Measure-Object).Count
-  "  ${n}: pass $pass fail $fail :: " + $(if ($verdict) { $verdict.Line.Substring(0, [Math]::Min(170, $verdict.Line.Length)) } else { 'no verdict line' })
-  Select-String -Path $l -Pattern '\[bot\] FAIL ' | Select-Object -First 6 | ForEach-Object { "      " + $_.Line.Substring(0, [Math]::Min(330, $_.Line.Length)) }
-  $ex = (Select-String -Path $l -Pattern 'Exception|threw' | Measure-Object).Count; if ($ex -gt 0) { "      exceptions/threw lines: $ex" }
-}
+Write-BotReport $logs -FailLines 6
