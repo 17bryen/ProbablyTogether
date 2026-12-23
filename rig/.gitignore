@@ -1,7 +1,11 @@
 # The game's own files: made by setup.ps1 from your install, never shared.
 game/
 game-*/
+# This checkout's game folder: links to the copy, with its own Mods folder.
+copy/
+copy-mods.tmp/
 # What the tests write.
+run/
 data/
 logs/
 shots/
@@ -15,6 +19,8 @@ user-SaveFile.es3
 # Saves from real play, for tests that need them.
 saves/
 saves-from-play/
+# One rig run at a time (check.ps1 takes and frees it).
+LOCK
 # Local only.
 release.ps1
 batch*.ps1

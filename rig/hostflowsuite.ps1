@@ -7,11 +7,7 @@ param([switch]$InstallBuild, [int]$TimeoutSec = 240, [int]$Port = $(if ($env:RIG
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 & "$rig\rig.ps1" stop | Out-Null
-if ($InstallBuild) {
-  $out = Join-Path (Split-Path -Parent $rig) "src\bin\Release\netstandard2.1"
-  Copy-Item "$out\ProbablyTogether.dll" "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll" -Force
-  Copy-Item "$out\manifest.xml" "$rig\game\Mods\ProbablyTogether\manifest.xml" -Force
-}
+if ($InstallBuild) { Sync-GameCopy $rig; Install-Build $rig }
 $root = "$rig\data\hostflow"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 foreach ($d in 'account', 'host') { New-Item -ItemType Directory -Path "$root\$d" -Force | Out-Null; Set-Content "$root\$d\probably-together-lab.txt" "rig" }
 Set-Content "$root\host\server.json" (@{ port = $Port; name = "Rig flow shop"; password = "rig"; maxPlayers = 4; individualOutings = $true; playerOwnership = $true } | ConvertTo-Json)

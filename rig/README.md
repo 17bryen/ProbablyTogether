@@ -26,13 +26,31 @@ Windows, Steam running, the game installed, .NET SDK 9.
     rig\check.ps1 -Tag perks
     rig\check.ps1 -All
 
-`-InstallBuild` copies `src\bin\Release` into the rig first. Tests run eight at a time, longest first, each on its own port (`-Parallel N`
-to change it, `-Parallel 1` for one after another); `-All` leaves out tests tagged `known` unless `-IncludeKnown`. Results go to the console and to
-`rig\results-check.txt`; each copy's log is in `rig\logs`. `rig.ps1 stop` (or `STOP-RIG.bat`) stops every copy.
+Each checkout runs its own game folder, `rig\copy`: hard links and junctions to `rig\game` of the main checkout (no extra
+disk, same drive needed), with its own `Mods` folder. `-InstallBuild` copies this checkout's `src\bin\Release` there; the
+shared `rig\game` is never changed, so branches can test different builds. The folder is made again by itself after
+`setup.ps1` updates the copy.
+
+Tests run eight at a time, longest first, each on its own port (`-Parallel N` to change it, `-Parallel 1` for one after
+another); `-All` leaves out tests tagged `known` unless `-IncludeKnown`. The run ends with one line per test (failures
+first, with their first failing step) and a count; the exit code is 1 when a test fails. Everything the tests printed goes
+to `rig\results-check.txt`; each copy's log is in `rig\logs`.
+
+- **LOCK**: a run takes `rig\LOCK` in the main checkout and frees it at the end, so one run uses the PC at a time. Another
+  run waits for it (`-LockWaitMin`, 60 by default); a LOCK whose process is gone is taken over. `-NoLock` skips it.
+- **Start-up**: every copy shares one settings folder (the game signs mod approvals with its path), which the game writes
+  while it loads mods. Copies start one at a time, across every test and checkout, until each one's bot has started.
+  A failed test whose copies show a start-up problem (a sharing violation on the settings file, a lost approval, a copy
+  that never loaded, a copy frozen 10 s or more by an overloaded PC) runs once more; `-NoRetry` turns that off.
+- **Mod scanner**: rig copies run the mod in developer mode and load it even when the game's mod scanner refuses it.
+  The run reports `SCAN REFUSED` with the scanner's reason and fails: players' games would not load that build.
+
+`rig.ps1 stop` stops this checkout's copies; `rig.ps1 stopall` (or `STOP-RIG.bat`) stops those of every checkout.
 
 The copies run the game's clock faster (`--br-timescale`, 10 by default). `RIG_TIMESCALE=1` runs them at normal
-speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected. Tests tagged `realtime` (their bots act on the game's
-own timers) always run at normal speed.
+speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected. A bot can hold its copy's clock at normal speed while
+a game timer matters (a customer at the counter, a heating plate being timed): the rest of the test still runs faster.
+Tests tagged `realtime` always run at normal speed.
 
 The copies play no sound: every start sets the copy's volumes to zero in its settings file.
 

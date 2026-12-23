@@ -57,5 +57,5 @@ else { throw "the company name was not found in $ggm; this game build is laid ou
 ""
 "Done. Next:"
 "  1. dotnet build -c Release (in src), then copy bin\Release\netstandard2.1\ProbablyTogether.dll and manifest.xml into rig\game\Mods\ProbablyTogether."
-"  2. Once: python -I rig\approval.py if Probably Together is approved in your own game; otherwise start rig\game\Probably Stolen.exe from the rig\game folder with Steam running, approve it in the Mods menu, quit."
-"  3. check.ps1 -List, then check.ps1 -Only <name> or -All."
+"  2. Once: start rig\game\Probably Stolen.exe from the rig\game folder with Steam running, approve Probably Together in the Mods menu, turn on its developer mode, quit."
+"  3. check.ps1 -List, then check.ps1 -Only <name> -InstallBuild or -All -InstallBuild (each checkout installs into its own rig\copy)."

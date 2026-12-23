@@ -4,11 +4,7 @@ param([int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27721 }), 
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null
-if ($InstallBuild) {
-  $out = Join-Path (Split-Path -Parent $rig) "src\bin\Release\netstandard2.1"
-  Copy-Item "$out\ProbablyTogether.dll" "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll" -Force
-  Copy-Item "$out\manifest.xml" "$rig\game\Mods\ProbablyTogether\manifest.xml" -Force
-}
+if ($InstallBuild) { Sync-GameCopy $rig; Install-Build $rig }
 function Wait-Log($log, $pattern, $sec) {
   $until = (Get-Date).AddSeconds($sec)
   while ((Get-Date) -lt $until) { if ((Test-Path $log) -and (Select-String -Path $log -Pattern $pattern -Quiet)) { return $true }; Start-Sleep -Milliseconds 500 }
