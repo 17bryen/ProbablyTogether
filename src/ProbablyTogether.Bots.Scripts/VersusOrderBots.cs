@@ -9,7 +9,8 @@ namespace ProbablyTogether.Bots.Scripts;
 /// Versus faction orders: both shops have Joe Wild's Marketplace Requests and report their trade groups. The host (the
 /// water merchant) checks that its picker only chooses pairs that set the water merchant against the gunsmith, then
 /// forces the launch pair (the Upper Levels' party wanting water against the Revolution wanting rounds to crash it);
-/// both sides show on both PC boards as the factions' own StoreRequests. The host holds its board, so the pair stays on
+/// both sides show on both PC boards as the factions' own StoreRequests, exactly one card a side, each marked contested
+/// and naming the other side; posting again adds none. The host holds its board, so the pair stays on
 /// it. The player (the gunsmith) fills the Revolution's pistol rounds with the game's card and is paid the game's
 /// reward; the host calls the party off, starts the mob-justice event for every shop from lobby day 2 and posts the
 /// news. The host then fills the called-off party's premium water late from its held board: refused, the reward taken
@@ -21,11 +22,11 @@ public abstract class VersusOrderBase : VersusRequestBase
 
 	protected const string PlayerItem = "small_pistol_ammo";
 
-	protected const int PlayerCount = 4;
+	protected const int PlayerCount = 12;
 
 	protected const string LateItem = "bottled_water_premium";
 
-	protected const int LateCount = 2;
+	protected const int LateCount = 1;
 
 	protected const string PlayerFaction = "FACTION_REVOLUTION";
 
@@ -52,6 +53,26 @@ public abstract class VersusOrderBase : VersusRequestBase
 	}
 
 	protected static List<StoreRequest> OrderCards => VersusRequests.OnBoard().Where((StoreRequest r) => !string.IsNullOrEmpty(r.factionId)).ToList();
+
+	/// The pair's cards on the game's board: two, each marked contested and naming the other side's requester.
+	protected static string Marked()
+	{
+		PCUIManager.Instance.OpenUI();
+		List<StoreRequestElement> list = PCUIManager.Instance.gridLayout.GetComponentsInChildren<StoreRequestElement>(true).Where((StoreRequestElement e) => e.storeRequest != null && VersusRequests.IsRival(e.storeRequest) && !string.IsNullOrEmpty(e.storeRequest.factionId)).ToList();
+		if (list.Count != 2)
+		{
+			return list.Count + " faction card(s) on the board";
+		}
+		foreach (StoreRequestElement item in list)
+		{
+			MsgVsReqEntry msgVsReqEntry = VersusRequests.Opposing(item.storeRequest.id.Substring(VersusRequests.IdPrefix.Length));
+			if (msgVsReqEntry == null || !item.faction.text.StartsWith("Contested", StringComparison.Ordinal) || !item.description.text.Contains("Against: " + msgVsReqEntry.name) || item.image.GetComponent<UnityEngine.UI.Outline>() == null)
+			{
+				return "card " + item.storeRequest.id + " not marked: faction '" + item.faction.text + "', description '" + item.description.text + "', opposing " + (msgVsReqEntry?.name ?? "none");
+			}
+		}
+		return null;
+	}
 
 	protected static StoreRequest Card(string item, string faction)
 	{
@@ -192,15 +213,23 @@ public sealed class VersusOrderHost : VersusOrderBase
 		{
 			StoreRequest storeRequest = Card(LateItem, LateFaction);
 			StoreRequest storeRequest2 = Card(PlayerItem, PlayerFaction);
-			return storeRequest != null && storeRequest2 != null && storeRequest.reputationReward > 0 && storeRequest.creditReward >= VersusOrders.MinReward && storeRequest.requiredItemCount == LateCount && storeRequest2.requiredItemCount == PlayerCount && DayNightBotBase.Ps.storeRequests.Contains(storeRequest);
+			return OrderCards.Count == 2 && storeRequest != null && storeRequest2 != null && storeRequest.reputationReward > 0 && storeRequest.creditReward >= VersusOrders.MinReward && storeRequest.requiredItemCount == LateCount && storeRequest2.requiredItemCount == PlayerCount && DayNightBotBase.Ps.storeRequests.Contains(storeRequest);
 		}, () => Ox);
+		Do("post-again-and-publish-again", delegate
+		{
+			string text = VersusOrders.ForcePair(PairIndex);
+			int num = VersusOrders.Tidy();
+			VersusRequests.Publish();
+			return (text ?? "posted") + "; tidied " + num + "; " + Ox;
+		});
+		Check("still-one-pair-of-two-cards", () => VersusOrders.PairsPosted == 1 && VersusOrders.Records.Count == 1 && VersusRequests.OrdersOf(VersusOrders.Records[0].id).Count == 2 && VersusRequests.OpenOrders().Count == 2, () => Ox);
 		Check("kept-in-the-run's-folder", () => OrdersRecord.Contains("\"launch\"") && HostRecord.Contains(LateFaction) && HostRecord.Contains(PlayerFaction), () => OrdersFile);
 		WaitFor("the-player-filled-the-revolution's-order", 240f, () => VersusOrders.OrdersFilled == 1, () => Ox);
 		Check("the-player-won-the-pair", () => Rival != null && VersusOrders.LastWinner == Rival.name && VersusOrders.Records[0].state == "won" && VersusOrders.Records[0].side == "b", () => Ox);
 		Check("the-rest-is-called-off", delegate
 		{
 			List<VsRequest> list = VersusRequests.OrdersOf(VersusOrders.Records[0].id);
-			return list.Count >= 3 && list.Count((VsRequest q) => q.state == "filled") == 1 && list.Count((VsRequest q) => q.state == "off") == list.Count - 1 && VersusOrders.OrdersCalledOff == list.Count - 1;
+			return list.Count == 2 && list.Count((VsRequest q) => q.state == "filled") == 1 && list.Count((VsRequest q) => q.state == "off") == list.Count - 1 && VersusOrders.OrdersCalledOff == list.Count - 1;
 		}, () => Ox);
 		Check("the-market-event-and-the-news", () => VersusOrders.MarketEvents == 1 && VersusOrders.LastEvent == Outcome && VersusOrders.NewsPosted == 1, () => Ox);
 		Check("our-held-board-still-has-the-party", () => Card(LateItem, LateFaction) != null && Owned(LateItem) >= LateCount, () => Ox);
@@ -254,7 +283,8 @@ public sealed class VersusOrderB : VersusOrderBase
 		Check("we-are-the-gunsmith", () => VersusOrders.LastGroups.Contains("gunsmith"), () => Ox);
 		Spawn(PlayerItem, PlayerCount);
 		WaitFor("the-pair-is-on-our-board", 240f, () => Card(PlayerItem, PlayerFaction) != null && Card(LateItem, LateFaction) != null, () => Ox);
-		Check("seen-once-as-a-pair", () => VersusOrders.PairsSeen == 1 && VersusRequests.Orders.Count >= 3 && VersusRequests.Open.Count == 0, () => Ox);
+		Check("seen-once-as-a-pair", () => VersusOrders.PairsSeen == 1 && VersusRequests.Orders.Count == 2 && OrderCards.Count == 2 && VersusRequests.Open.Count == 0, () => Ox);
+		Check("the-cards-read-as-a-contest", () => Marked() == null, () => Marked() + "; " + Ox);
 		Check("the-faction's-own-card", delegate
 		{
 			StoreRequest storeRequest = Card(PlayerItem, PlayerFaction);

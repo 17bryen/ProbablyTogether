@@ -92,6 +92,9 @@ internal static class VersusRequestWindow
 
 	internal static bool Broker => broker;
 
+	/// The terms card's Broker button was built.
+	internal static bool BrokerShown;
+
 	/// The grade the request asks for: the picked one for a water kind, 0 for any other.
 	internal static int Grade => IsWater(selectedId) ? grade : 0;
 
@@ -508,6 +511,7 @@ internal static class VersusRequestWindow
 		{
 			SetBroker(value: false);
 		});
+		BrokerShown = Versus.MarketAdditions;
 		if (Versus.MarketAdditions)
 		{
 			ModeButton(parent, "broker", 187f, 54f, Lang.Tr("Broker"), broker, delegate
@@ -748,16 +752,27 @@ internal static class VersusRequestWindow
 		canvasGroup.interactable = false;
 	}
 
+	/// A locked kind's icon: grey at the game's locked alpha. Its plate: dimmed.
+	private static readonly Color LockedIcon = new Color(0.55f, 0.55f, 0.55f, 0.5f);
+
+	private static readonly Color LockedPlate = new Color(0.6f, 0.6f, 0.6f, 1f);
+
 	private static void BuildSlot(RectTransform parent, VsReqKind kind, float x, float y)
 	{
 		RectTransform rectTransform = NewRect(parent, "slot_" + kind.Id, x, y, 84f, 84f);
-		NewImage(rectTransform, "frame", 0f, 0f, 84f, 84f, frame.slotFrame, Color.white).raycastTarget = true;
-		NewImage(rectTransform, "icon_bg", 6f, 6f, 72f, 72f, null, WildNetworkStyle.SLOT_ICON_BG);
-		Image image = NewImage(rectTransform, "icon", 10f, 10f, 64f, 64f, kind.Icon, Color.white);
-		image.preserveAspect = true;
-		NewImage(rectTransform, "inset", 4f, 4f, 76f, 76f, frame.slotInset, Color.white);
-		Image border = NewImage(rectTransform, "border", 0f, 0f, 84f, 84f, frame.slotBorderNormal, Color.white);
 		bool flag = VersusRequests.TradeRefusal(kind.Id) == null;
+		// A kind nobody's trade supplies: greyed and padlocked, as the game shows an upgrade locked for the run.
+		Color color = flag ? Color.white : LockedPlate;
+		NewImage(rectTransform, "frame", 0f, 0f, 84f, 84f, frame.slotFrame, color).raycastTarget = true;
+		NewImage(rectTransform, "icon_bg", 6f, 6f, 72f, 72f, null, WildNetworkStyle.SLOT_ICON_BG);
+		Image image = NewImage(rectTransform, "icon", 10f, 10f, 64f, 64f, kind.Icon, flag ? Color.white : LockedIcon);
+		image.preserveAspect = true;
+		NewImage(rectTransform, "inset", 4f, 4f, 76f, 76f, frame.slotInset, color);
+		Image border = NewImage(rectTransform, "border", 0f, 0f, 84f, 84f, frame.slotBorderNormal, color);
+		if (!flag && (Object)(object)frame.padlock != (Object)null)
+		{
+			NewImage(rectTransform, "padlock", 26f, 26f, 32f, 32f, frame.padlock, Color.white).preserveAspect = true;
+		}
 		RectTransform rectTransform2 = NewRect(rectTransform, "price", 14f, 72f, 56f, 22f);
 		Image image2 = rectTransform2.gameObject.AddComponent<Image>();
 		WildNetworkUI.ApplySprite(image2, flag ? frame.priceTagNormal : frame.priceTagUnavailable, Color.white);

@@ -8,14 +8,6 @@ using Lang = ProbablyTogether.UI.Lang;
 
 namespace ProbablyTogether.Systems;
 
-/// One kind of goods a side of an order pair asks for.
-public sealed class VsOrderItem
-{
-	public string id = "";
-
-	public int count = 1;
-}
-
 /// What the city's market does when a side wins: one of the game's events, or a price shift.
 public sealed class VsOrderOutcome
 {
@@ -33,8 +25,8 @@ public sealed class VsOrderOutcome
 	public string body = "";
 }
 
-/// One side of a pair: a faction's order, one card on the board per kind of goods (filling any one fills the side). All
-/// its goods come from one trade group (the game's SpecialistHelper groups), never a generalist one.
+/// One side of a pair: a faction's order, one card on the board for one kind of goods. The goods come from one trade
+/// group (the game's SpecialistHelper groups), never a generalist one.
 public sealed class VsOrderSide
 {
 	public string faction = "";
@@ -47,7 +39,9 @@ public sealed class VsOrderSide
 
 	public string desc = "";
 
-	public List<VsOrderItem> items = new List<VsOrderItem>();
+	public string item = "";
+
+	public int count = 1;
 
 	/// The reward: this percent of the goods' value.
 	public int pay = 175;
@@ -175,6 +169,9 @@ public static class VersusOrders
 
 	private static string runId;
 
+	/// The run's leftover cards were tidied once.
+	private static bool tidied;
+
 	// This copy
 	private static bool wasUp;
 
@@ -218,6 +215,9 @@ public static class VersusOrders
 
 	internal static IReadOnlyList<VsOrderRecord> Records => records;
 
+	/// The lobby day the host posts its next pair from; 0 until the host has planned one.
+	internal static int NextPost => nextPost;
+
 	private static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
 
 	[SystemInit]
@@ -240,6 +240,7 @@ public static class VersusOrders
 		seenPairs.Clear();
 		nextPost = 0;
 		lastKey = "";
+		tidied = false;
 		wasUp = false;
 		reportedDay = -1;
 		if (Net.LinkServer)
@@ -249,15 +250,6 @@ public static class VersusOrders
 	}
 
 	// ---- The pairs
-
-	private static VsOrderItem I(string id, int count)
-	{
-		return new VsOrderItem
-		{
-			id = id,
-			count = count
-		};
-	}
 
 	private static VsOrderOutcome Event(string id, int duration, string headline, string body)
 	{
@@ -291,8 +283,9 @@ public static class VersusOrders
 		};
 	}
 
-	/// The table of opposed orders. Each side's goods come from one trade group, and the two sides' groups differ. Text is
-	/// English here and translated where it is shown.
+	/// The table of opposed orders. Each side asks for one kind of goods from its trade group, and the two sides' groups
+	/// differ. Counts are about a day or two of that trade's work; pay is a percent of the goods' value. Text is English
+	/// here and translated where it is shown.
 	internal static readonly List<VsOrderPair> Pairs = new List<VsOrderPair>
 	{
 		new VsOrderPair
@@ -304,13 +297,10 @@ public static class VersusOrders
 				group = "water",
 				requester = "The launch committee",
 				title = "Product launch party",
-				desc = "An Upper Levels brand unveils its new line tonight, and its guests will drink nothing that came out of a station tap. The committee wants sealed premium water, and bottled water for every table.",
-				items = new List<VsOrderItem>
-				{
-					I("bottled_water_premium", 2),
-					I("bottled_water", 8)
-				},
-				pay = 180,
+				desc = "An Upper Levels brand unveils its new line tonight, and its guest of honour will drink nothing that came out of a station tap. The committee wants a sealed bottle of premium water for the head table.",
+				item = "bottled_water_premium",
+				count = 1,
+				pay = 170,
 				rep = 6,
 				win = Shift("Launch party glow", 2, "Launch party a glittering success", "Thanks to {0}, not a glass ran dry at the Upper Levels launch. By morning every guest who mattered was showing off the new line, and anyone who could afford it was rushing to keep up.", N("LUXURY_ITEM", 30), N("TREAT", 20))
 			},
@@ -320,13 +310,10 @@ public static class VersusOrders
 				group = "gunsmith",
 				requester = "A cell of the Revolution",
 				title = "Crash the party",
-				desc = "The Upper Levels pour water like wine at a party while the Lower Levels ration theirs. The Revolution means to spoil the evening, and its cell wants pistol rounds and shells.",
-				items = new List<VsOrderItem>
-				{
-					I("small_pistol_ammo", 4),
-					I("shotgun_ammo", 3)
-				},
-				pay = 180,
+				desc = "The Upper Levels pour water like wine at a party while the Lower Levels ration theirs. The Revolution means to spoil the evening, and its cell wants pistol rounds.",
+				item = "small_pistol_ammo",
+				count = 12,
+				pay = 190,
 				rep = 6,
 				win = Event("lower_level_mob_justice", 2, "Launch party crashed", "Revolutionaries armed by {0} stormed the Upper Levels launch last night, and guests fled in their finery. By morning the Lower Levels were braced for reprisals, and nobody who could find a weapon was going without one.")
 			},
@@ -343,10 +330,8 @@ public static class VersusOrders
 				requester = "The free water drive",
 				title = "Free water drive",
 				desc = "Whole corridors of the Lower Levels have run dry. Volunteers are handing out water door to door and need bottles to give.",
-				items = new List<VsOrderItem>
-				{
-					I("bottled_water", 6)
-				},
+				item = "bottled_water",
+				count = 8,
 				pay = 170,
 				rep = 7,
 				win = Shift("Free water", 2, "The dry corridors drink", "Supplied by {0}, volunteers went door to door through the driest corridors of the Lower Levels. With free bottles in every kitchen, few residents are in a hurry to pay for more.", N("WATER", -20), N("WATER_RATION", -20))
@@ -357,12 +342,9 @@ public static class VersusOrders
 				group = "junker",
 				requester = "A bottling company",
 				title = "Private pumping line",
-				desc = "An Upper Levels bottler means to sink its own pumps into the Lower Levels main and sell the dry corridors their own water back. It needs metal ingots and scrap for the pump housings.",
-				items = new List<VsOrderItem>
-				{
-					I("metal_ingot", 3),
-					I("scrap_metal", 6)
-				},
+				desc = "An Upper Levels bottler means to sink its own pumps into the Lower Levels main and sell the dry corridors their own water back. It needs metal ingots for the pump housings.",
+				item = "metal_ingot",
+				count = 5,
 				pay = 180,
 				rep = 6,
 				win = Event("water_treatment_breakdown", 2, "Bottler taps the main", "Its pumps built with metal from {0}, the bottler has been drawing on the Lower Levels main day and night. Engineers at the central Water Treatment Plant say their own pumps cannot keep up, and something is bound to give.")
@@ -380,11 +362,9 @@ public static class VersusOrders
 				requester = "The soup kitchen",
 				title = "Soup kitchen",
 				desc = "The Lower Levels soup kitchen feeds the out-of-work, and its pots are nearly empty. It needs Nutrifruit, and plenty of it.",
-				items = new List<VsOrderItem>
-				{
-					I("nutrifruit", 8)
-				},
-				pay = 170,
+				item = "nutrifruit",
+				count = 20,
+				pay = 190,
 				rep = 7,
 				win = Shift("Full bellies", 2, "The soup kitchen feeds the Lower Levels", "With Nutrifruit from {0}, the soup kitchen served a hot meal to anyone who joined the queue. Plenty of families went home full, and their grocery credits stayed in their pockets.", N("FOOD", -15))
 			},
@@ -395,11 +375,9 @@ public static class VersusOrders
 				requester = "A dealer's table",
 				title = "Smugglers' banquet",
 				desc = "The Black Market's bosses are holding a banquet to settle old scores. Nobody at that table will touch PEAT: they want fresh meat, butchered this week.",
-				items = new List<VsOrderItem>
-				{
-					I("raw_meat", 4)
-				},
-				pay = 180,
+				item = "raw_meat",
+				count = 2,
+				pay = 150,
 				rep = 6,
 				win = Event("seedShortage", 2, "Bosses feast, the Lower Levels go short", "Supplied by {0}, the Black Market's banquet ran late into the night. Its guests left with more than dinner: the same night, a hydroponic farm's seed store was emptied, and nobody believes that was a coincidence.")
 			},
@@ -416,10 +394,8 @@ public static class VersusOrders
 				requester = "The Lower Levels Clinic",
 				title = "Clinic water",
 				desc = "A fever is going round the Lower Levels, and the Clinic is turning the sick away. It needs clean bottled water to keep its patients alive.",
-				items = new List<VsOrderItem>
-				{
-					I("bottled_water", 8)
-				},
+				item = "bottled_water",
+				count = 8,
 				pay = 170,
 				rep = 7,
 				win = Shift("Clinic stocked", 2, "The clinic opens its doors", "With clean water from {0}, the Lower Levels Clinic treated a queue that wound around the corner, free of charge. For once, the sick have somewhere to go besides the pharmacy counter.", N("MEDICAL", -20))
@@ -431,11 +407,9 @@ public static class VersusOrders
 				requester = "A cell of the Revolution",
 				title = "Dream Dust stash",
 				desc = "The Revolution pays its fighters in Dream Dust when it has nothing else to pay them with, and wants a fresh stash cooked.",
-				items = new List<VsOrderItem>
-				{
-					I("dream_dust", 4)
-				},
-				pay = 180,
+				item = "dream_dust",
+				count = 12,
+				pay = 190,
 				rep = 6,
 				win = Event("oxymoreWave", 2, "The stash goes missing", "{0} cooked the Revolution's stash, and not all of it reached the fighters. What went missing was sold on alongside Oxymore, and the clinics report a wave of overdoses.")
 			},
@@ -452,11 +426,9 @@ public static class VersusOrders
 				requester = "The precinct",
 				title = "Crackdown",
 				desc = "Station Security plans a sweep of the dealers' corners and needs shotgun shells for its raiding parties.",
-				items = new List<VsOrderItem>
-				{
-					I("shotgun_ammo", 6)
-				},
-				pay = 175,
+				item = "shotgun_ammo",
+				count = 6,
+				pay = 180,
 				rep = 6,
 				win = Shift("Crackdown", 2, "Dealers' corners swept", "Equipped by {0}, Station Security swept the dealers' corners overnight. The dealers who slipped the net are said to be getting rid of their stock at any price before the next raid.", N("NARCOTIC", -30))
 			},
@@ -467,10 +439,8 @@ public static class VersusOrders
 				requester = "A smuggler",
 				title = "Smuggling run",
 				desc = "Word is that Security is about to strike. The Black Market wants one last load of Dream Caps moved off the grow-racks before it does.",
-				items = new List<VsOrderItem>
-				{
-					I("dream_cap", 5)
-				},
+				item = "dream_cap",
+				count = 10,
 				pay = 180,
 				rep = 6,
 				win = Shift("The run got through", 2, "The smugglers got through", "{0} loaded the run, and it slipped past every checkpoint before the sweep. The Black Market is pleased with itself, and its dealers are charging like it.", N("NARCOTIC", 30))
@@ -487,13 +457,10 @@ public static class VersusOrders
 				group = "gunsmith",
 				requester = "A developer",
 				title = "Clear the block",
-				desc = "An Upper Levels developer means to raise a new tower on a Lower Levels block, and the families living there will not move. Its hired guards want pistols and rounds to move them.",
-				items = new List<VsOrderItem>
-				{
-					I("printed_gun", 2),
-					I("small_pistol_ammo", 6)
-				},
-				pay = 175,
+				desc = "An Upper Levels developer means to raise a new tower on a Lower Levels block, and the families living there will not move. Its hired guards want shotgun shells to move them.",
+				item = "shotgun_ammo",
+				count = 6,
+				pay = 180,
 				rep = 6,
 				win = Event("construction_project", 3, "The tower goes up", "With the block cleared by guards armed by {0}, the developer broke ground on the new tower. Every crew and every sheet of metal on the station seems to be spoken for, and smaller builders are left waiting.")
 			},
@@ -503,13 +470,10 @@ public static class VersusOrders
 				group = "junker",
 				requester = "The repair crews",
 				title = "Hold the block",
-				desc = "The Lower Levels repair crews mean to patch up the block the developer wants and bar it against the developer's guards. They need scrap metal and ingots.",
-				items = new List<VsOrderItem>
-				{
-					I("scrap_metal", 8),
-					I("metal_ingot", 2)
-				},
-				pay = 170,
+				desc = "The Lower Levels repair crews mean to patch up the block the developer wants and bar it against the developer's guards. They need scrap metal, and a lot of it.",
+				item = "scrap_metal",
+				count = 20,
+				pay = 190,
 				rep = 7,
 				win = Event("miningExpeditionReturn", 2, "The block holds", "Kept in scrap by {0}, the repair crews patched and barred the block before the developer's guards arrived. With the tower stalled, the mining haul ordered for it has lost its buyer.")
 			},
@@ -525,12 +489,9 @@ public static class VersusOrders
 				group = "aquaculture",
 				requester = "The gala committee",
 				title = "Charity gala",
-				desc = "The Upper Levels hold a charity gala while the crews strike below. Caviar and fresh fish are expected.",
-				items = new List<VsOrderItem>
-				{
-					I("caviar", 2),
-					I("fish_fillet", 4)
-				},
+				desc = "The Upper Levels hold a charity gala while the crews strike below. A jar of caviar is expected at the head table.",
+				item = "caviar",
+				count = 1,
 				pay = 180,
 				rep = 6,
 				win = Shift("Gala season", 2, "The gala dazzles", "Catered by {0}, the Upper Levels gala raised a modest sum for charity and an immodest amount of envy. Everyone who missed it now wants whatever the guests were seen with.", N("LUXURY_ITEM", 30))
@@ -542,11 +503,9 @@ public static class VersusOrders
 				requester = "The strike fund",
 				title = "Strike fund",
 				desc = "The striking crews hold the picket line around the clock and need caffeine pills to stay awake on it.",
-				items = new List<VsOrderItem>
-				{
-					I("caffeine_pill", 6)
-				},
-				pay = 170,
+				item = "caffeine_pill",
+				count = 20,
+				pay = 190,
 				rep = 7,
 				win = Shift("The strike holds", 2, "The strike holds", "Kept awake by {0}, the picket held for another night. With the crews out, deliveries have stalled, and the kitchens and drink stalls of the Lower Levels are running low.", N("FOOD", 15), N("BREVAGE", 25))
 			},
@@ -562,12 +521,9 @@ public static class VersusOrders
 				group = "gunsmith",
 				requester = "A cell of the Revolution",
 				title = "Arm the militia",
-				desc = "The Revolution is arming a neighborhood militia and wants pistols and rounds to hand out.",
-				items = new List<VsOrderItem>
-				{
-					I("handmade_pistol", 2),
-					I("small_pistol_ammo", 6)
-				},
+				desc = "The Revolution is arming a neighborhood militia and wants pistols to hand out.",
+				item = "handmade_pistol",
+				count = 2,
 				pay = 180,
 				rep = 6,
 				win = Event("lower_level_mob_justice", 2, "A militia walks the Lower Levels", "Armed by {0}, a Revolution militia now patrols the Lower Levels and settles disputes its own way. Residents who do not trust it are arming themselves.")
@@ -579,10 +535,8 @@ public static class VersusOrders
 				requester = "The precinct",
 				title = "Garrison water",
 				desc = "Station Security is moving a garrison into the Lower Levels and will not have its men drinking from the corridor taps. It needs bottled water to hold the blocks.",
-				items = new List<VsOrderItem>
-				{
-					I("bottled_water", 8)
-				},
+				item = "bottled_water",
+				count = 8,
 				pay = 170,
 				rep = 6,
 				win = Shift("Weapons seized", 2, "The garrison holds the Lower Levels", "Watered by {0}, the garrison went door to door and seized every weapon it found. Plenty of the confiscated guns have since turned up for sale, and nobody at the precinct will say how.", N("WEAPON", -20), N("AMMUNITION", -20))
@@ -846,23 +800,45 @@ public static class VersusOrders
 		return Post(index);
 	}
 
+	/// A record id no record and no order on the board has used.
+	private static string NewRecordId()
+	{
+		int num = records.Count;
+		string text;
+		do
+		{
+			text = Versus.Rules.run + "-o" + num.ToString(CultureInfo.InvariantCulture);
+			num++;
+		}
+		while (records.Any((VsOrderRecord r) => r.id == text) || VersusRequests.OrdersOf(text).Count > 0);
+		return text;
+	}
+
 	private static string Post(int index)
 	{
+		Tidy();
+		// One pair on the boards at a time.
+		VsOrderRecord open = records.FirstOrDefault((VsOrderRecord r) => r.state == "open");
+		if (open != null)
+		{
+			Log.Warn("versus: the order pair " + Pairs[index].key + " waits: " + open.id + " (" + open.key + ") is still open");
+			return "a pair is still open";
+		}
 		VsOrderPair vsOrderPair = Pairs[index];
 		int lobbyDay = LobbyDay;
 		string[] array = MatchNames(index);
 		VsOrderRecord vsOrderRecord = new VsOrderRecord
 		{
-			id = Versus.Rules.run + "-o" + records.Count.ToString(CultureInfo.InvariantCulture),
+			id = NewRecordId(),
 			key = vsOrderPair.key,
 			lobbyDay = lobbyDay,
 			expires = lobbyDay + Days,
 			shopA = (array != null) ? array[0] : "",
 			shopB = (array != null) ? array[1] : ""
 		};
-		int num = PostSide(vsOrderRecord, "a", vsOrderPair.a);
-		int num2 = PostSide(vsOrderRecord, "b", vsOrderPair.b);
-		if (num == 0 || num2 == 0)
+		bool flag = PostSide(vsOrderRecord, "a", vsOrderPair.a);
+		bool flag2 = PostSide(vsOrderRecord, "b", vsOrderPair.b);
+		if (!flag || !flag2)
 		{
 			VersusRequests.CallOff(vsOrderRecord.id, null);
 			Log.Warn("versus: the order pair " + vsOrderPair.key + " could not be posted: a side has no goods the game can ask for");
@@ -878,22 +854,46 @@ public static class VersusOrders
 		return null;
 	}
 
-	private static int PostSide(VsOrderRecord rec, string side, VsOrderSide s)
+	/// A side's one card on the board.
+	private static bool PostSide(VsOrderRecord rec, string side, VsOrderSide s)
+	{
+		VsReqKind vsReqKind = VersusRequests.KindOf(s.item);
+		if (vsReqKind == null || !vsReqKind.Allowed)
+		{
+			Log.Warn("versus: the order " + rec.key + ":" + side + " cannot ask for " + s.item + ": " + (vsReqKind?.Why ?? "no such item"));
+			return false;
+		}
+		int reward = Math.Max(MinReward, (int)Math.Round((double)vsReqKind.Value * (double)s.count * (double)s.pay / 100.0, MidpointRounding.AwayFromZero));
+		return VersusRequests.AddOrder(rec.id + ":" + side, s.faction, s.requester, s.title, s.desc, s.item, s.count, reward, s.rep, rec.expires - rec.lobbyDay) != null;
+	}
+
+	/// Host: one open card per side of an open pair, and none for a pair that is not open. Older runs posted a card per
+	/// kind of goods: the side keeps the card for its goods now, or else its first.
+	internal static int Tidy()
 	{
 		int num = 0;
-		foreach (VsOrderItem item in s.items)
+		foreach (IGrouping<string, VsRequest> item in VersusRequests.OpenOrders().GroupBy((VsRequest q) => q.order))
 		{
-			VsReqKind vsReqKind = VersusRequests.KindOf(item.id);
-			if (vsReqKind == null || !vsReqKind.Allowed)
+			VsOrderRecord vsOrderRecord = RecordOf(item.Key);
+			if (vsOrderRecord == null || vsOrderRecord.state != "open")
 			{
-				Log.Warn("versus: the order " + rec.key + ":" + side + " skips " + item.id + ": " + (vsReqKind?.Why ?? "no such item"));
+				num += VersusRequests.CallOff(item.Key, null);
 				continue;
 			}
-			int reward = Math.Max(MinReward, (int)Math.Round((double)vsReqKind.Value * (double)item.count * (double)s.pay / 100.0, MidpointRounding.AwayFromZero));
-			if (VersusRequests.AddOrder(rec.id + ":" + side, s.faction, s.requester, s.title, s.desc, item.id, item.count, reward, s.rep, rec.expires - rec.lobbyDay) != null)
+			if (item.Count() < 2)
 			{
-				num++;
+				continue;
 			}
+			string text = item.Key.Substring(item.Key.LastIndexOf(':') + 1);
+			VsOrderPair vsOrderPair = PairOf(vsOrderRecord.key);
+			string want = vsOrderPair?.Side(text).item;
+			VsRequest vsRequest = item.FirstOrDefault((VsRequest q) => q.item == want) ?? item.First();
+			num += VersusRequests.CallOff(item.Key, vsRequest.id);
+		}
+		if (num > 0)
+		{
+			Log.Info("versus: " + num + " leftover faction card(s) called off; one card per side stays");
+			VersusRequests.Publish();
 		}
 		return num;
 	}
@@ -1028,6 +1028,11 @@ public static class VersusOrders
 		if (Versus.Ended || Versus.Rules == null || !Versus.MarketAdditions)
 		{
 			return;
+		}
+		if (!tidied)
+		{
+			tidied = true;
+			Tidy();
 		}
 		int lobbyDay = LobbyDay;
 		if (nextPost == 0)

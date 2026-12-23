@@ -1314,6 +1314,27 @@ public static class VersusRequests
 		Versus.ToHost(KPost, msgVsReqPost);
 	}
 
+	/// Bots only: sends a broker's order past this copy's own checks, so the host's are tried; paid and paid back as
+	/// OrderFromBroker.
+	internal static void OrderFromBrokerUnchecked(string item, int count, int offer)
+	{
+		EnsureRun();
+		PlayerStore store = Game.Store;
+		store.playerCash -= offer;
+		MsgVsReqPost msgVsReqPost = new MsgVsReqPost
+		{
+			nonce = ++nonce,
+			broker = true,
+			item = item,
+			count = count,
+			offer = offer
+		};
+		pending[msgVsReqPost.nonce] = msgVsReqPost;
+		LastAnswer = "sent";
+		Log.Info("versus: sending the host a broker's order for " + count + " " + item + " at " + offer + " unchecked");
+		Versus.ToHost(KPost, msgVsReqPost);
+	}
+
 	/// Orders from the broker: the price is paid now and not returned; the host's refusal pays it back.
 	internal static string OrderFromBroker(string item, int count, int grade = 0)
 	{
@@ -1507,6 +1528,13 @@ public static class VersusRequests
 			Log.Warn("versus: the order " + order + " may not ask for " + item + ": " + (vsReqKind?.Why ?? "no such item"));
 			return null;
 		}
+		// One open card per side: posting a side again keeps its card.
+		VsRequest open = requests.FirstOrDefault((VsRequest q) => IsOrder(q) && q.state == "open" && q.order == (order ?? ""));
+		if (open != null)
+		{
+			Log.Warn("versus: the order " + order + " is already on the board as " + open.id);
+			return open;
+		}
 		int lobbyDay = LobbyDay;
 		VsRequest vsRequest = new VsRequest
 		{
@@ -1552,6 +1580,13 @@ public static class VersusRequests
 			SaveHost();
 		}
 		return num;
+	}
+
+	/// Host: every faction's open orders.
+	internal static List<VsRequest> OpenOrders()
+	{
+		EnsureRun();
+		return requests.Where((VsRequest q) => IsOrder(q) && q.state == "open").ToList();
 	}
 
 	/// Host: the orders of a key or prefix, open or not.
@@ -2131,9 +2166,11 @@ public static class VersusRequests
 					flag |= !hashSet.Contains(IdPrefix + item.id);
 				}
 			}
+			// One card per side of a pair, whatever an older host sends.
+			HashSet<string> sides = new HashSet<string>(StringComparer.Ordinal);
 			foreach (MsgVsReqEntry order in orders)
 			{
-				if (!filling.Contains(order.id))
+				if (!filling.Contains(order.id) && sides.Add(string.IsNullOrEmpty(order.order) ? order.id : order.order))
 				{
 					store.storeRequests.Add(ToStoreRequest(order));
 					flag |= !hashSet.Contains(IdPrefix + order.id);
@@ -2711,6 +2748,44 @@ public static class VersusRequests
 		}
 	}
 
+	/// The opposing side's entry of a faction order on this copy's board, or null.
+	internal static MsgVsReqEntry Opposing(string id)
+	{
+		MsgVsReqEntry e = orders.FirstOrDefault((MsgVsReqEntry o) => o.id == id);
+		int num = (e?.order ?? "").LastIndexOf(':');
+		if (num <= 0)
+		{
+			return null;
+		}
+		string pair = e.order.Substring(0, num + 1);
+		return orders.FirstOrDefault((MsgVsReqEntry o) => o.order != e.order && o.order.StartsWith(pair, StringComparison.Ordinal));
+	}
+
+	/// A faction order of a pair on the game's card: marked contested, the opposing side named, framed in the game's
+	/// warning colour.
+	internal static void DressOrderCard(StoreRequestElement el, StoreRequest r)
+	{
+		MsgVsReqEntry e = Opposing(r.id.Substring(IdPrefix.Length));
+		if ((Object)(object)el.faction != (Object)null)
+		{
+			el.faction.text = Lang.Trf("Contested: {0}", el.faction.text);
+		}
+		if (e != null && (Object)(object)el.description != (Object)null)
+		{
+			el.description.text = "<b>" + Lang.Trf("Against: {0}", Lang.Tr(Who(e.name))) + "</b>\n" + el.description.text;
+		}
+		if ((Object)(object)el.image != (Object)null)
+		{
+			Outline outline = el.image.gameObject.GetComponent<Outline>();
+			if ((Object)(object)outline == (Object)null)
+			{
+				outline = el.image.gameObject.AddComponent<Outline>();
+			}
+			outline.effectColor = WildNetworkStyle.INFO_WARNING;
+			outline.effectDistance = new Vector2(3f, 3f);
+		}
+	}
+
 	// ---- Tick
 
 	[SystemTick]
@@ -2866,9 +2941,16 @@ internal static class VersusRequestCardPatch
 {
 	private static void Postfix(StoreRequestElement __instance, StoreRequest request)
 	{
-		if (Net.Versus && VersusRequests.IsRival(request) && string.IsNullOrEmpty(request.factionId))
+		if (Net.Versus && VersusRequests.IsRival(request))
 		{
-			VersusRequests.DressCard(__instance, request);
+			if (string.IsNullOrEmpty(request.factionId))
+			{
+				VersusRequests.DressCard(__instance, request);
+			}
+			else
+			{
+				VersusRequests.DressOrderCard(__instance, request);
+			}
 		}
 	}
 }
