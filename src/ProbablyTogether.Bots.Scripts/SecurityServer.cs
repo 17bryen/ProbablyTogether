@@ -10,6 +10,7 @@ public sealed class SecurityServer : BotScript
 
 	protected override void Build()
 	{
+		NormalSpeedWhile("a customer is at the counter", () => FullDayLab.CurrentId() != "none");
 		WaitFor("role", 60f, () => Net.IsServer, () => "role " + Net.Role);
 		WaitFor("shop-loaded", 300f, () => BotProbes.InShop, () => "scene " + BotProbes.Scene);
 		Do("state", () => BotProbes.Format(BotProbes.ReadAll(), "day", "cash", "sec.wrongful", "sec.aug", "sec.unlocked", "sec.poster", "sec.fp"));

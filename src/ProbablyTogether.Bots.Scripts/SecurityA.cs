@@ -27,6 +27,7 @@ public sealed class SecurityA : SecurityClientScript
 
 	protected override void Build()
 	{
+		NormalSpeedWhile("a customer is at the counter", () => FullDayLab.CurrentId() != "none");
 		Joined();
 		WaitServer("both-players", 300f, (IReadOnlyDictionary<string, string> v) => v.TryGetValue("players", out var value) && value == "2", "players");
 		Do("open-shutter", delegate

@@ -188,6 +188,7 @@ public static class BotRunner
 	internal static void Tick()
 	{
 		BotProbes.Tick();
+		BotTimeScale.Update();
 		if (current == null)
 		{
 			if (pending.Count == 0)
@@ -213,6 +214,7 @@ public static class BotRunner
 			{
 				stepBegun = true;
 				botStep.StartedAt = realtimeSinceStartup;
+				botStep.StartedAtGame = Time.time;
 				if (botStep.Timeout > 0f)
 				{
 					BotLog.Info(current.Name, "step " + botStep.Name + " (up to " + botStep.Timeout.ToString("F0", CultureInfo.InvariantCulture) + " s)");
@@ -335,6 +337,7 @@ public static class BotRunner
 			BotLog.Info(current.Name, "probe asks so far: " + BotProbes.Resends + " asked again (no answer in 3 s), " + BotProbes.Held + " held while loading");
 		}
 		BotProbes.ForgetAsks();
+		BotTimeScale.ClearHolds();
 		current = null;
 		AllDone();
 	}
