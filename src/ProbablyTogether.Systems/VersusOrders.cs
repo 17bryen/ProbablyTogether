@@ -1025,7 +1025,7 @@ public static class VersusOrders
 
 	private static void HostTick()
 	{
-		if (Versus.Ended || Versus.Rules == null)
+		if (Versus.Ended || Versus.Rules == null || !Versus.MarketAdditions)
 		{
 			return;
 		}

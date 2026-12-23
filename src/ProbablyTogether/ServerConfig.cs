@@ -56,6 +56,9 @@ public sealed class ServerConfig
 	/// A versus day lasts at least this long from its morning before the bedtime timer can end it (0: no minimum).
 	public int versusMinDayMinutes;
 
+	/// Rival Shops: faction orders and the broker on the request board.
+	public bool versusMarketAdditions = true;
+
 	[JsonIgnore]
 	public string[] adminSteamIds = new string[0];
 

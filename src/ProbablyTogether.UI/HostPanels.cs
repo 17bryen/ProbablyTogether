@@ -594,6 +594,8 @@ internal static partial class HostPanels
 		p.Body = rivals;
 		Label(p, "victorylabel", 610f, Lang.Tr("Victory"));
 		Picker picker = Select(p, "victory", Left, 646f, 400f, VictoryLabels, Math.Max(0, Array.IndexOf(VictoryModes, v.Mode)));
+		Checkbox(p, "market", 610f, Lang.Tr("Marketplace Additions"), v.MarketAdditions, Left + 560f, 414f);
+		Label(p, "markethint", 644f, Lang.Tr("Faction orders and the broker on the request board."), 18f, dim: true, 28f, wrap: false, Left + 604f, 370f);
 		p.Body = body;
 		Action show = delegate
 		{
@@ -646,6 +648,7 @@ internal static partial class HostPanels
 				Players = players,
 				OwnTrades = p.Checks["own"].On,
 				Mode = p.Pickers.TryGetValue("victory", out var value) ? VictoryModes[value.Index] : "buyout",
+				MarketAdditions = !p.Checks.TryGetValue("market", out var market) || market.On,
 				Days = 365
 			};
 			if (versusRules.Mode == "days" && (!int.TryParse(Text(p, "days").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out versusRules.Days) || versusRules.Days < 1 || versusRules.Days > 365))
@@ -710,6 +713,9 @@ internal static partial class HostPanels
 
 		/// One of VictoryModes: how the run is won.
 		public string Mode = "buyout";
+
+		/// Faction orders and the broker on the request board.
+		public bool MarketAdditions = true;
 	}
 
 	/// The ways a versus run is won, in the order the select shows them.

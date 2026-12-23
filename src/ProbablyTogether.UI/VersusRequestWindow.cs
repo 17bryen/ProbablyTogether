@@ -480,6 +480,10 @@ internal static class VersusRequestWindow
 	/// broker.
 	private static float BuildTerms(float x, float y)
 	{
+		if (!Versus.MarketAdditions)
+		{
+			broker = false;
+		}
 		bool flag = IsWater(selectedId);
 		float num2 = flag ? 78f : 0f;
 		float num = (broker ? 272f : 348f) + num2;
@@ -488,10 +492,13 @@ internal static class VersusRequestWindow
 		{
 			SetBroker(value: false);
 		});
-		ModeButton(parent, "broker", 187f, 54f, Lang.Tr("Broker"), broker, delegate
+		if (Versus.MarketAdditions)
 		{
-			SetBroker(value: true);
-		});
+			ModeButton(parent, "broker", 187f, 54f, Lang.Tr("Broker"), broker, delegate
+			{
+				SetBroker(value: true);
+			});
+		}
 		if (flag)
 		{
 			TextMeshProUGUI textMeshProUGUI2 = NewText(parent, "grade_label", 20f, 106f, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);

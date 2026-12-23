@@ -33,6 +33,9 @@ public sealed class VsRules
 	/// New shops skip the game's intro (the lobby's setting; a trade that cannot play it always skips).
 	public bool skipIntro = true;
 
+	/// Faction orders and the broker on the request board.
+	public bool marketAdditions = true;
+
 	public string difficulty = "normal";
 
 	/// Days the lobby has started: one more after every bedtime.
@@ -378,6 +381,8 @@ public static class Versus
 
 	internal static IReadOnlyList<VsRow> Board => board;
 
+	internal static bool MarketAdditions => Rules?.marketAdditions ?? true;
+
 	internal static bool HeldNow => board.Any((VsRow r) => r.held);
 
 	/// The timer is stopped, waiting on a customer the day cannot end on.
@@ -580,6 +585,7 @@ public static class Versus
 			days = cfg.versusDays,
 			bedSeconds = cfg.readyTimeoutSeconds,
 			minDaySeconds = Math.Max(0, Math.Min(60, cfg.versusMinDayMinutes)) * 60,
+			marketAdditions = cfg.versusMarketAdditions,
 			difficulty = string.IsNullOrEmpty(difficulty) ? "normal" : difficulty
 		};
 		if (!UseRunFolder(baseFolder ?? Paths.Root, flag ? text0 : restoreTo))

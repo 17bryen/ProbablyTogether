@@ -549,6 +549,7 @@ internal static class HostFlow
 				Days = Mathf.Clamp(((int?)jObject["versusDays"]) ?? 14, 1, 365),
 				BedSeconds = Mathf.Clamp(((int?)jObject["readyTimeoutSeconds"]) ?? 120, 5, 600),
 				MinDayMinutes = Mathf.Clamp(((int?)jObject["versusMinDayMinutes"]) ?? 5, 0, 60),
+				MarketAdditions = ((bool?)jObject["versusMarketAdditions"]) ?? true,
 				Mode = (((string)jObject["versusMode"]) == "days") ? "days" : "buyout"
 			};
 		}
@@ -718,6 +719,7 @@ internal static class HostFlow
 		jObject["readyTimeoutSeconds"] = new JValue(versusRules.BedSeconds);
 		jObject["versusMode"] = new JValue(versusRules.Mode);
 		jObject["versusMinDayMinutes"] = new JValue(versusRules.MinDayMinutes);
+		jObject["versusMarketAdditions"] = new JValue(versusRules.MarketAdditions);
 		jObject["playerOwnership"] = new JValue(versusRules.OwnTrades);
 		try
 		{
@@ -735,6 +737,7 @@ internal static class HostFlow
 		serverConfig.readyTimeoutSeconds = versusRules.BedSeconds;
 		serverConfig.versusMode = versusRules.Mode;
 		serverConfig.versusMinDayMinutes = versusRules.MinDayMinutes;
+		serverConfig.versusMarketAdditions = versusRules.MarketAdditions;
 		Systems.Versus.Held = true;
 		string text = Systems.Versus.HostBegin(serverConfig, NewDifficulty(), HostMenu.HostFolder, DataFolder());
 		if (text != null)

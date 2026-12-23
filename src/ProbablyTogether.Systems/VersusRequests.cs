@@ -1202,6 +1202,10 @@ public static class VersusRequests
 	/// Why this copy cannot order from the broker now, or null. The host checks again.
 	internal static string LocalBrokerRefusal(string item, int count, int grade = 0)
 	{
+		if (!Versus.MarketAdditions)
+		{
+			return Lang.Tr("There's no broker on this street.");
+		}
 		string text = BaseRefusal(item, count, grade);
 		if (text != null)
 		{
@@ -1720,6 +1724,10 @@ public static class VersusRequests
 		if (Versus.Ended)
 		{
 			text = "the run is over";
+		}
+		else if (!Versus.MarketAdditions)
+		{
+			text = "there's no broker on this street";
 		}
 		else if (vsRow == null || vsRow.state == "starting" || vsRow.state == "loading" || vsRow.state == "over")
 		{
