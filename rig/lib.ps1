@@ -1,4 +1,4 @@
-# Shared helpers for the rig scripts: the game copy, the build, the LOCK, and the waits the suites share.
+﻿# Shared helpers for the rig scripts: the game copy, the build, the LOCK, and the waits the suites share.
 
 # ---------- where things are
 
@@ -56,36 +56,99 @@ function New-LinkedTree([string]$Path, [string]$Target) {
 }
 
 # Files are hard links and folders junctions, except the data folder (the game looks for Mods next to it), its Managed
-# folder and Mods.
-# Rebuilt when the source copy changes (setup.ps1 after a game update). The Mods folder is kept.
-function Sync-GameCopy([string]$Rig) {
+# folder and Mods. With -Company the folder gets its own globalgamemanagers naming that company, so the game keeps its
+# settings in its own folder (AppData\LocalLow\<company>). Rebuilt when the source copy changes (setup.ps1 after a game
+# update). The Mods folder is kept.
+function Sync-LinkedGame([string]$Rig, [string]$Dst, [string]$Company = '') {
   $src = Get-SourceGame $Rig
   $exe = Join-Path $src 'Probably Stolen.exe'
   if (-not (Test-Path $exe)) { throw "no game copy at ${src}: run rig\setup.ps1 in the main checkout" }
-  $dst = Get-GameDir $Rig
   $ggm = Get-Item (Join-Path $src 'Probably Stolen_Data\globalgamemanagers')
-  $stamp = "$src|$((Get-Item $exe).LastWriteTimeUtc.Ticks)|$($ggm.Length)|$($ggm.LastWriteTimeUtc.Ticks)"
-  $stampFile = Join-Path $dst 'source.txt'
+  $stamp = "$src|$((Get-Item $exe).LastWriteTimeUtc.Ticks)|$($ggm.Length)|$($ggm.LastWriteTimeUtc.Ticks)|$Company"
+  $stampFile = Join-Path $Dst 'source.txt'
   if ((Test-Path $stampFile) -and (Get-Content $stampFile -Raw).Trim() -eq $stamp) { return }
-  $mods = Join-Path $Rig 'copy-mods.tmp'
-  if (Test-Path (Join-Path $dst 'Mods')) { Remove-LinkedTree $mods; Move-Item (Join-Path $dst 'Mods') $mods }
-  Remove-LinkedTree $dst
-  New-Item -ItemType Directory -Force $dst | Out-Null
+  $mods = "$Dst-mods.tmp"
+  if (Test-Path (Join-Path $Dst 'Mods')) { Remove-LinkedTree $mods; Move-Item (Join-Path $Dst 'Mods') $mods }
+  Remove-LinkedTree $Dst
+  New-Item -ItemType Directory -Force $Dst | Out-Null
   foreach ($e in Get-ChildItem -LiteralPath $src -Force) {
-    $to = Join-Path $dst $e.Name
+    $to = Join-Path $Dst $e.Name
     if (-not $e.PSIsContainer) { New-HardLink $to $e.FullName }
     elseif ($e.Name -eq 'Mods') { }
     elseif ($e.Name -eq 'Probably Stolen_Data') {
       New-Item -ItemType Directory -Force $to | Out-Null
       foreach ($d in Get-ChildItem -LiteralPath $e.FullName -Force) {
         if ($d.Name -eq 'Managed') { New-LinkedTree (Join-Path $to $d.Name) $d.FullName }
-        elseif ($d.PSIsContainer) { New-Junction (Join-Path $to $d.Name) $d.FullName } else { New-HardLink (Join-Path $to $d.Name) $d.FullName }
+        elseif ($d.PSIsContainer) { New-Junction (Join-Path $to $d.Name) $d.FullName }
+        elseif ($Company -and $d.Name -eq 'globalgamemanagers') { Copy-Item $d.FullName (Join-Path $to $d.Name); Set-GameCompany (Join-Path $to $d.Name) $Company }
+        else { New-HardLink (Join-Path $to $d.Name) $d.FullName }
       }
     }
     else { New-Junction $to $e.FullName }
   }
-  if (Test-Path $mods) { Move-Item $mods (Join-Path $dst 'Mods') } else { New-Item -ItemType Directory -Force (Join-Path $dst 'Mods\ProbablyTogether') | Out-Null }
+  if (Test-Path $mods) { Move-Item $mods (Join-Path $Dst 'Mods') } else { New-Item -ItemType Directory -Force (Join-Path $Dst 'Mods\ProbablyTogether') | Out-Null }
   Set-Content $stampFile $stamp
+}
+
+function Sync-GameCopy([string]$Rig) { Sync-LinkedGame $Rig (Get-GameDir $Rig) }
+
+# The company name in globalgamemanagers, which names the settings folder: replaced by one of the same length.
+function Set-GameCompany([string]$File, [string]$Company) {
+  $b = [IO.File]::ReadAllBytes($File)
+  $new = [Text.Encoding]::ASCII.GetBytes($Company)
+  foreach ($old in 'Questing Goose RigLab', 'Questing Goose Studio') {
+    $o = [Text.Encoding]::ASCII.GetBytes($old)
+    if ($o.Length -ne $new.Length) { throw "company name '$Company' must have $($o.Length) characters" }
+    for ($i = 4; $i -le $b.Length - $o.Length; $i++) {
+      if ([BitConverter]::ToInt32($b, $i - 4) -ne $o.Length) { continue }
+      $match = $true
+      for ($j = 0; $j -lt $o.Length; $j++) { if ($b[$i + $j] -ne $o[$j]) { $match = $false; break } }
+      if ($match) { [Array]::Copy($new, 0, $b, $i, $new.Length); [IO.File]::WriteAllBytes($File, $b); return }
+    }
+  }
+  throw "the company name was not found in $File"
+}
+
+# ---------- copy slots: every running copy has its own game folder and settings folder
+
+# Slot n's settings folder is AppData\LocalLow\Questing Goose Rig<nnn>; the scanner test's is Questing Goose RigScn.
+function Get-SlotCompany([string]$Slot) { if ($Slot -eq 'scanner') { return 'Questing Goose RigScn' }; return 'Questing Goose Rig{0:D3}' -f [int]$Slot }
+function Get-SlotSettings([string]$Slot) { return Join-Path $env:USERPROFILE ('AppData\LocalLow\' + (Get-SlotCompany $Slot) + '\Probably Stolen\SaveFile.es3') }
+function Get-SlotDir([string]$Rig, [string]$Slot) { return Join-Path $Rig "slots\$Slot" }
+
+# Takes the first free slot, across every checkout: a slot is free when the process its file names is gone.
+function Enter-CopySlot([string]$Rig, [int]$Max = 32) {
+  $dir = Join-Path (Get-SharedRig $Rig) 'slot-claims'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  for ($n = 1; $n -le $Max; $n++) {
+    $f = Join-Path $dir ('{0:D3}.pid' -f $n)
+    if (Test-Path $f) {
+      $id = 0; [void][int]::TryParse(((Get-Content $f -TotalCount 1 -ErrorAction SilentlyContinue) + '').Trim(), [ref]$id)
+      if ($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { continue }
+      Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
+    try {
+      $fs = [IO.File]::Open($f, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      $bytes = [Text.Encoding]::ASCII.GetBytes("$PID"); $fs.Write($bytes, 0, $bytes.Length); $fs.Close()
+      return "$n"
+    } catch [IO.IOException] { }
+  }
+  throw "all $Max copy slots are taken"
+}
+
+function Set-CopySlotOwner([string]$Rig, [string]$Slot, [int]$ProcessId) {
+  if ($Slot -eq 'scanner') { return }
+  Set-Content (Join-Path (Get-SharedRig $Rig) ('slot-claims\{0:D3}.pid' -f [int]$Slot)) "$ProcessId"
+}
+
+# The slot's game folder, linked to the source copy, with this checkout's build in its Mods folder.
+function Sync-SlotCopy([string]$Rig, [string]$Slot) {
+  $dst = Get-SlotDir $Rig $Slot
+  Sync-LinkedGame $Rig $dst (Get-SlotCompany $Slot)
+  $from = Join-Path (Get-GameDir $Rig) 'Mods'
+  $out = robocopy $from (Join-Path $dst 'Mods') /MIR /NJH /NJS /NP /NFL /NDL /R:2 /W:1
+  if ($LASTEXITCODE -ge 8) { throw "could not copy the build into ${dst}: $out" }
+  return $dst
 }
 
 # Copies this checkout's build into its own game folder (never into the shared copy).
@@ -95,6 +158,14 @@ function Install-Build([string]$Rig) {
   $to = Join-Path (Get-GameDir $Rig) 'Mods\ProbablyTogether'
   New-Item -ItemType Directory -Force $to | Out-Null
   Copy-Item "$build\ProbablyTogether.dll", "$build\manifest.xml" $to -Force
+  Update-Approvals $Rig @('--slots', '16')
+}
+
+# Writes your approval of the mod into every rig settings folder that lacks it (approval.py).
+function Update-Approvals([string]$Rig, [string[]]$More = @()) {
+  $py = Get-Command python -ErrorAction SilentlyContinue
+  if (-not $py) { "approval: python not found; rig copies keep the approvals they have"; return }
+  & $py.Source -I (Join-Path $Rig 'approval.py') @More
 }
 
 function Get-InstalledHash([string]$Rig) {

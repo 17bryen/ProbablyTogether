@@ -4,6 +4,9 @@ game-*/
 # This checkout's game folder: links to the copy, with its own Mods folder.
 copy/
 copy-mods.tmp/
+# One game folder per running copy, and which slots are taken.
+slots/
+slot-claims/
 # What the tests write.
 run/
 data/
@@ -26,3 +29,4 @@ release.ps1
 batch*.ps1
 set-process-mute.ps1
 durations.json
+__pycache__/

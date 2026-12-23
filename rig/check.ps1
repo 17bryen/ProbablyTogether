@@ -21,6 +21,7 @@ $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 function Old($name, $server, $a, $b) { $r = $rig; return { & "$r\suite.ps1" -Name $name -Server $server -A $a -B $b -TimeoutSec 480 }.GetNewClosure() }
 
 $tests = @(
+  @{ name = 'scanner';     tags = 'new','scanner';                   about = 'the game''s mod scanner on this build with developer mode off, as in a player''s game'; run = { & "$rig\scannersuite.ps1" } }
   @{ name = 'members';     tags = 'new','0.4','members';             about = 'seats, seat cap, rent and customer scaling, restart from save'; run = { & "$rig\memberssuite.ps1" } }
   @{ name = 'bays';        tags = 'new','0.4','ownership','bays';    about = 'a storage bay each, closed to others, takes any item, restart from save'; run = { & "$rig\bayssuite.ps1" } }
   @{ name = 'specs';       tags = 'new','0.4','ownership','specs';   about = 'one trade each, kit from the game, machines closed to others, restart from save'; run = { & "$rig\specssuite.ps1" } }
