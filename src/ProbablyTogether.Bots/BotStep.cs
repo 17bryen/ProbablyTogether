@@ -13,6 +13,8 @@ public sealed class BotStep
 
 	internal float StartedAt;
 
+	internal float StartedAtGame;
+
 	internal bool ContinueOnFail;
 
 	internal bool Quiet;
@@ -24,6 +26,9 @@ public sealed class BotStep
 	internal Func<string> TimeoutDetail;
 
 	public float Elapsed => Time.realtimeSinceStartup - StartedAt;
+
+	/// Seconds of the game's own clock since the step began (faster than Elapsed under --br-timescale).
+	public float GameElapsed => Time.time - StartedAtGame;
 
 	public BotStep Soft()
 	{
