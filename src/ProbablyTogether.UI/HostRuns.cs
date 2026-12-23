@@ -308,6 +308,16 @@ internal static class HostRuns
 		}
 	}
 
+	internal static void Busy()
+	{
+		Say(Lang.Tr("That save is in the lobby now."));
+	}
+
+	internal static string FolderOf(int id)
+	{
+		return (Listing && runs.TryGetValue(id, out var value)) ? value.Folder : null;
+	}
+
 	internal static bool IsPlate(object plate)
 	{
 		try
@@ -603,6 +613,10 @@ internal static class HostRunsLoadPatch
 {
 	private static bool Prefix(int slotId, string file)
 	{
+		if (HostFlow.SwapTo(slotId, file))
+		{
+			return false;
+		}
 		if (HostSaves.InGame)
 		{
 			HostSaves.Load(slotId, file);
@@ -618,6 +632,11 @@ internal static class HostRunsDeletePatch
 {
 	private static bool Prefix(int slotId)
 	{
+		if (HostFlow.HoldsSave(slotId))
+		{
+			HostRuns.Busy();
+			return false;
+		}
 		return !HostRuns.Delete(slotId);
 	}
 }

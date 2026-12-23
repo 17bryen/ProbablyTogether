@@ -67,6 +67,9 @@ public sealed class MsgLobby
 	/// The host's Skip intro; a trade that cannot play the intro skips it whatever this says (LobbyNet.IntroForced).
 	public bool skipIntro = true;
 
+	/// Counts the lobbies the host opened this session: a new one after the host changed the save.
+	public int session;
+
 	public List<LobbyPlayer> players = new List<LobbyPlayer>();
 }
 
@@ -126,6 +129,13 @@ public static class LobbyNet
 	internal const string KBack = "lobby.back";
 
 	internal static int Backs;
+
+	private static int sessions;
+
+	/// Lobbies this player has been in on this connection, one more each time the host changes the save.
+	internal static int ClientSessions;
+
+	private static int lastSession = -1;
 
 	private static float refreshAt;
 
@@ -211,6 +221,7 @@ public static class LobbyNet
 		pending.Clear();
 		state = new MsgLobby
 		{
+			session = ++sessions,
 			name = name ?? "",
 			versus = versus,
 			loaded = loaded,
@@ -271,6 +282,26 @@ public static class LobbyNet
 		starting = false;
 		state = null;
 		pending.Clear();
+	}
+
+	/// Host: the lobby's save is changed: this lobby goes, its connected players stay for the next one.
+	internal static void HostDetach()
+	{
+		if (!hosting)
+		{
+			return;
+		}
+		Log.Info("lobby: '" + state?.name + "' makes way for another save; " + Server.LobbyPeers().Count + " player(s) stay");
+		hosting = false;
+		starting = false;
+		state = null;
+		pending.Clear();
+	}
+
+	/// The players online in the lobby, the host among them: Steam id and name.
+	internal static List<KeyValuePair<string, string>> Online()
+	{
+		return (state?.players ?? new List<LobbyPlayer>()).Where((LobbyPlayer p) => !p.offline).Select((LobbyPlayer p) => new KeyValuePair<string, string>(p.steam ?? "", p.name ?? "")).ToList();
 	}
 
 	/// The saved row of a player coming back, matched by Steam id, else by name.
@@ -901,6 +932,11 @@ public static class LobbyNet
 		bool flag2 = !flag && text == viewSent;
 		viewSent = text;
 		view = m;
+		if (m.session != lastSession)
+		{
+			lastSession = m.session;
+			ClientSessions++;
+		}
 		Client.ServerName = m.name ?? Client.ServerName;
 		if (flag && Client.State == ProbablyTogether.ClientState.Handshake)
 		{
