@@ -1636,6 +1636,13 @@ public static class VersusRequests
 		return -1;
 	}
 
+	/// Host: whether a shop posted a request of its own on the board this run, broker orders and faction orders aside.
+	internal static bool HasPosted(int player, ulong steam)
+	{
+		EnsureRun();
+		return requests.Any((VsRequest q) => !IsOrder(q) && !q.broker && (q.player == player || (steam != 0L && q.steam == steam)));
+	}
+
 	private static bool Same(VsRequest q, int player)
 	{
 		if (q.player == player)

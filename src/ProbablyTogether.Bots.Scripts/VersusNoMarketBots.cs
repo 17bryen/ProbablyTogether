@@ -68,7 +68,7 @@ public sealed class VersusNoMarketHost : VersusNoMarketBase
 		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
 		Opening();
 		WaitFor("both-shops-told-us-their-trades", 120f, () => VersusOrders.TradesHeard >= 2 && VersusOrders.ShopGroups().Count == 2 && VersusOrders.ShopGroups().All((System.Collections.Generic.KeyValuePair<string, System.Collections.Generic.HashSet<string>> g) => g.Value.Count > 0), () => Nx);
-		Check("a-pair-could-be-matched", () => Enumerable.Range(0, VersusOrders.Pairs.Count).Any((int i) => VersusOrders.MatchNames(i) != null), () => Nx);
+		WaitFor("a-pair-could-be-matched", 60f, () => VersusOrders.ShopSupplies().All((VsOrderSupply s) => s.requests) && Enumerable.Range(0, VersusOrders.Pairs.Count).Any((int i) => VersusOrders.MatchNames(i) != null), () => string.Join("; ", VersusOrders.ShopSupplies().Select((VsOrderSupply s) => s.ToString())) + "; " + Nx);
 		Days();
 		Check("the-host-never-planned-a-pair", () => VersusOrders.NextPost == 0 && VersusOrders.Records.Count == 0 && VersusRequests.OpenOrders().Count == 0, () => Nx);
 	}

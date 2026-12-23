@@ -6,8 +6,13 @@ using ProbablyTogether.Systems;
 
 namespace ProbablyTogether.Bots.Scripts;
 
-/// Versus faction orders: both shops have Joe Wild's Marketplace Requests and report their trade groups. The host (the
-/// water merchant) checks that its picker only chooses pairs that set the water merchant against the gunsmith, then
+/// Versus faction orders: both shops have Joe Wild's Marketplace Requests and report their trade groups, their
+/// production machines and the upgrade; the player (the gunsmith) also puts a recycler in its shop. The host (the water
+/// merchant) checks that the recycler makes the gunsmith a supplier of the tower pair's scrap without the junker's
+/// group (both of that pair's sides then being the gunsmith's, it is not matched), that a made-up shop owning an ammo
+/// press supplies the launch pair's rounds without the gunsmith's group, and that no pair is matched or picked while
+/// only one shop has Marketplace Requests. It checks that its picker only chooses pairs that set the water merchant
+/// against the gunsmith, then
 /// forces the launch pair (the Upper Levels' party wanting water against the Revolution wanting rounds to crash it);
 /// both sides show on both PC boards as the factions' own StoreRequests, exactly one card a side, each marked contested
 /// and naming the other side; posting again adds none. The host holds its board, so the pair stays on
@@ -121,6 +126,56 @@ public abstract class VersusOrderBase : VersusRequestBase
 		return hashSet != null && hashSet2 != null && hashSet.Contains(vsOrderPair.a.group) && hashSet2.Contains(vsOrderPair.b.group) && new HashSet<string> { vsOrderPair.a.group, vsOrderPair.b.group }.SetEquals(new string[2] { "water", "gunsmith" });
 	}
 
+	/// A machine of nobody's trade that makes scrap metal, the junker's side of the tower pair.
+	protected const string Recycler = "recycler";
+
+	protected static string Sx => string.Join("; ", VersusOrders.ShopSupplies().Select((VsOrderSupply s) => s.ToString())) + "; " + Ox;
+
+	protected static VsOrderSupply RivalSupply()
+	{
+		return (Rival == null) ? null : VersusOrders.ShopSupplies().FirstOrDefault((VsOrderSupply s) => s.name == Rival.name);
+	}
+
+	/// A made-up shop for the matching checks.
+	protected static VsOrderSupply Supply(string name, string group, string machine, bool requests)
+	{
+		VsOrderSupply vsOrderSupply = new VsOrderSupply
+		{
+			name = name,
+			requests = requests
+		};
+		if (group != null)
+		{
+			vsOrderSupply.groups.Add(group);
+		}
+		if (machine != null)
+		{
+			vsOrderSupply.machines.Add(machine);
+		}
+		return vsOrderSupply;
+	}
+
+	/// Puts one machine in our shop, owned: on the floor, or in the back room when it does not fit.
+	protected void SpawnMachine(string kind)
+	{
+		Do(kind + "-in-our-shop", delegate
+		{
+			GameItem gameItem = ItemSpawner.Spawn(kind);
+			if (gameItem == null)
+			{
+				return "the game made no " + kind;
+			}
+			GeneralHelper.SetItemOwned(gameItem, true);
+			GraphUtils.EmporiumTryAdd(gameItem);
+			if (gameItem.parentInventory == null)
+			{
+				GraphUtils.EmporiumTryAdd(EmporiumEntry.Instance.backInvinvElement, gameItem);
+			}
+			return kind + ((gameItem.parentInventory != null) ? " in" : " did not fit") + "; owned " + Owned(kind);
+		});
+		Check("we-own-a-" + kind, () => Owned(kind) >= 1, () => "owned " + Owned(kind));
+	}
+
 	protected static string OrdersFile => Versus.RunFolder + "/orders.json";
 
 	protected static string OrdersRecord => File.Exists(OrdersFile) ? File.ReadAllText(OrdersFile) : "";
@@ -197,6 +252,47 @@ public sealed class VersusOrderHost : VersusOrderBase
 		Opening();
 		WaitFor("both-shops-told-us-their-trades", 120f, () => VersusOrders.TradesHeard >= 2 && VersusOrders.ShopGroups().Count == 2 && VersusOrders.ShopGroups().All((KeyValuePair<string, HashSet<string>> g) => g.Value.Count > 0), () => string.Join("; ", VersusOrders.ShopGroups().Select((KeyValuePair<string, HashSet<string>> g) => g.Key + ": " + string.Join(",", g.Value))) + "; " + Ox);
 		Check("water-merchant-and-gunsmith", () => VersusOrders.ShopGroups().Any((KeyValuePair<string, HashSet<string>> g) => g.Value.Contains("water")) && VersusOrders.ShopGroups().Any((KeyValuePair<string, HashSet<string>> g) => g.Value.Contains("gunsmith")), () => Ox);
+		WaitFor("both-shops-have-marketplace-requests-and-the-gunsmith-its-recycler", 90f, delegate
+		{
+			List<VsOrderSupply> list = VersusOrders.ShopSupplies();
+			VsOrderSupply vsOrderSupply = RivalSupply();
+			return list.Count == 2 && list.All((VsOrderSupply s) => s.requests) && vsOrderSupply != null && vsOrderSupply.machines.Contains(Recycler);
+		}, () => Sx);
+		Check("the-recycler-makes-the-gunsmith-a-scrap-supplier", delegate
+		{
+			List<VsOrderSupply> list = VersusOrders.ShopSupplies();
+			int num = list.FindIndex((VsOrderSupply s) => Rival != null && s.name == Rival.name);
+			VsOrderPair vsOrderPair = VersusOrders.PairOf("tower");
+			int num2 = VersusOrders.Pairs.IndexOf(vsOrderPair);
+			// The tower's two sides are then both the gunsmith's: no second shop, no match.
+			return num >= 0 && !list[num].groups.Contains(vsOrderPair.b.group) && VersusOrders.Suppliers(vsOrderPair.b, list).Contains(num) && VersusOrders.Suppliers(vsOrderPair.a, list).SequenceEqual(new int[1] { num }) && VersusOrders.Match(num2, list) == null;
+		}, () => Sx);
+		Check("a-machine-owner-supplies-a-side-without-its-trade", delegate
+		{
+			VsOrderSide b = VersusOrders.Pairs[PairIndex].b;
+			VsOrderSupply vsOrderSupply = Supply("bot-water", "water", null, requests: true);
+			VsOrderSupply vsOrderSupply2 = Supply("bot-press", null, "ammo_press", requests: true);
+			VsOrderSupply vsOrderSupply3 = Supply("bot-plain", null, null, requests: true);
+			int[] array = VersusOrders.Match(PairIndex, new List<VsOrderSupply> { vsOrderSupply, vsOrderSupply2 });
+			return b.machines.Contains("ammo_press") && VersusOrders.Supplies(b, vsOrderSupply2) && !VersusOrders.Supplies(b, vsOrderSupply3) && array != null && array[0] == 0 && array[1] == 1 && VersusOrders.Match(PairIndex, new List<VsOrderSupply> { vsOrderSupply, vsOrderSupply3 }) == null;
+		}, () => Sx);
+		Check("no-pair-while-only-one-shop-has-marketplace-requests", delegate
+		{
+			List<VsOrderSupply> list = new List<VsOrderSupply>
+			{
+				Supply("bot-water", "water", "bottle_printer", requests: true),
+				Supply("bot-guns", "gunsmith", "ammo_press", requests: false)
+			};
+			List<VsOrderSupply> list2 = VersusOrders.ShopSupplies();
+			foreach (VsOrderSupply item in list2)
+			{
+				if (Rival != null && item.name == Rival.name)
+				{
+					item.requests = false;
+				}
+			}
+			return Enumerable.Range(0, VersusOrders.Pairs.Count).All((int i) => VersusOrders.Match(i, list) == null && VersusOrders.Match(i, list2) == null) && VersusOrders.Pick(list) == -1 && VersusOrders.Pick(list2) == -1 && VersusOrders.PairsPosted == 0;
+		}, () => Sx);
 		Check("the-launch-pair-sets-the-water-merchant-against-the-gunsmith", () => WaterAgainstGuns(PairIndex) && VersusOrders.Pairs[PairIndex].key == "launch", () => Ox);
 		Check("the-host-picks-a-pair-that-sets-the-two-shops-against-each-other", () => Enumerable.Range(0, 6).All((int i) => WaterAgainstGuns(VersusOrders.Pick())), () => Ox);
 		Check("no-pair-on-day-1", () => VersusOrders.PairsPosted == 0 && OrderCards.Count == 0, () => Ox);
@@ -281,6 +377,8 @@ public sealed class VersusOrderB : VersusOrderBase
 		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
 		Opening();
 		Check("we-are-the-gunsmith", () => VersusOrders.LastGroups.Contains("gunsmith"), () => Ox);
+		SpawnMachine(Recycler);
+		WaitFor("we-told-the-host-our-recycler-and-marketplace-requests", 45f, () => VersusOrders.LastRequests && VersusOrders.LastMachines.Split(',').Contains(Recycler), () => Ox);
 		Spawn(PlayerItem, PlayerCount);
 		WaitFor("the-pair-is-on-our-board", 240f, () => Card(PlayerItem, PlayerFaction) != null && Card(LateItem, LateFaction) != null, () => Ox);
 		Check("seen-once-as-a-pair", () => VersusOrders.PairsSeen == 1 && VersusRequests.Orders.Count == 2 && OrderCards.Count == 2 && VersusRequests.Open.Count == 0, () => Ox);

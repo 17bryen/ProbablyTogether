@@ -43,6 +43,10 @@ public sealed class VsOrderSide
 
 	public int count = 1;
 
+	/// The game's machines that make the goods (item identifiers); a shop owning one supplies the side without the
+	/// trade group. Empty for goods only a supplier or a kit gives.
+	public string[] machines = new string[0];
+
 	/// The reward: this percent of the goods' value.
 	public int pay = 175;
 
@@ -104,14 +108,46 @@ public sealed class VsOrderShop
 	public string trade = "";
 
 	public List<string> groups = new List<string>();
+
+	/// The report's version: 0 from older copies, which send no machines and no Marketplace Requests.
+	public int v;
+
+	public List<string> machines = new List<string>();
+
+	public bool requests;
 }
 
-/// A copy to the host: its trade and the trade groups it has, its own and those opened through Joe Wild.
+/// A copy to the host: its trade and the trade groups it has, its own and those opened through Joe Wild; from version
+/// 2, also the production machines it owns and whether it has Joe Wild's Marketplace Requests.
 public sealed class MsgVsOrderTrades
 {
 	public string trade = "";
 
 	public List<string> groups = new List<string>();
+
+	public int v;
+
+	public List<string> machines = new List<string>();
+
+	public bool requests;
+}
+
+/// What a shop of the run can supply, as the host matches pairs to it.
+public sealed class VsOrderSupply
+{
+	public string name = "";
+
+	public HashSet<string> groups = new HashSet<string>(StringComparer.Ordinal);
+
+	public HashSet<string> machines = new HashSet<string>(StringComparer.Ordinal);
+
+	/// Joe Wild's Marketplace Requests: only such a shop can fill a faction's card.
+	public bool requests;
+
+	public override string ToString()
+	{
+		return name + ": " + string.Join(",", groups) + ((machines.Count > 0) ? (" +" + string.Join(",", machines)) : "") + (requests ? "" : " (no requests)");
+	}
 }
 
 /// Host to every copy: how a pair ended.
@@ -135,7 +171,8 @@ public sealed class MsgVsOrderResult
 /// shop's PC board, as the game's own StoreRequests (through VersusRequests). The first shop to fill either side gets
 /// the game's reward; the other side is called off everywhere, a matching market event follows for every shop, and
 /// the paper reports it. A pair nobody fills lapses. The two sides ask for different trades' goods, and a pair is only
-/// posted when two different shops can supply one side each.
+/// posted when two different shops, each with Joe Wild's Marketplace Requests, can supply one side each: through the
+/// side's trade group, or by owning a machine that makes its goods.
 public static class VersusOrders
 {
 	internal const string KTrades = "vs.order.trades";
@@ -155,6 +192,12 @@ public static class VersusOrders
 
 	/// Posted pairs whose shops count as recent when matching the next one.
 	internal const int RecentPairs = 2;
+
+	/// The trades report's version this copy sends (MsgVsOrderTrades.v).
+	internal const int ReportVersion = 2;
+
+	/// Seconds between this copy's looks for a changed report.
+	internal const float ReportEvery = 10f;
 
 	private static readonly Random rng = new Random();
 
@@ -176,6 +219,12 @@ public static class VersusOrders
 	private static bool wasUp;
 
 	private static int reportedDay = -1;
+
+	private static string reported = "";
+
+	private static bool reportedRequests;
+
+	private static float nextReportLook;
 
 	private static readonly HashSet<string> seenPairs = new HashSet<string>(StringComparer.Ordinal);
 
@@ -213,6 +262,10 @@ public static class VersusOrders
 
 	public static string LastGroups = "";
 
+	public static string LastMachines = "";
+
+	public static bool LastRequests;
+
 	internal static IReadOnlyList<VsOrderRecord> Records => records;
 
 	/// The lobby day the host posts its next pair from; 0 until the host has planned one.
@@ -243,6 +296,9 @@ public static class VersusOrders
 		tidied = false;
 		wasUp = false;
 		reportedDay = -1;
+		reported = "";
+		reportedRequests = false;
+		nextReportLook = 0f;
 		if (Net.LinkServer)
 		{
 			Load();
@@ -285,7 +341,10 @@ public static class VersusOrders
 
 	/// The table of opposed orders. Each side asks for one kind of goods from its trade group, and the two sides' groups
 	/// differ. Counts are about a day or two of that trade's work; pay is a percent of the goods' value. Text is English
-	/// here and translated where it is shown.
+	/// here and translated where it is shown. A side's machines are those whose own code makes its goods: the ammo press
+	/// (rounds and shells), the bottle printer (bottles), the furnace (ingots), the hydroponic bay (fruit and caps), the
+	/// animal cage (meat), the chem finisher (dust and pills), the recycler (scrap from junk), the RAS (caviar) and the
+	/// printer (pistol frames).
 	internal static readonly List<VsOrderPair> Pairs = new List<VsOrderPair>
 	{
 		new VsOrderPair
@@ -312,6 +371,7 @@ public static class VersusOrders
 				title = "Crash the party",
 				desc = "The Upper Levels pour water like wine at a party while the Lower Levels ration theirs. The Revolution means to spoil the evening, and its cell wants pistol rounds.",
 				item = "small_pistol_ammo",
+				machines = new string[1] { "ammo_press" },
 				count = 12,
 				pay = 190,
 				rep = 6,
@@ -331,6 +391,7 @@ public static class VersusOrders
 				title = "Free water drive",
 				desc = "Whole corridors of the Lower Levels have run dry. Volunteers are handing out water door to door and need bottles to give.",
 				item = "bottled_water",
+				machines = new string[1] { "bottle_printer" },
 				count = 8,
 				pay = 170,
 				rep = 7,
@@ -344,6 +405,7 @@ public static class VersusOrders
 				title = "Private pumping line",
 				desc = "An Upper Levels bottler means to sink its own pumps into the Lower Levels main and sell the dry corridors their own water back. It needs metal ingots for the pump housings.",
 				item = "metal_ingot",
+				machines = new string[1] { "furnace" },
 				count = 5,
 				pay = 180,
 				rep = 6,
@@ -363,6 +425,7 @@ public static class VersusOrders
 				title = "Soup kitchen",
 				desc = "The Lower Levels soup kitchen feeds the out-of-work, and its pots are nearly empty. It needs Nutrifruit, and plenty of it.",
 				item = "nutrifruit",
+				machines = new string[1] { "hydroponic" },
 				count = 20,
 				pay = 190,
 				rep = 7,
@@ -376,6 +439,7 @@ public static class VersusOrders
 				title = "Smugglers' banquet",
 				desc = "The Black Market's bosses are holding a banquet to settle old scores. Nobody at that table will touch PEAT: they want fresh meat, butchered this week.",
 				item = "raw_meat",
+				machines = new string[1] { "animal_cage" },
 				count = 2,
 				pay = 150,
 				rep = 6,
@@ -395,6 +459,7 @@ public static class VersusOrders
 				title = "Clinic water",
 				desc = "A fever is going round the Lower Levels, and the Clinic is turning the sick away. It needs clean bottled water to keep its patients alive.",
 				item = "bottled_water",
+				machines = new string[1] { "bottle_printer" },
 				count = 8,
 				pay = 170,
 				rep = 7,
@@ -408,6 +473,7 @@ public static class VersusOrders
 				title = "Dream Dust stash",
 				desc = "The Revolution pays its fighters in Dream Dust when it has nothing else to pay them with, and wants a fresh stash cooked.",
 				item = "dream_dust",
+				machines = new string[1] { "chem_finisher" },
 				count = 12,
 				pay = 190,
 				rep = 6,
@@ -427,6 +493,7 @@ public static class VersusOrders
 				title = "Crackdown",
 				desc = "Station Security plans a sweep of the dealers' corners and needs shotgun shells for its raiding parties.",
 				item = "shotgun_ammo",
+				machines = new string[1] { "ammo_press" },
 				count = 6,
 				pay = 180,
 				rep = 6,
@@ -440,6 +507,7 @@ public static class VersusOrders
 				title = "Smuggling run",
 				desc = "Word is that Security is about to strike. The Black Market wants one last load of Dream Caps moved off the grow-racks before it does.",
 				item = "dream_cap",
+				machines = new string[1] { "hydroponic" },
 				count = 10,
 				pay = 180,
 				rep = 6,
@@ -459,6 +527,7 @@ public static class VersusOrders
 				title = "Clear the block",
 				desc = "An Upper Levels developer means to raise a new tower on a Lower Levels block, and the families living there will not move. Its hired guards want shotgun shells to move them.",
 				item = "shotgun_ammo",
+				machines = new string[1] { "ammo_press" },
 				count = 6,
 				pay = 180,
 				rep = 6,
@@ -472,6 +541,7 @@ public static class VersusOrders
 				title = "Hold the block",
 				desc = "The Lower Levels repair crews mean to patch up the block the developer wants and bar it against the developer's guards. They need scrap metal, and a lot of it.",
 				item = "scrap_metal",
+				machines = new string[1] { "recycler" },
 				count = 20,
 				pay = 190,
 				rep = 7,
@@ -491,6 +561,7 @@ public static class VersusOrders
 				title = "Charity gala",
 				desc = "The Upper Levels hold a charity gala while the crews strike below. A jar of caviar is expected at the head table.",
 				item = "caviar",
+				machines = new string[1] { "ras" },
 				count = 1,
 				pay = 180,
 				rep = 6,
@@ -504,6 +575,7 @@ public static class VersusOrders
 				title = "Strike fund",
 				desc = "The striking crews hold the picket line around the clock and need caffeine pills to stay awake on it.",
 				item = "caffeine_pill",
+				machines = new string[1] { "chem_finisher" },
 				count = 20,
 				pay = 190,
 				rep = 7,
@@ -523,6 +595,7 @@ public static class VersusOrders
 				title = "Arm the militia",
 				desc = "The Revolution is arming a neighborhood militia and wants pistols to hand out.",
 				item = "handmade_pistol",
+				machines = new string[1] { "printer" },
 				count = 2,
 				pay = 180,
 				rep = 6,
@@ -536,6 +609,7 @@ public static class VersusOrders
 				title = "Garrison water",
 				desc = "Station Security is moving a garrison into the Lower Levels and will not have its men drinking from the corridor taps. It needs bottled water to hold the blocks.",
 				item = "bottled_water",
+				machines = new string[1] { "bottle_printer" },
 				count = 8,
 				pay = 170,
 				rep = 6,
@@ -590,6 +664,47 @@ public static class VersusOrders
 		return list;
 	}
 
+	/// Every machine a side of the table names.
+	internal static HashSet<string> ProductionMachines()
+	{
+		HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal);
+		foreach (VsOrderPair pair in Pairs)
+		{
+			hashSet.UnionWith(pair.a.machines);
+			hashSet.UnionWith(pair.b.machines);
+		}
+		return hashSet;
+	}
+
+	/// The table's machines this copy owns, placed or in storage, leaving out those another player's exclusive trade
+	/// locks here.
+	internal static List<string> LocalMachines()
+	{
+		List<string> list = new List<string>();
+		try
+		{
+			EmporiumEntry instance = EmporiumEntry.Instance;
+			if (instance == null)
+			{
+				return list;
+			}
+			HashSet<string> wanted = ProductionMachines();
+			foreach (GameItem item in instance.GetAllOwnedItems())
+			{
+				if (item != null && item.identifier != null && wanted.Contains(item.identifier) && !list.Contains(item.identifier) && VersusTrades.MachineRefusal(item) == null)
+				{
+					list.Add(item.identifier);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: reading our machines threw: " + ex.Message);
+		}
+		list.Sort(StringComparer.Ordinal);
+		return list;
+	}
+
 	/// A trade's own groups, for a shop that has not reported.
 	internal static List<string> GroupsOfTrade(string trade)
 	{
@@ -608,7 +723,8 @@ public static class VersusOrders
 		return list;
 	}
 
-	private static void Report()
+	/// Tells the host what this copy can supply; unless forced, only when it changed since the last report.
+	private static void Report(bool force)
 	{
 		PlayerStore store = Game.Store;
 		if (store == null)
@@ -618,11 +734,23 @@ public static class VersusOrders
 		MsgVsOrderTrades msgVsOrderTrades = new MsgVsOrderTrades
 		{
 			trade = store.startType.ToString(),
-			groups = LocalGroups()
+			groups = LocalGroups(),
+			v = ReportVersion,
+			machines = LocalMachines(),
+			requests = VersusRequests.Unlocked()
 		};
+		string text = msgVsOrderTrades.trade + "|" + string.Join(",", msgVsOrderTrades.groups) + "|" + string.Join(",", msgVsOrderTrades.machines) + "|" + msgVsOrderTrades.requests;
+		reportedRequests = msgVsOrderTrades.requests;
+		if (!force && text == reported)
+		{
+			return;
+		}
+		reported = text;
 		TradesReported++;
 		LastGroups = string.Join(",", msgVsOrderTrades.groups);
-		Log.Info("versus: telling the host our trade groups: " + msgVsOrderTrades.trade + " [" + LastGroups + "]");
+		LastMachines = string.Join(",", msgVsOrderTrades.machines);
+		LastRequests = msgVsOrderTrades.requests;
+		Log.Info("versus: telling the host what we supply: " + msgVsOrderTrades.trade + " [" + LastGroups + "], machines [" + LastMachines + "], marketplace requests " + LastRequests);
 		Versus.ToHost(KTrades, msgVsOrderTrades);
 	}
 
@@ -642,8 +770,9 @@ public static class VersusOrders
 		}
 		TradesHeard++;
 		string key = ShopKey(vsRow);
-		List<string> list = (m.groups ?? new List<string>()).Where((string g) => !string.IsNullOrEmpty(g)).Distinct().OrderBy((string g) => g, StringComparer.Ordinal).ToList();
-		if (shops.TryGetValue(key, out var value) && value.trade == m.trade && value.groups.SequenceEqual(list))
+		List<string> list = Tidied(m.groups);
+		List<string> list2 = Tidied(m.machines);
+		if (shops.TryGetValue(key, out var value) && value.trade == m.trade && value.groups.SequenceEqual(list) && value.v == m.v && (value.machines ?? new List<string>()).SequenceEqual(list2) && value.requests == m.requests)
 		{
 			return;
 		}
@@ -652,43 +781,70 @@ public static class VersusOrders
 			key = key,
 			name = vsRow.name,
 			trade = m.trade ?? "",
-			groups = list
+			groups = list,
+			v = m.v,
+			machines = list2,
+			requests = m.requests
 		};
-		Log.Info("versus: " + vsRow.name + " can supply " + m.trade + " [" + string.Join(",", list) + "]");
+		Log.Info("versus: " + vsRow.name + " can supply " + m.trade + " [" + string.Join(",", list) + "], machines [" + string.Join(",", list2) + "], marketplace requests " + ((m.v >= ReportVersion) ? m.requests.ToString() : "not reported (an older copy)"));
 		Save();
+	}
+
+	private static List<string> Tidied(List<string> ids)
+	{
+		return (ids ?? new List<string>()).Where((string g) => !string.IsNullOrEmpty(g)).Distinct().OrderBy((string g) => g, StringComparer.Ordinal).ToList();
 	}
 
 	/// The trade groups of every shop in the run, reported or from its starting trade.
 	internal static List<KeyValuePair<string, HashSet<string>>> ShopGroups()
 	{
-		List<KeyValuePair<string, HashSet<string>>> list = new List<KeyValuePair<string, HashSet<string>>>();
+		return ShopSupplies().Select((VsOrderSupply s) => new KeyValuePair<string, HashSet<string>>(s.name, s.groups)).ToList();
+	}
+
+	/// What every shop in the run can supply. A shop that has not reported has its starting trade's groups; one whose
+	/// copy does not report Marketplace Requests has it if it posted a request of its own this run.
+	internal static List<VsOrderSupply> ShopSupplies()
+	{
+		List<VsOrderSupply> list = new List<VsOrderSupply>();
 		foreach (VsRow item in Versus.Board)
 		{
 			if (item.retired || item.state == "over")
 			{
 				continue;
 			}
-			HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal);
+			VsOrderSupply vsOrderSupply = new VsOrderSupply
+			{
+				name = item.name
+			};
 			if (shops.TryGetValue(ShopKey(item), out var value))
 			{
-				hashSet.UnionWith(value.groups);
+				vsOrderSupply.groups.UnionWith(value.groups);
+				vsOrderSupply.machines.UnionWith(value.machines ?? new List<string>());
+				vsOrderSupply.requests = (value.v >= ReportVersion) ? value.requests : VersusRequests.HasPosted(item.player, item.steam);
 			}
 			else
 			{
-				hashSet.UnionWith(GroupsOfTrade(item.spec));
+				vsOrderSupply.groups.UnionWith(GroupsOfTrade(item.spec));
+				vsOrderSupply.requests = VersusRequests.HasPosted(item.player, item.steam);
 			}
-			list.Add(new KeyValuePair<string, HashSet<string>>(item.name, hashSet));
+			list.Add(vsOrderSupply);
 		}
 		return list;
 	}
 
-	/// The shops that can supply a side: those with its trade group.
-	internal static List<int> Suppliers(VsOrderSide s, List<KeyValuePair<string, HashSet<string>>> groups)
+	/// Whether a shop can supply a side: it has the side's trade group or owns a machine that makes its goods.
+	internal static bool Supplies(VsOrderSide s, VsOrderSupply shop)
+	{
+		return shop.groups.Contains(s.group) || s.machines.Any(shop.machines.Contains);
+	}
+
+	/// The shops that can supply a side and fill its card: those with Marketplace Requests that supply it.
+	internal static List<int> Suppliers(VsOrderSide s, List<VsOrderSupply> supplies)
 	{
 		List<int> list = new List<int>();
-		for (int i = 0; i < groups.Count; i++)
+		for (int i = 0; i < supplies.Count; i++)
 		{
-			if (groups[i].Value.Contains(s.group))
+			if (supplies[i].requests && Supplies(s, supplies[i]))
 			{
 				list.Add(i);
 			}
@@ -709,23 +865,23 @@ public static class VersusOrders
 		return hashSet;
 	}
 
-	/// Two different shops for a pair, side a's and side b's (indexes into groups), the fewest of them from a recent
-	/// pair; null if no two different shops can supply one side each.
-	internal static int[] Match(int index, List<KeyValuePair<string, HashSet<string>>> groups)
+	/// Two different shops for a pair, side a's and side b's (indexes into supplies), the fewest of them from a recent
+	/// pair; null if no two different shops with Marketplace Requests can supply one side each.
+	internal static int[] Match(int index, List<VsOrderSupply> supplies)
 	{
 		VsOrderPair vsOrderPair = Pairs[index];
 		HashSet<string> hashSet = RecentShops();
 		int[] result = null;
 		int num = int.MaxValue;
-		foreach (int item in Suppliers(vsOrderPair.a, groups))
+		foreach (int item in Suppliers(vsOrderPair.a, supplies))
 		{
-			foreach (int item2 in Suppliers(vsOrderPair.b, groups))
+			foreach (int item2 in Suppliers(vsOrderPair.b, supplies))
 			{
 				if (item == item2)
 				{
 					continue;
 				}
-				int num2 = (hashSet.Contains(groups[item].Key) ? 1 : 0) + (hashSet.Contains(groups[item2].Key) ? 1 : 0);
+				int num2 = (hashSet.Contains(supplies[item].name) ? 1 : 0) + (hashSet.Contains(supplies[item2].name) ? 1 : 0);
 				if (num2 < num)
 				{
 					result = new int[2] { item, item2 };
@@ -739,48 +895,58 @@ public static class VersusOrders
 	/// The names of the shops a pair would be matched to now, side a's then side b's; null if it cannot be matched.
 	internal static string[] MatchNames(int index)
 	{
-		List<KeyValuePair<string, HashSet<string>>> groups = ShopGroups();
-		int[] array = Match(index, groups);
+		List<VsOrderSupply> supplies = ShopSupplies();
+		int[] array = Match(index, supplies);
 		return (array == null) ? null : new string[2]
 		{
-			groups[array[0]].Key,
-			groups[array[1]].Key
+			supplies[array[0]].name,
+			supplies[array[1]].name
 		};
 	}
 
 	/// Lower is better: pairs whose sides each have a single supplier first, then pairs with fewer recent shops.
-	private static int Rank(int index, List<KeyValuePair<string, HashSet<string>>> groups, HashSet<string> recent)
+	private static int Rank(int index, List<VsOrderSupply> supplies, HashSet<string> recent)
 	{
 		VsOrderPair vsOrderPair = Pairs[index];
-		int[] array = Match(index, groups);
-		int num = (Suppliers(vsOrderPair.a, groups).Count == 1 && Suppliers(vsOrderPair.b, groups).Count == 1) ? 0 : 10;
-		return num + (recent.Contains(groups[array[0]].Key) ? 1 : 0) + (recent.Contains(groups[array[1]].Key) ? 1 : 0);
+		int[] array = Match(index, supplies);
+		int num = (Suppliers(vsOrderPair.a, supplies).Count == 1 && Suppliers(vsOrderPair.b, supplies).Count == 1) ? 0 : 10;
+		return num + (recent.Contains(supplies[array[0]].name) ? 1 : 0) + (recent.Contains(supplies[array[1]].name) ? 1 : 0);
 	}
 
 	/// The pair to post: one that sets two different shops against each other, never the last one posted; -1 if none.
 	internal static int Pick()
 	{
-		List<KeyValuePair<string, HashSet<string>>> groups = ShopGroups();
+		return Pick(ShopSupplies());
+	}
+
+	internal static int Pick(List<VsOrderSupply> supplies)
+	{
 		HashSet<string> recent = RecentShops();
-		string text = string.Join("; ", groups.Select((KeyValuePair<string, HashSet<string>> g) => g.Key + ": " + string.Join(",", g.Value)));
-		List<int> list = Enumerable.Range(0, Pairs.Count).Where((int i) => Pairs[i].key != lastKey && Match(i, groups) != null).ToList();
+		string text = string.Join("; ", supplies.Select((VsOrderSupply s) => s.ToString()));
+		int num = supplies.Count((VsOrderSupply s) => s.requests);
+		if (num < 2)
+		{
+			Log.Info("versus: " + num + " of " + supplies.Count + " shop(s) have Marketplace Requests [" + text + "]; no order pair until two do, trying again tomorrow");
+			return -1;
+		}
+		List<int> list = Enumerable.Range(0, Pairs.Count).Where((int i) => Pairs[i].key != lastKey && Match(i, supplies) != null).ToList();
 		// The last pair again only when it is the one pair these shops can take.
 		if (list.Count == 0)
 		{
-			list = Enumerable.Range(0, Pairs.Count).Where((int i) => Match(i, groups) != null).ToList();
+			list = Enumerable.Range(0, Pairs.Count).Where((int i) => Match(i, supplies) != null).ToList();
 		}
 		if (list.Count == 0)
 		{
-			Log.Info("versus: no order pair sets two different shops against each other among " + groups.Count + " shop(s) [" + text + "]; trying again tomorrow");
+			Log.Info("versus: no order pair sets two different shops against each other among " + supplies.Count + " shop(s) [" + text + "]; trying again tomorrow");
 			return -1;
 		}
-		int best = list.Min((int i) => Rank(i, groups, recent));
-		List<int> list2 = list.Where((int i) => Rank(i, groups, recent) == best).ToList();
-		int num = list2[rng.Next(list2.Count)];
-		int[] array = Match(num, groups);
-		VsOrderPair vsOrderPair = Pairs[num];
-		Log.Info("versus: picking an order pair for " + groups.Count + " shop(s) [" + text + "]: " + vsOrderPair.key + " of " + list.Count + " eligible, " + groups[array[0]].Key + " (" + vsOrderPair.a.group + ") against " + groups[array[1]].Key + " (" + vsOrderPair.b.group + "), rank " + best + ", recent [" + string.Join(",", recent) + "]");
-		return num;
+		int best = list.Min((int i) => Rank(i, supplies, recent));
+		List<int> list2 = list.Where((int i) => Rank(i, supplies, recent) == best).ToList();
+		int num2 = list2[rng.Next(list2.Count)];
+		int[] array = Match(num2, supplies);
+		VsOrderPair vsOrderPair = Pairs[num2];
+		Log.Info("versus: picking an order pair for " + supplies.Count + " shop(s) [" + text + "]: " + vsOrderPair.key + " of " + list.Count + " eligible, " + supplies[array[0]].name + " (" + vsOrderPair.a.group + ") against " + supplies[array[1]].name + " (" + vsOrderPair.b.group + "), rank " + best + ", recent [" + string.Join(",", recent) + "]");
+		return num2;
 	}
 
 	// ---- Host: posting, settling, lapsing
@@ -1212,10 +1378,18 @@ public static class VersusOrders
 			if (flag)
 			{
 				int dayCounter = StoreStation.GetDayCounter();
+				float now = UnityEngine.Time.realtimeSinceStartup;
 				if (!wasUp || dayCounter != reportedDay)
 				{
 					reportedDay = dayCounter;
-					Report();
+					nextReportLook = now + ReportEvery;
+					Report(force: true);
+				}
+				// A machine bought or Marketplace Requests unlocked during the day: told when it changes.
+				else if (now >= nextReportLook || VersusRequests.Unlocked() != reportedRequests)
+				{
+					nextReportLook = now + ReportEvery;
+					Report(force: false);
 				}
 			}
 			wasUp = flag;
@@ -1231,6 +1405,6 @@ public static class VersusOrders
 
 	internal static string Describe()
 	{
-		return "orders: posted " + PairsPosted + ", filled " + OrdersFilled + ", called off " + OrdersCalledOff + ", refused " + OrdersRefused + ", lapsed " + OrdersLapsed + ", market " + MarketEvents + " ('" + LastEvent + "'), news " + NewsPosted + " ('" + LastNews + "'), trades reported " + TradesReported + " [" + LastGroups + "], heard " + TradesHeard + ", pairs seen " + PairsSeen + ", results " + ResultsSeen + ", our fills " + OurFills + ", last pair '" + LastPair + "', last winner '" + LastWinner + "'; records [" + string.Join(", ", records.Select((VsOrderRecord r) => r.id + " " + r.key + " " + r.state + ((r.side.Length > 0) ? (" " + r.side) : "") + " to day " + r.expires)) + "], next " + nextPost;
+		return "orders: posted " + PairsPosted + ", filled " + OrdersFilled + ", called off " + OrdersCalledOff + ", refused " + OrdersRefused + ", lapsed " + OrdersLapsed + ", market " + MarketEvents + " ('" + LastEvent + "'), news " + NewsPosted + " ('" + LastNews + "'), trades reported " + TradesReported + " [" + LastGroups + "] machines [" + LastMachines + "] requests " + LastRequests + ", heard " + TradesHeard + ", pairs seen " + PairsSeen + ", results " + ResultsSeen + ", our fills " + OurFills + ", last pair '" + LastPair + "', last winner '" + LastWinner + "'; records [" + string.Join(", ", records.Select((VsOrderRecord r) => r.id + " " + r.key + " " + r.state + ((r.side.Length > 0) ? (" " + r.side) : "") + " to day " + r.expires)) + "], next " + nextPost;
 	}
 }
