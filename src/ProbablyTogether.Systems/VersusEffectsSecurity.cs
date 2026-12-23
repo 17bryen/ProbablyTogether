@@ -204,7 +204,7 @@ public static class VersusEffectsSecurity
 			return amount;
 		}
 		WatchlistBoosts++;
-		return (amount * 4 + 2) / 3;
+		return (amount * 3 + 1) / 2;
 	}
 }
 

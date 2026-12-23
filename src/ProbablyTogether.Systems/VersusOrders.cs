@@ -691,7 +691,7 @@ public static class VersusOrders
 			HashSet<string> wanted = ProductionMachines();
 			foreach (GameItem item in instance.GetAllOwnedItems())
 			{
-				if (item != null && item.identifier != null && wanted.Contains(item.identifier) && !list.Contains(item.identifier) && VersusTrades.MachineRefusal(item) == null)
+				if (item != null && item.identifier != null && wanted.Contains(item.identifier) && !list.Contains(item.identifier))
 				{
 					list.Add(item.identifier);
 				}
