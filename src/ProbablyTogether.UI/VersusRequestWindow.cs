@@ -478,6 +478,22 @@ internal static class VersusRequestWindow
 	/// Who fills it as two tab buttons; the water's grade as three for a water kind; count, and offer and days for the
 	/// rivals, each with the game's slot plates as its minus and plus buttons; the broker's price in their place for the
 	/// broker.
+	/// A grade's short name for its button; the cards and the info keep the game's full name.
+	private static string GradeButton(int grade)
+	{
+		switch (grade)
+		{
+		case -1:
+			return Lang.Tr("Empty");
+		case 0:
+			return Lang.Tr("Base");
+		case 1:
+			return Lang.Tr("High-Quality");
+		default:
+			return Lang.Tr("Pure");
+		}
+	}
+
 	private static float BuildTerms(float x, float y)
 	{
 		if (!Versus.MarketAdditions)
@@ -507,7 +523,7 @@ internal static class VersusRequestWindow
 			{
 				int which = i;
 				int num3 = i - VersusRequests.EmptyGrade;
-				ModeButton(parent, "grade_" + num3, 20f + (float)num3 * 82f, 132f, 74f, VersusRequests.GradeName(i), grade == i, delegate
+				ModeButton(parent, "grade_" + num3, 20f + (float)num3 * 82f, 132f, 74f, GradeButton(i), grade == i, delegate
 				{
 					SetGrade(which);
 				});
