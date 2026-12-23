@@ -324,7 +324,7 @@ public static class VersusEffects
 		return msgVsLoot;
 	}
 
-	/// What stops the thieves: cartel protection, the Alert perk, or the alarm (a burglar beats it more often).
+	/// What stops the thieves: cartel protection, the Alert perk, or the alarm (a burglar beats it more often, a crew most).
 	private static string Defence(PlayerStore ps, string service)
 	{
 		if (StoreService.GetCartelProtectionService()?.isUsing ?? false)
@@ -343,6 +343,10 @@ public static class VersusEffects
 			if (service == "bm_burglar")
 			{
 				num /= 2;
+			}
+			else if (service == "bm_crew")
+			{
+				num /= 4;
 			}
 			if (RNG.Roll(num))
 			{

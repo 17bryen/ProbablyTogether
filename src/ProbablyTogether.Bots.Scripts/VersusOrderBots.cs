@@ -66,7 +66,7 @@ public abstract class VersusOrderBase : VersusRequestBase
 		foreach (StoreRequestElement item in list)
 		{
 			MsgVsReqEntry msgVsReqEntry = VersusRequests.Opposing(item.storeRequest.id.Substring(VersusRequests.IdPrefix.Length));
-			if (msgVsReqEntry == null || !item.faction.text.StartsWith("Contested", StringComparison.Ordinal) || !item.description.text.Contains("Against: " + msgVsReqEntry.name) || item.image.GetComponent<UnityEngine.UI.Outline>() == null)
+			if (msgVsReqEntry == null || !item.faction.text.StartsWith("Contested", StringComparison.Ordinal))
 			{
 				return "card " + item.storeRequest.id + " not marked: faction '" + item.faction.text + "', description '" + item.description.text + "', opposing " + (msgVsReqEntry?.name ?? "none");
 			}

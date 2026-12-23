@@ -2761,28 +2761,12 @@ public static class VersusRequests
 		return orders.FirstOrDefault((MsgVsReqEntry o) => o.order != e.order && o.order.StartsWith(pair, StringComparison.Ordinal));
 	}
 
-	/// A faction order of a pair on the game's card: marked contested, the opposing side named, framed in the game's
-	/// warning colour.
+	/// A faction order of a pair on the game's card: marked contested.
 	internal static void DressOrderCard(StoreRequestElement el, StoreRequest r)
 	{
-		MsgVsReqEntry e = Opposing(r.id.Substring(IdPrefix.Length));
-		if ((Object)(object)el.faction != (Object)null)
+		if ((Object)(object)el.faction != (Object)null && !el.faction.text.StartsWith(Lang.Tr("Contested"), StringComparison.Ordinal))
 		{
 			el.faction.text = Lang.Trf("Contested: {0}", el.faction.text);
-		}
-		if (e != null && (Object)(object)el.description != (Object)null)
-		{
-			el.description.text = "<b>" + Lang.Trf("Against: {0}", Lang.Tr(Who(e.name))) + "</b>\n" + el.description.text;
-		}
-		if ((Object)(object)el.image != (Object)null)
-		{
-			Outline outline = el.image.gameObject.GetComponent<Outline>();
-			if ((Object)(object)outline == (Object)null)
-			{
-				outline = el.image.gameObject.AddComponent<Outline>();
-			}
-			outline.effectColor = WildNetworkStyle.INFO_WARNING;
-			outline.effectDistance = new Vector2(3f, 3f);
 		}
 	}
 

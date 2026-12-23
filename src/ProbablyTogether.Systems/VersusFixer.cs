@@ -113,13 +113,13 @@ public static class VersusFixer
 
 	internal static readonly List<FixerService> Services = new List<FixerService>
 	{
-		S("bm_vandal", BlackMarket, 0, 0, -100, 200, "RUINED_MACHINE1", "Vandal", "Your rival's shop is vandalised tonight, the way the game's own vandals do it. Nothing changes hands."),
-		S("bm_petty_thief", BlackMarket, 1, 0, 20, 200, "CRIMINEL_NETWORK", "Petty thief", "Steals one item worth under 70 from your rival tonight. It arrives on your counter in the morning. An alarm, cartel protection or Alert stops the thief; insurance pays your rival back."),
-		S("bm_burglar", BlackMarket, 2, 0, 40, 750, "HYPERTECH_SMUGGLER", "Burglar", "Steals one item worth up to 400 tonight. Gets past an alarm more often than a petty thief."),
-		S("bm_crew", BlackMarket, 0, 1, 60, 2000, "UNDERGROUND_EXCHANGE_ACCESS", "Crew job", "Two or three items tonight, none worth over 1000. An alarm or cartel protection can still stop the crew."),
+		S("bm_vandal", BlackMarket, 0, 0, -100, 200, "RUINED_MACHINE1", "Vandal", "Your rival's shop is vandalised tonight."),
+		S("bm_petty_thief", BlackMarket, 1, 0, 20, 200, "CRIMINEL_NETWORK", "Petty thief", "Send a thief to steal one item (<70 est. value) and leave it on your counter the next morning. Cartel protection or an alarm system can stop the thief."),
+		S("bm_burglar", BlackMarket, 2, 0, 40, 750, "HYPERTECH_SMUGGLER", "Burglar", "Send a burglar to steal one item (<400 est. value) and leave it on your counter the next morning. The burglar is more likely to get past an alarm than the petty thief."),
+		S("bm_crew", BlackMarket, 0, 1, 60, 2000, "UNDERGROUND_EXCHANGE_ACCESS", "Crew job", "Send a crew to steal two or three items from your rival tonight (<1000 total est. value) and leave them on your counter in the morning. An alarm is unlikely to stop the crew."),
 		S("sec_tip", Security, 0, 0, 0, 250, "SEC_INFORMANT", "Anonymous tip", "A lazy inspector visits your rival tomorrow. They can be bribed."),
 		S("sec_complaint", Security, 1, 0, 40, 750, "INSPECTION_INFORMANT", "Formal complaint", "An inspector who goes by the book visits your rival tomorrow and cannot be bribed."),
-		S("sec_watchlist", Security, 2, 0, 60, 1000, "SEC_GRACE", "Watchlist", "For a few days, every stolen or contraband trade your rival makes draws more of the inspectors' attention."),
+		S("sec_watchlist", Security, 2, 0, 60, 1000, "SEC_GRACE", "Watchlist", "For a few days, every stolen item or contraband trade a rival shop makes draws more attention from security. Their trades generate 33% additional crime and their investigations progress faster."),
 		S("ll_discount", LowerLevel, 0, 0, 0, 100, "BUY_REFERAL", "Discount hunter", "One of your rival's customers tomorrow is swapped for one who only takes donations and discounts."),
 		S("ll_timewasters", LowerLevel, 1, 0, 40, 200, "MARKETPLACE_REQUESTS", "Time-wasters", "Two or three low-value hagglers join your rival's queue tomorrow."),
 		S("ll_poach", LowerLevel, 2, 0, 60, 400, "SELL_REFERAL", "Poach a regular", "One of your rival's better lower-level customers comes to your shop tomorrow instead."),
