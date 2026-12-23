@@ -2105,6 +2105,7 @@ public static class Versus
 
 	internal static void SendStatus(bool force)
 	{
+		VersusBookings.Tick();
 		MsgVsStatus msgVsStatus = ReadStatus();
 		string text = Wire.Encode(KStatus, msgVsStatus, out var json) != null ? json : "";
 		if (!force && text == lastStatus && Time.realtimeSinceStartup - statusAt < 10f)
@@ -2122,6 +2123,7 @@ public static class Versus
 		{
 			return;
 		}
+		VersusBookings.OnStatus(player, value.steam);
 		string state = value.state;
 		value.spec = m.spec ?? "";
 		value.day = m.day;
@@ -2387,6 +2389,7 @@ public static class Versus
 				closeWaitUntil = realtimeSinceStartup + 3f;
 				NightsForced++;
 				Log.Info("versus: the shop is still " + (((int)store.storeState == 1) ? "open" : "in its morning") + " at bedtime: the game closes it");
+				List<string> waiting = VersusVisitors.Waiting(store);
 				try
 				{
 					StoreShutterButton.Instance.EndAndClose();
@@ -2395,6 +2398,7 @@ public static class Versus
 				{
 					Log.Error("versus: closing the shop threw: " + ex);
 				}
+				VersusVisitors.BookTomorrow(store, waiting);
 			}
 			return;
 		}

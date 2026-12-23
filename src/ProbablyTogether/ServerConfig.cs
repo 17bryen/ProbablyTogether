@@ -59,6 +59,9 @@ public sealed class ServerConfig
 	/// Rival Shops: faction orders and the broker on the request board.
 	public bool versusMarketAdditions = true;
 
+	/// Rival Shops: story visitors the host books on a player's shop once, "<steam id>:<visitor>" (visitor: appraisal).
+	public List<string> versusBookVisitors = new List<string>();
+
 	[JsonIgnore]
 	public string[] adminSteamIds = new string[0];
 

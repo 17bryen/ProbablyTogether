@@ -449,6 +449,7 @@ public static class VersusWalkOuts
 				{
 					continue;
 				}
+				VersusVisitors.Made(storeClient);
 				list.Add(storeClient);
 				ps.storeClientManager.TrackClient(storeClient);
 				Received++;

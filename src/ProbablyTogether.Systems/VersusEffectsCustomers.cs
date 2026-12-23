@@ -297,6 +297,7 @@ public static class VersusEffectsCustomers
 				StoreClient storeClient = StoreClientListDict.CreateStoreClient(item.id);
 				if (storeClient != null && storeClient.identifier == item.id)
 				{
+					VersusVisitors.Made(storeClient);
 					list.Add(storeClient);
 					ps.storeClientManager.TrackClient(storeClient);
 					Added++;
