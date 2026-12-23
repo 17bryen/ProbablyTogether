@@ -114,6 +114,7 @@ $build = Join-Path (Split-Path -Parent $rig) "src\bin\Release\netstandard2.1"
 if ($InstallBuild) {
   Copy-Item "$build\ProbablyTogether.dll" "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll" -Force
   Copy-Item "$build\manifest.xml" "$rig\game\Mods\ProbablyTogether\manifest.xml" -Force
+  try { & python -I "$rig\approval.py" } catch { "approval: python not found; rig copies keep the approvals they have" }
 }
 $hash = (Get-FileHash "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll").Hash.Substring(0,12).ToLower()
 $out = "$rig\results-check.txt"
