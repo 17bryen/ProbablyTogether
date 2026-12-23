@@ -9,7 +9,7 @@
 #
 # Results go to the console and to rig\results-check.txt; the exit code is 1 when a test fails or the game's mod scanner
 # refuses the build. A test counts as failed when a bot reports FAIL, gives no verdict, times out, or the game refuses
-# the mod. A failed test whose copies did not start properly (the shared settings file, a lost approval, a copy frozen by
+# the mod. A failed test whose copies did not start properly (a lost approval, a copy frozen by
 # an overloaded PC) runs once more
 # (-NoRetry: not). The run takes the rig's LOCK and waits for it while another checkout runs (-LockWaitMin; -NoLock
 # runs without it). "known" marks tests whose bots fail the same way on the upstream

@@ -213,7 +213,7 @@ function Exit-RigLock([string]$File) {
 
 # ---------- what a copy's log says
 
-# Lines that show a copy failed for reasons outside the test: the shared settings file, a lost approval, a copy frozen
+# Lines that show a copy failed for reasons outside the test: a sharing violation, a lost approval, a copy frozen
 # long enough for the server to drop it (the PC overloaded).
 $script:RigProblemPatterns = @('Sharing violation', '\[ModTrust\] Could not read the trust store', 'trust store does not match its signature')
 
