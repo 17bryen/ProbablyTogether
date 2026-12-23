@@ -104,22 +104,23 @@ internal static class Overlay
 		if (Ensure())
 		{
 			bool shopOnline = Ui.ShopOnline;
-			// Rival Shops: only the player list shows; cursors, lock labels and chat belong to a shared shop.
-			bool flag = shopOnline || VersusPanel.Up;
+			bool chatOnline = Ui.ChatOnline;
+			// Rival Shops: the player list and chat show; cursors and lock labels belong to a shared shop.
+			bool flag = chatOnline || VersusPanel.Up;
 			if (((Component)Root).gameObject.activeSelf != flag)
 			{
 				((Component)Root).gameObject.SetActive(flag);
 			}
 			SetActive(Cursors, shopOnline);
 			SetActive(Labels, shopOnline);
-			SetActive(ChatArea, shopOnline);
+			SetActive(ChatArea, chatOnline);
 			GameObject gameObject2 = ((Component)((Transform)NewRunArea).parent).gameObject;
 			bool flag2 = shopOnline && NewRun.Visible;
 			if (gameObject2.activeSelf != flag2)
 			{
 				gameObject2.SetActive(flag2);
 			}
-			bool flag3 = shopOnline && Chat.IsOpen;
+			bool flag3 = chatOnline && Chat.IsOpen;
 			if (((Component)InputRoot).gameObject.activeSelf != flag3)
 			{
 				((Component)InputRoot).gameObject.SetActive(flag3);

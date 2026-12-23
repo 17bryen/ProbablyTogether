@@ -31,6 +31,19 @@ public static class Ui
 		}
 	}
 
+	/// Chat works in a shared shop and, over the run's link, in Rival Shops.
+	internal static bool ChatOnline
+	{
+		get
+		{
+			if (ShopOnline)
+			{
+				return true;
+			}
+			return Net.Versus && (Net.LinkHost || (Net.LinkOnline && Client.Connected)) && InShop;
+		}
+	}
+
 	[SystemInit]
 	internal static void Init()
 	{
