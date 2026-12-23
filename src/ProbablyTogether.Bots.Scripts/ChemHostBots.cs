@@ -82,8 +82,6 @@ public sealed class ChemH : DayNightBotBase
 
 	private int volume;
 
-	private bool timed;
-
 	public override string Name => "chem-h";
 
 	public override BotRole Role => BotRole.Any;
@@ -105,8 +103,6 @@ public sealed class ChemH : DayNightBotBase
 
 	protected override void Build()
 	{
-		// The checks count heat per real second: from the first reading on, the host's clock runs at normal speed.
-		NormalSpeedWhile("the plate is timed", () => timed);
 		WaitFor("hosting", 240f, () => Net.IsHost && Net.IsLive && Live, () => "role " + Net.Role + ", live " + Net.IsLive + ", day " + DayNightBotBase.Day);
 		WaitFor("b-here", 240f, () => ProbablyTogether.Server.PlayerCount >= 2, () => ProbablyTogether.Server.PlayerCount + " player(s)");
 		Delay("b-settles", 6f);
@@ -157,11 +153,6 @@ public sealed class ChemH : DayNightBotBase
 			return (text == "applied") ? StepStatus.Pass : StepStatus.Running;
 		});
 		Check("bottle-is-on-the-plate", () => ChemLab.OnPlate(ChemLab.Bottle, ChemLab.Plate), () => "on the plate: " + ChemLab.OnPlate(ChemLab.Bottle, ChemLab.Plate));
-		Do("normal-speed", delegate
-		{
-			timed = true;
-		});
-		Delay("clock-settles", 1f);
 		Do("temp0", delegate
 		{
 			temp0 = ChemLab.Temp(ChemLab.Bottle);

@@ -131,7 +131,6 @@ public sealed class NegotiationRealA : NegotiationRealScript
 
 	protected override void Build()
 	{
-		NormalSpeedWhile("a customer is at the counter", () => FullDayLab.CurrentId() != "none");
 		Joined();
 		WaitMark("b-ready", 120f);
 		Step("open", 30f, delegate(BotStep st)

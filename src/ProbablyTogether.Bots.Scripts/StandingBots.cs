@@ -27,12 +27,6 @@ public abstract class StandingBotBase : DayNightBotBase
 
 	private float lastNudge;
 
-	/// A customer's patience runs on the game's clock: while one is at the counter, this copy runs at normal speed.
-	protected void NormalSpeedAtTheCounter()
-	{
-		NormalSpeedWhile("a customer is at the counter", () => FullDayLab.CurrentId() != "none");
-	}
-
 	/// Clicks the current line along. True while somebody is still talking.
 	protected bool Talking()
 	{
@@ -159,7 +153,6 @@ public sealed class StandingH : StandingBotBase
 
 	protected override void Build()
 	{
-		NormalSpeedAtTheCounter();
 		WaitFor("hosting", 240f, () => Net.IsHost && Net.IsLive && Live, () => "role " + Net.Role + ", live " + Net.IsLive);
 		WaitFor("b-here", 240f, () => ProbablyTogether.Server.PlayerCount >= 2 && OtherSeat > 1, () => ProbablyTogether.Server.PlayerCount + " player(s)");
 		Delay("b-settles", 6f);
@@ -258,7 +251,6 @@ public sealed class StandingB : StandingBotBase
 
 	protected override void Build()
 	{
-		NormalSpeedAtTheCounter();
 		JoinSteps();
 		WaitFor("two-flashlights", 120f, () => Lights.Count >= 2, () => Ledger);
 		PlaceStep("i-put-the-first-flashlight-on-the-counter", () => Lights.FirstOrDefault());

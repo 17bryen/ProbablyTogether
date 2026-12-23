@@ -105,22 +105,6 @@ public abstract class BotScript
 		return botStep;
 	}
 
-	/// Waits this many seconds of the game's own clock: the same stretch of play at any --br-timescale.
-	protected BotStep GameDelay(string name, float gameSeconds)
-	{
-		BotStep botStep = Step(name, 0f, (BotStep st) => (st.GameElapsed >= gameSeconds) ? StepStatus.Pass : StepStatus.Running);
-		botStep.Quiet = true;
-		botStep.Detail = "waited " + gameSeconds.ToString("F1", CultureInfo.InvariantCulture) + " game s";
-		return botStep;
-	}
-
-	/// While the condition is true this copy's game clock runs at normal speed, so game timers (a customer's patience, an
-	/// inspection) leave the bots the time they have in play. Lasts until the script ends.
-	protected void NormalSpeedWhile(string reason, Func<bool> condition)
-	{
-		BotTimeScale.HoldWhile(reason, condition);
-	}
-
 	protected BotStep AskServer(string name, float timeoutSeconds = 20f)
 	{
 		int id = 0;
