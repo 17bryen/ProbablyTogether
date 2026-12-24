@@ -76,6 +76,9 @@ public sealed class VsRow
 	/// What the shop started with at full value (cash and items): the score counts from it.
 	public int start;
 
+	/// What the shop paid to own its property outright, as the host saw it on the day it was owned; counts in full.
+	public int property;
+
 	/// What the shop has paid for Joe Wild's network upgrades it holds.
 	public int invested;
 
@@ -120,7 +123,7 @@ public sealed class VsRow
 	public List<VsShowItem> show = new List<VsShowItem>();
 
 	/// The score: cash, stock at half value and contraband at a quarter, less debt and the start.
-	public int Worth => cash + stock / 2 + contraband / 4 - debt - start + ((investedStart >= 0) ? (Math.Max(0, invested - investedStart) / 2) : 0);
+	public int Worth => cash + stock / 2 + contraband / 4 - debt - start + (owned ? property : 0) + ((investedStart >= 0) ? (Math.Max(0, invested - investedStart) / 2) : 0);
 
 	public bool InSync
 	{
@@ -1239,6 +1242,7 @@ public static class Versus
 			vsRow.contraband = ((int?)item["contraband"]) ?? vsRow.contraband;
 			vsRow.start = ((int?)item["start"]) ?? vsRow.start;
 			vsRow.invested = ((int?)item["invested"]) ?? vsRow.invested;
+			vsRow.property = ((int?)item["property"]) ?? 0;
 			vsRow.investedStart = ((int?)item["investedStart"]) ?? -1;
 			vsRow.owned = ((bool?)item["owned"]) ?? false;
 			vsRow.retired = ((bool?)item["retired"]) ?? false;
@@ -1485,6 +1489,7 @@ public static class Versus
 			value.state = "starting";
 			value.start = 0;
 			value.invested = 0;
+			value.property = 0;
 			value.investedStart = -1;
 			value.cash = 0;
 			value.debt = 0;
@@ -2148,6 +2153,11 @@ public static class Versus
 			VersusMood.Buyout(value.name);
 		}
 		value.owned = m.owned;
+		if (value.owned && value.property <= 0)
+		{
+			value.property = BuyPrice();
+			Log.Info("versus: " + value.name + "'s property counts " + value.property + " toward their score");
+		}
 		value.perks = m.perks ?? new List<string>();
 		value.pnlToday = m.pnlToday;
 		value.pnlYesterday = m.pnlYesterday;
@@ -2680,7 +2690,7 @@ public static class Versus
 		{
 			JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
 			jObject["hires"] = VersusFixer.HiresRecord();
-			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.invested, r.investedStart, r.owned, r.retired, r.resets, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
+			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.property, r.invested, r.investedStart, r.owned, r.retired, r.resets, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
 			File.WriteAllText(runFolder + "/run.json", jObject.ToString());
 		}
 		catch (Exception ex)
