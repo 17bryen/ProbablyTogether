@@ -148,6 +148,7 @@ public abstract class VersusBotBase : DayNightBotBase
 			return EndScreen;
 		});
 		WaitFor("the-summary-has-the-standings", 10f, () => RunSummaryUI.IsOpen && ProbablyTogether.UI.VersusEndScreen.StandingsRows == Versus.Board.Count, () => EndScreen);
+		Check("the-summary-says-keep-playing", () => ProbablyTogether.UI.VersusEndScreen.KeepPlayingNamed, () => EndScreen);
 		if (shots.Length > 0)
 		{
 			for (int i = 0; i < 7; i++)

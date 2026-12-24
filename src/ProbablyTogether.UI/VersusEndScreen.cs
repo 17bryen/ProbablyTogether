@@ -43,6 +43,9 @@ internal static class VersusEndScreen
 	/// The run summary's Rival Shops tab was added, with this many rows.
 	internal static int StandingsRows { get; private set; } = -1;
 
+	/// The summary's Continue button was renamed Keep Playing.
+	internal static bool KeepPlayingNamed { get; private set; }
+
 	private static string winnerName = "";
 
 	private static bool boughtOut;
@@ -71,6 +74,7 @@ internal static class VersusEndScreen
 		boughtOut = Versus.Buyout && board.Count > 0 && board[0].owned;
 		Shown = "";
 		StandingsRows = -1;
+		KeepPlayingNamed = false;
 		pending = Place > 0 && !Ui.Headless;
 		Log.Info("versus: end screen: " + (Place > 0 ? ((Won ? "victory" : "defeat") + ", place " + Place + " of " + Count) : "no shop of ours on the board") + (boughtOut ? " (bought out)" : ""));
 	}
@@ -208,6 +212,26 @@ internal static class VersusEndScreen
 		}
 	}
 
+	/// The summary's Continue (the game's own word) keeps the shop going after the run: it says so.
+	internal static void NameKeepPlaying()
+	{
+		GameObject gameObject = AccessTools.Field(typeof(RunSummaryUI), "root").GetValue(null) as GameObject;
+		if ((Object)(object)gameObject == (Object)null)
+		{
+			return;
+		}
+		string text = LocHelper.GetLocalizedMainMenu("new_continue");
+		foreach (Button componentsInChild in gameObject.GetComponentsInChildren<Button>(true))
+		{
+			TextMeshProUGUI componentInChildren = ((Component)componentsInChild).GetComponentInChildren<TextMeshProUGUI>(true);
+			if ((Object)(object)componentInChildren != (Object)null && ((TMP_Text)componentInChildren).text == text)
+			{
+				((TMP_Text)componentInChildren).text = Lang.Tr("Keep Playing");
+				KeepPlayingNamed = true;
+			}
+		}
+	}
+
 	private static void FillStandings(CustomUIBuilder b)
 	{
 		IReadOnlyList<VsRow> board = Versus.Board;
@@ -308,6 +332,14 @@ internal static class VersusEndSummaryPatch
 		catch (Exception e)
 		{
 			UiErrors.Report("versus end standings", e);
+		}
+		try
+		{
+			VersusEndScreen.NameKeepPlaying();
+		}
+		catch (Exception e)
+		{
+			UiErrors.Report("versus keep playing", e);
 		}
 	}
 }
