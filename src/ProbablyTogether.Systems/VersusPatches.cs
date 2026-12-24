@@ -234,3 +234,18 @@ internal static class VersusShopDayVisitsPatch
 		day = -1;
 	}
 }
+
+/// A Highest Score run carries on past a bought-out shop: the game's own buyout ending (its victory screen) is skipped.
+[HarmonyPatch(typeof(PlayerStore), "ExecuteGameOver")]
+internal static class VersusBuyoutGoesOnPatch
+{
+	private static bool Prefix(string ending)
+	{
+		if (!Net.Versus || Versus.Rules == null || Versus.Buyout || (ending != "buyout" && ending != "buyout_mortgage"))
+		{
+			return true;
+		}
+		Log.Info("versus: the shop is owned outright; the run goes on (" + ending + " ending skipped)");
+		return false;
+	}
+}
