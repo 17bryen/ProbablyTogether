@@ -236,6 +236,11 @@ public static class Chat
 			return;
 		}
 		string text = Clean(m.text);
+		if (Net.Versus && text.StartsWith("/visit", StringComparison.OrdinalIgnoreCase))
+		{
+			Notice(from, ProbablyTogether.Systems.VersusBookings.ChatCommand(from, text.Substring(6)));
+			return;
+		}
 		if (Net.Versus && text.StartsWith("/", StringComparison.Ordinal) && Regex.IsMatch(text, "^/(trade|ledger|perks|reperk|retrade|remove)\\b", RegexOptions.IgnoreCase))
 		{
 			Notice(from, "That command is for a shared shop: in Rival Shops each player runs their own.");

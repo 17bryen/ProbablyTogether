@@ -135,11 +135,62 @@ internal static class VersusBookings
 		}
 	}
 
+	/// Host: /visit <player> <visitor> books a story visitor on that player's shop for their next morning.
+	internal static string ChatCommand(int from, string args)
+	{
+		if (!Net.Versus || !Net.LinkHost || from != Net.LocalPlayer)
+		{
+			return "Only the host can book visitors.";
+		}
+		List<PlayerInfo> players = Net.Players.Values.Where((PlayerInfo p) => p != null).ToList();
+		string list = string.Join(", ", players.Select((PlayerInfo p) => p.Name));
+		string usage = "/visit <player> <visitor>: the visitor comes to that player's shop at their next morning. Visitors: " + string.Join(", ", Allowed.Keys) + ". Players: " + list + ".";
+		string text = (args ?? "").Trim();
+		int cut = text.LastIndexOf(' ');
+		if (cut <= 0)
+		{
+			return usage;
+		}
+		string name = text.Substring(0, cut).Trim();
+		if (!Allowed.TryGetValue(text.Substring(cut + 1).Trim(), out string id))
+		{
+			return "Unknown visitor '" + text.Substring(cut + 1).Trim() + "'. " + usage;
+		}
+		List<PlayerInfo> found = players.Where((PlayerInfo p) => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+		if (found.Count == 0)
+		{
+			found = players.Where((PlayerInfo p) => (p.Name ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+		}
+		if (found.Count != 1)
+		{
+			return ((found.Count == 0) ? ("Nobody called '" + name + "' is in the run right now. ") : ("'" + name + "' fits several players. ")) + "Players: " + list + ".";
+		}
+		PlayerInfo who = found[0];
+		string key = "cmd:" + who.SteamId + ":" + id + ":" + Clock.Ms;
+		Sent++;
+		Log.Info("versus: /visit: booking " + id + " for " + who.Name);
+		Versus.ToPlayer(who.Id, KVisit, new MsgVsBookVisit
+		{
+			key = key,
+			id = id
+		});
+		return StoreClientListDict.GetClientDisplayName(id) + " is booked for " + who.Name + "'s next morning.";
+	}
+
 	private static void ServerDone(int player, JToken d)
 	{
 		MsgVsBookDone m = Wire.To<MsgVsBookDone>(d);
 		EnsureHost();
-		if (m == null || string.IsNullOrEmpty(m.key) || !done.Add(m.key))
+		if (m == null || string.IsNullOrEmpty(m.key))
+		{
+			return;
+		}
+		if (m.key.StartsWith("cmd:", StringComparison.Ordinal))
+		{
+			Log.Info("versus: " + Net.PlayerName(player) + "'s game booked " + m.key);
+			return;
+		}
+		if (!done.Add(m.key))
 		{
 			return;
 		}
