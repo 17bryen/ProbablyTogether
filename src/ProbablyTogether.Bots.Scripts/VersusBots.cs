@@ -93,25 +93,72 @@ public abstract class VersusBotBase : DayNightBotBase
 		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
 		Check("ranked-by-cash-minus-debt", () => Versus.Board.Count == 3 && Versus.Board[0].spec == "GUNSMITH" && Versus.Board[1].spec == "WATER_MERCHANT" && Versus.Board[2].spec == "FARMER" && Versus.Board[0].Worth > Versus.Board[1].Worth && Versus.Board[1].Worth > Versus.Board[2].Worth, () => Where);
 		Check("no-night-after-the-last-day", () => DayNightBotBase.Day == 2 && Versus.NightsRun == 1, () => Where);
-		EndScreenChecks(Mine?.spec == "GUNSMITH", (Mine?.spec == "GUNSMITH") ? 1 : ((Mine?.spec == "WATER_MERCHANT") ? 2 : 3));
+		EndScreenChecks(() => Mine?.spec == "GUNSMITH", () => (Mine?.spec == "GUNSMITH") ? 1 : ((Mine?.spec == "WATER_MERCHANT") ? 2 : 3));
 	}
 
 	protected static string EndScreen => "end screen " + (ProbablyTogether.UI.VersusEndScreen.Shown.Length > 0 ? ProbablyTogether.UI.VersusEndScreen.Shown : "-") + " (place " + ProbablyTogether.UI.VersusEndScreen.Place + " of " + ProbablyTogether.UI.VersusEndScreen.Count + "), panel " + ((Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing) + ", summary " + RunSummaryUI.IsOpen + ", standings rows " + ProbablyTogether.UI.VersusEndScreen.StandingsRows + "; " + Where;
+
+	private static string Shot(string dir, string name)
+	{
+		System.IO.Directory.CreateDirectory(dir);
+		string text = dir + "/" + name + ".png";
+		UnityEngine.ScreenCapture.CaptureScreenshot(text);
+		return "shot " + text;
+	}
+
+	/// Test only: the run summary's tab at this place in its row (left to right), as a click on it would.
+	private static string ShowTab(int place)
+	{
+		List<CustomUIElement> tabs = HarmonyLib.AccessTools.Field(typeof(RunSummaryUI), "tabs").GetValue(null) as List<CustomUIElement>;
+		if (tabs == null || place >= tabs.Count)
+		{
+			return "no tab " + place;
+		}
+		List<CustomUIElement> list = tabs.OrderBy((CustomUIElement t) => t.root.transform.GetSiblingIndex()).ToList();
+		int num = tabs.IndexOf(list[place]);
+		HarmonyLib.AccessTools.Method(typeof(RunSummaryUI), "SelectPage", (Type[])null, (Type[])null).Invoke(null, new object[1] { num });
+		return "tab " + place + " (" + (list[place].text?.text ?? "") + ")";
+	}
 
 	/// The run's end screen: the winner's victory or a defeat with this shop's place; its summary has the standings
 	/// tab, and Keep playing closes it.
 	protected void EndScreenChecks(bool winner, int place)
 	{
-		string id = winner ? ProbablyTogether.UI.VersusEndScreen.WonId : ProbablyTogether.UI.VersusEndScreen.LostId;
-		WaitFor(winner ? "the-victory-screen-is-up" : "the-defeat-screen-is-up", 30f, () => ProbablyTogether.UI.VersusEndScreen.Shown == id && (Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing, () => EndScreen);
-		Check("our-place-on-the-end-screen", () => ProbablyTogether.UI.VersusEndScreen.Won == winner && ProbablyTogether.UI.VersusEndScreen.Place == place && ProbablyTogether.UI.VersusEndScreen.Count == Versus.Board.Count, () => EndScreen);
-		Check("the-panel-names-the-ending", () => GameOverUIManager.Instance.reason != null && ((TMPro.TMP_Text)GameOverUIManager.Instance.reason).text == GameEnding.Get(id)?.GetTitle(), () => "reason '" + ((GameOverUIManager.Instance.reason != null) ? ((TMPro.TMP_Text)GameOverUIManager.Instance.reason).text : "-") + "'; " + EndScreen);
+		EndScreenChecks(() => winner, () => place);
+	}
+
+	/// The same, with the expected result read when the checks run (the board is not known while steps are built).
+	protected void EndScreenChecks(Func<bool> winner, Func<int> place)
+	{
+		Func<string> id = () => winner() ? ProbablyTogether.UI.VersusEndScreen.WonId : ProbablyTogether.UI.VersusEndScreen.LostId;
+		WaitFor("the-end-screen-is-up", 30f, () => ProbablyTogether.UI.VersusEndScreen.Shown == id() && (Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing, () => "expected " + id() + "; " + EndScreen);
+		Check("our-place-on-the-end-screen", () => ProbablyTogether.UI.VersusEndScreen.Won == winner() && ProbablyTogether.UI.VersusEndScreen.Place == place() && ProbablyTogether.UI.VersusEndScreen.Count == Versus.Board.Count, () => "expected place " + place() + "; " + EndScreen);
+		Check("the-panel-names-the-ending", () => GameOverUIManager.Instance.reason != null && ((TMPro.TMP_Text)GameOverUIManager.Instance.reason).text == GameEnding.Get(id())?.GetTitle(), () => "reason '" + ((GameOverUIManager.Instance.reason != null) ? ((TMPro.TMP_Text)GameOverUIManager.Instance.reason).text : "-") + "'; " + EndScreen);
+		string shots = (Args.Get("--br-endshots") ?? "").Replace('\\', '/').TrimEnd('/');
+		Func<string> who = () => winner() ? "victory" : "defeat";
+		if (shots.Length > 0)
+		{
+			Delay("the-text-types-out", 10f);
+			Do("shot-the-panel", () => Shot(shots, who() + "-0-panel"));
+			Delay("shot-written", 2f);
+		}
 		Do("open-the-run-summary", delegate
 		{
 			GameOverUIManager.Instance.OnMenuButtonClick();
 			return EndScreen;
 		});
 		WaitFor("the-summary-has-the-standings", 10f, () => RunSummaryUI.IsOpen && ProbablyTogether.UI.VersusEndScreen.StandingsRows == Versus.Board.Count, () => EndScreen);
+		if (shots.Length > 0)
+		{
+			for (int i = 0; i < 7; i++)
+			{
+				int n = i;
+				Do("show-tab-" + n, () => ShowTab(n));
+				Delay("tab-drawn-" + n, 2f);
+				Do("shot-tab-" + n, () => Shot(shots, who() + "-" + (n + 1) + "-tab"));
+				Delay("tab-shot-written-" + n, 2f);
+			}
+		}
 		Do("keep-playing", delegate
 		{
 			RunSummaryUI.Close();
@@ -562,5 +609,60 @@ public sealed class VersusEffectsB : VersusEffectsBase
 		WaitFor("the-fixer-took-the-crew", 30f, () => VersusFixer.HiresOk == 4, () => Fx);
 		CloseAndGoToBed("night4");
 		WaitFor("told-about-the-crew", 120f, () => VersusEffects.LastOutcome.StartsWith("buyer: ", StringComparison.Ordinal) && VersusEffects.LastOutcome != "buyer: done", () => Fx);
+	}
+}
+
+/// Test only (rig\versusendshots.ps1, windowed): a host and one player play one day of a buyout race or a Highest Score
+/// run that B wins, and each takes a picture of every page of its end screen (--br-endshots=<folder>).
+public abstract class VersusEndShotsBase : VersusBotBase
+{
+	protected void Steps(bool winner)
+	{
+		SoloChecks();
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0 && r.start > 0), () => Where);
+		Do("set-up-the-result", delegate
+		{
+			bool buyout = Versus.Rules.mode == "buyout";
+			if (winner && buyout)
+			{
+				DayNightBotBase.Ps.playerCash = DayNightBotBase.Ps.GetStoreBuyPrice() + 1000;
+				DayNightBotBase.Ps.BuyOutStore();
+			}
+			else
+			{
+				DayNightBotBase.Ps.playerCash = winner ? 50000 : (buyout ? 60000 : 20000);
+			}
+			return "mode " + Versus.Rules.mode + ", cash " + DayNightBotBase.Ps.playerCash + ", owned " + DayNightBotBase.Ps.IsPropertyPaid;
+		});
+		Delay("the-board-hears-it", 8f);
+		CloseAndGoToBed("day1");
+		WaitFor("the-run-ends", 180f, () => Versus.Ended, () => Where);
+		EndScreenChecks(winner, winner ? 1 : 2);
+	}
+}
+
+public sealed class VersusEndShotsHost : VersusEndShotsBase
+{
+	public override string Name => "vs-esh";
+
+	public override float TimeoutSeconds => 600f;
+
+	protected override void Build()
+	{
+		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
+		Steps(winner: false);
+	}
+}
+
+public sealed class VersusEndShotsB : VersusEndShotsBase
+{
+	public override string Name => "vs-esb";
+
+	public override float TimeoutSeconds => 600f;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		Steps(winner: true);
 	}
 }

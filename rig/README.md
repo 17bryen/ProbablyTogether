@@ -40,4 +40,4 @@ While a rig copy runs, Steam reports the game as already running: stop the rig b
 - `memberssuite.ps1`, `bayssuite.ps1`, `specssuite.ps1`, `newrunsuite.ps1`, `pickwinsuite.ps1`, `hostflowsuite.ps1`,
   `versus*.ps1`: tests with restarts, three players or the game's menus.
 - `rig.ps1`: starts and stops copies. `lib.ps1`: the waits the tests share. `setup.ps1`: makes the copy.
-- `shots.ps1`, `crop-shots.ps1`: screenshots of the mod's menus. `savekit.py`: reads and edits save files for tests.
+- `shots.ps1`, `crop-shots.ps1`: screenshots of the mod's menus. `versusendshots.ps1 [-Mode buyout|days]`: pictures of every page of the Rival Shops end screens (rig\shots\end-<mode>). `savekit.py`: reads and edits save files for tests.

@@ -120,8 +120,12 @@ internal static class VersusEndScreen
 			pending = false;
 			return;
 		}
-		if (!Game.ShopLoaded || !PlayerStore.HasInstance || (Object)(object)GameOverUIManager.Instance == (Object)null || (Object)(object)StoreStation.Instance == (Object)null)
+		if (!Game.ShopLoaded || !PlayerStore.HasInstance || (Object)(object)GameOverUIManager.Instance == (Object)null || StoreStation.Instance == null)
 		{
+			if (Log.Allow("versus|endscreen", 5000L, out var _))
+			{
+				Log.Info("versus: the end screen waits (shop loaded " + Game.ShopLoaded + ", store " + PlayerStore.HasInstance + ", game-over panel " + ((Object)(object)GameOverUIManager.Instance != (Object)null) + ", station " + (StoreStation.Instance != null) + ")");
+			}
 			return;
 		}
 		pending = false;
