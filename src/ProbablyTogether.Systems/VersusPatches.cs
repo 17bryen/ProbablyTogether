@@ -1,3 +1,4 @@
+using System;
 using HarmonyLib;
 
 namespace ProbablyTogether.Systems;
@@ -31,16 +32,42 @@ internal static class VersusEndDayClosePatch
 	}
 }
 
-/// Versus: every save the game writes goes to the host's copy.
+/// Versus: every save the game writes goes to the host's copy. Goods placed since the last save are committed just
+/// before the write (VersusUnsaved), and put back as unsaved if it throws.
 [HarmonyPatch(typeof(PlayerStore), "WriteSlotFile")]
 internal static class VersusSavedPatch
 {
+	private static void Prefix(out bool __state)
+	{
+		__state = Net.Versus && !Snapshot.Capturing;
+		if (__state)
+		{
+			VersusUnsaved.SaveStarting();
+		}
+	}
+
 	private static void Postfix(PlayerStore __instance)
 	{
 		if (Net.Versus && !Snapshot.Capturing && __instance != null)
 		{
 			Versus.OnSlotWritten(__instance.saveSlotId);
 		}
+	}
+
+	private static Exception Finalizer(Exception __exception, bool __state)
+	{
+		if (__state)
+		{
+			if (__exception != null)
+			{
+				VersusUnsaved.SaveFailed();
+			}
+			else
+			{
+				VersusUnsaved.SaveDone();
+			}
+		}
+		return __exception;
 	}
 }
 
@@ -108,6 +135,10 @@ internal static class VersusStartDayPatch
 	private static void Prefix(PlayerStore __instance)
 	{
 		Versus.BeforeNewGame(__instance);
+		if (Net.Versus)
+		{
+			VersusUnsaved.GameLoaded();
+		}
 	}
 
 	private static void Postfix(PlayerStore __instance)
@@ -120,6 +151,14 @@ internal static class VersusStartDayPatch
 [HarmonyPatch(typeof(PlayerStore), "LoadGame")]
 internal static class VersusStartDayLoadPatch
 {
+	private static void Prefix()
+	{
+		if (Net.Versus)
+		{
+			VersusUnsaved.GameLoaded();
+		}
+	}
+
 	private static void Postfix(PlayerStore __instance)
 	{
 		Versus.AfterLoadGame(__instance);

@@ -2765,6 +2765,7 @@ public static class Versus
 				VersusFixer.LoadJobs();
 				VersusEffects.LoadWaiting();
 				VersusEffects.LoadReplacements();
+				VersusEffects.CheckLoad();
 				VersusFixerPhone.Ensure();
 				SendStatus(force: true);
 				if (Game.Store.saveSlotId >= 0 && File.Exists(Paths.Under(SaveFiles.Slot(Game.Store.saveSlotId))))

@@ -15,7 +15,8 @@ namespace ProbablyTogether.Bots.Scripts;
 /// may be asked for at a price, and that only a bottle full of clean, rightly labelled water fills such a request. The
 /// player also orders energy drinks from the broker twice, 2 then 1, paying 250% and then 300% of their value; neither
 /// order is on the host's board, and the goods are on the player's counter, owned and not stolen, at the next opening.
-/// The window's search finds an item in neither of its lists; a kind of a trade nobody in the run has shows refused,
+/// Until a game save they are placed but unsaved: a load of the shop then puts them back to wait and they arrive again;
+/// after a save, a load brings nothing twice. The window's search finds an item in neither of its lists; a kind of a trade nobody in the run has shows refused,
 /// naming the trade, and the host refuses it too when it is sent past the player's own checks. The host also checks
 /// that a Pure water request is priced above a Basewater one and takes only Pure water, and that a printer chip is
 /// refused while no shop of the run supplies the Gunsmith's trade.
@@ -556,5 +557,27 @@ public sealed class VersusRequestB : VersusRequestBase
 			GameGridInventory frontInvinvElement = EmporiumEntry.Instance.frontInvinvElement;
 			return OnCounter(Brokered) >= brokerCounter + BrokerCountA + BrokerCountB && !frontInvinvElement.childItems.Any((GameItem i) => i != null && i.identifier == Brokered && StolenHelper.IsStolenItem(i));
 		}, () => "counter has " + OnCounter(Brokered) + " owned " + Brokered + " (before " + brokerCounter + "); " + Qx);
+		// The game has not saved since the opening: a load of the shop now finds a save without the goods.
+		Check("the-broker's-goods-are-placed-but-unsaved", () => VersusRequests.Placed == BrokerCountA + BrokerCountB && VersusRequests.Waiting == 0, () => Qx);
+		Do("the-game-loads-the-shop-from-before-the-opening", delegate
+		{
+			VersusRequests.ReloadForBots();
+			return Qx;
+		});
+		Check("the-broker's-goods-wait-again", () => VersusRequests.Waiting == BrokerCountA + BrokerCountB && VersusRequests.Placed == 0, () => Qx);
+		WaitFor("the-broker's-goods-arrived-again", 30f, () => VersusRequests.BrokerDelivered == 2 * (BrokerCountA + BrokerCountB) && VersusRequests.Waiting == 0 && VersusRequests.Placed == BrokerCountA + BrokerCountB, () => Qx);
+		Do("the-game-saves-with-the-goods", delegate
+		{
+			VersusUnsaved.SaveStarting();
+			VersusUnsaved.SaveDone();
+			return Qx;
+		});
+		Check("the-save-holds-them", () => VersusRequests.Placed == 0 && VersusRequests.Waiting == 0, () => Qx);
+		Do("the-game-loads-that-save", delegate
+		{
+			VersusRequests.ReloadForBots();
+			return Qx;
+		});
+		Check("nothing-comes-twice", () => VersusRequests.Placed == 0 && VersusRequests.Waiting == 0 && VersusRequests.BrokerDelivered == 2 * (BrokerCountA + BrokerCountB), () => Qx);
 	}
 }

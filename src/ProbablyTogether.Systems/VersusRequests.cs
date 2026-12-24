@@ -369,6 +369,16 @@ public static class VersusRequests
 
 	private static readonly HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
 
+	// Deliveries put in the shop since the game's last save, and those the save being written commits.
+	private static readonly List<MsgVsReqDeliver> placed = new List<MsgVsReqDeliver>();
+
+	private static readonly List<MsgVsReqDeliver> committing = new List<MsgVsReqDeliver>();
+
+	// The file waiting, seen and placed were read from, and the game load they were last checked against.
+	private static string mineFor;
+
+	private static int mineLoads;
+
 	private static readonly Dictionary<string, VsReqKind> kinds = new Dictionary<string, VsReqKind>(StringComparer.Ordinal);
 
 	private static int nonce;
@@ -433,7 +443,15 @@ public static class VersusRequests
 	/// The factions' open orders (VersusOrders), on every copy's board beside the rivals' requests.
 	internal static IReadOnlyList<MsgVsReqEntry> Orders => orders;
 
-	internal static int Waiting => waiting.Sum((MsgVsReqDeliver d) => (d.what == "items") ? d.items.Count : ((d.what == "broker") ? d.count : 0));
+	internal static int Waiting => Goods(waiting);
+
+	/// Goods put in the shop since the game's last save.
+	internal static int Placed => Goods(placed);
+
+	private static int Goods(List<MsgVsReqDeliver> l)
+	{
+		return l.Sum((MsgVsReqDeliver d) => (d.what == "items") ? d.items.Count : ((d.what == "broker") ? d.count : 0));
+	}
 
 	internal static int LobbyDay => Versus.Rules?.lobbyDay ?? 1;
 
@@ -467,6 +485,9 @@ public static class VersusRequests
 		filling.Clear();
 		waiting.Clear();
 		seen.Clear();
+		placed.Clear();
+		committing.Clear();
+		mineFor = null;
 		wasUp = false;
 		syncDirty = true;
 		lastLobbyDay = -1;
@@ -2425,6 +2446,7 @@ public static class VersusRequests
 				File.WriteAllText(MineFile, new JObject
 				{
 					["waiting"] = JArray.FromObject(waiting, Wire.Serializer),
+					["placed"] = JArray.FromObject(placed, Wire.Serializer),
 					["seen"] = new JArray(seen)
 				}.ToString());
 			}
@@ -2439,12 +2461,16 @@ public static class VersusRequests
 	{
 		waiting.Clear();
 		seen.Clear();
+		placed.Clear();
+		committing.Clear();
+		mineFor = MineFile;
 		try
 		{
 			if (MineFile != null && File.Exists(MineFile))
 			{
 				JObject jObject = JObject.Parse(File.ReadAllText(MineFile));
 				waiting.AddRange((jObject["waiting"] as JArray)?.ToObject<List<MsgVsReqDeliver>>(Wire.Serializer) ?? new List<MsgVsReqDeliver>());
+				placed.AddRange((jObject["placed"] as JArray)?.ToObject<List<MsgVsReqDeliver>>(Wire.Serializer) ?? new List<MsgVsReqDeliver>());
 				foreach (JToken item in (jObject["seen"] as JArray) ?? new JArray())
 				{
 					seen.Add((string)item);
@@ -2457,9 +2483,76 @@ public static class VersusRequests
 		}
 	}
 
+	/// Reads the file first if this copy has not yet, so a delivery before the shop is up does not write over it.
+	private static void EnsureMine()
+	{
+		if (MineFile != null && mineFor != MineFile)
+		{
+			LoadMine();
+		}
+	}
+
+	/// After a game load: what was placed since the last save is not in the save loaded, so it waits again.
+	private static void CheckLoad()
+	{
+		if (mineLoads == VersusUnsaved.Loads)
+		{
+			return;
+		}
+		mineLoads = VersusUnsaved.Loads;
+		if (placed.Count == 0)
+		{
+			return;
+		}
+		Log.Info("versus: the game loaded a save from before " + placed.Count + " of our deliveries were saved (" + string.Join(", ", placed.Select((MsgVsReqDeliver d) => d.what + " " + d.id)) + "); they wait for our next opening again");
+		waiting.InsertRange(0, placed);
+		placed.Clear();
+		SaveMine();
+	}
+
+	/// The game is about to write its save, holding everything placed so far.
+	internal static void SaveStarting()
+	{
+		EnsureMine();
+		CheckLoad();
+		if (placed.Count == 0)
+		{
+			return;
+		}
+		committing.AddRange(placed);
+		placed.Clear();
+		SaveMine();
+		Log.Info("versus: the game's save holds " + committing.Count + " of our deliveries (" + string.Join(", ", committing.Select((MsgVsReqDeliver d) => d.what + " " + d.id)) + "); they are delivered");
+	}
+
+	internal static void SaveFailed()
+	{
+		if (committing.Count == 0)
+		{
+			return;
+		}
+		Log.Warn("versus: the game's save failed; " + committing.Count + " of our deliveries stay unsaved");
+		placed.AddRange(committing);
+		committing.Clear();
+		SaveMine();
+	}
+
+	internal static void SaveDone()
+	{
+		committing.Clear();
+	}
+
+	/// Bots: the game's load of the shop, as PlayerStore.LoadGame tells it.
+	internal static void ReloadForBots()
+	{
+		VersusUnsaved.GameLoaded();
+		CheckLoad();
+	}
+
 	private static void ClientDeliver(JToken d)
 	{
 		EnsureRun();
+		EnsureMine();
 		MsgVsReqDeliver m = Wire.To<MsgVsReqDeliver>(d);
 		if (m == null || !seen.Add(m.what + ":" + m.id))
 		{
@@ -2493,7 +2586,13 @@ public static class VersusRequests
 	private static void Apply(bool openNow)
 	{
 		PlayerStore store = Game.Store;
-		if (store == null || !Game.ShopLoaded || waiting.Count == 0)
+		if (store == null || !Game.ShopLoaded)
+		{
+			return;
+		}
+		EnsureMine();
+		CheckLoad();
+		if (waiting.Count == 0)
 		{
 			return;
 		}
@@ -2527,6 +2626,7 @@ public static class VersusRequests
 				}
 			}
 			waiting.Remove(item);
+			placed.Add(item);
 			flag = true;
 		}
 		if (flag)
@@ -2804,6 +2904,8 @@ public static class VersusRequests
 			wasUp = flag;
 			if (flag)
 			{
+				EnsureMine();
+				CheckLoad();
 				if (syncDirty)
 				{
 					Sync();
@@ -2825,7 +2927,7 @@ public static class VersusRequests
 
 	internal static string Describe()
 	{
-		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count + "; broker: ordered " + BrokerOrdered + " (" + BrokerPaid + "), delivered " + BrokerDelivered + ", uses this week " + BrokerUses + "; host: brokered " + HostBrokered + ", sent " + HostBrokerSent + "; search " + CatalogCount + (CatalogDone ? "" : " (listing)") + "; host refused " + HostTradeRefused + " for the trade";
+		return "requests: posted " + Posted + ", filled " + Filled + " (" + FilledCash + "), expired " + Expired + " (refunded " + Refunded + "), delivered " + Delivered + ", tax paid " + TaxPaid + ", refused " + Refused + ", waiting " + Waiting + ", placed unsaved " + Placed + ", last '" + LastAnswer + "'; host: posted " + HostPosted + ", filled " + HostFilled + ", expired " + HostExpired + "; open [" + string.Join(", ", list.Select((MsgVsReqEntry e) => e.id + " " + e.name + " " + e.count + " " + e.item + " at " + e.offer + " (" + e.left + "d)")) + "]; orders [" + string.Join(", ", orders.Select((MsgVsReqEntry e) => e.id + " " + e.faction + " " + e.count + " " + e.item + " for " + e.offer + " (" + e.left + "d)")) + "]" + (HoldBoard ? " (board held)" : "") + "; on our board " + OnBoard().Count + "; broker: ordered " + BrokerOrdered + " (" + BrokerPaid + "), delivered " + BrokerDelivered + ", uses this week " + BrokerUses + "; host: brokered " + HostBrokered + ", sent " + HostBrokerSent + "; search " + CatalogCount + (CatalogDone ? "" : " (listing)") + "; host refused " + HostTradeRefused + " for the trade";
 	}
 }
 

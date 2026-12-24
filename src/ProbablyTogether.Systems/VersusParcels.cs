@@ -162,6 +162,26 @@ public sealed class VsParcelHere
 	public List<MsgVsParcelSettle> settles = new List<MsgVsParcelSettle>();
 
 	public List<string> seen = new List<string>();
+
+	/// Settles credited ("credit:" id) or returned ("return:" id) since the game's last save.
+	public List<string> unsaved = new List<string>();
+
+	/// Goods bought from a courier since the game's last save, and those a load took away, placed again at the next opening.
+	public List<VsParcelBuy> bought = new List<VsParcelBuy>();
+
+	public List<VsParcelBuy> rebuy = new List<VsParcelBuy>();
+}
+
+/// What this copy bought from a parcel, and what it paid.
+public sealed class VsParcelBuy
+{
+	public string id;
+
+	public string from;
+
+	public List<VsParcelItem> items = new List<VsParcelItem>();
+
+	public int paid;
 }
 
 /// Versus: the fixer's parcel service, trade between rival shops from the first week. The sender hires it against a
@@ -1229,6 +1249,22 @@ public static class VersusParcels
 	private static void Finish(MsgVsParcelDeliver p, List<int> bought, Dictionary<int, int> paid = null)
 	{
 		Here.incoming.RemoveAll((MsgVsParcelDeliver x) => x.id == p.id);
+		if (bought.Count > 0)
+		{
+			CheckLoad();
+			VsParcelBuy vsParcelBuy = new VsParcelBuy
+			{
+				id = p.id,
+				from = p.from
+			};
+			foreach (int i in bought.Where((int j) => j >= 0 && j < p.items.Count).Distinct())
+			{
+				int price = p.items[i].price;
+				vsParcelBuy.items.Add(p.items[i]);
+				vsParcelBuy.paid += (paid != null && paid.TryGetValue(i, out int value) && value >= 0) ? Math.Min(value, price) : price;
+			}
+			Here.bought.Add(vsParcelBuy);
+		}
 		SaveHere();
 		int num = p.items.Count - bought.Count;
 		LastParcel = "settled " + p.id + ": bought " + bought.Count;
@@ -1288,10 +1324,12 @@ public static class VersusParcels
 		{
 			return;
 		}
+		CheckLoad();
 		bool flag = false;
 		foreach (MsgVsParcelSettle item in Here.settles.Where((MsgVsParcelSettle s) => !s.credited))
 		{
 			item.credited = true;
+			Here.unsaved.Add("credit:" + item.id);
 			store.playerCash += item.paid;
 			PaidIn += item.paid;
 			flag = true;
@@ -1299,19 +1337,27 @@ public static class VersusParcels
 		}
 		if (flag)
 		{
-			Here.settles.RemoveAll((MsgVsParcelSettle s) => s.credited && s.returned);
+			DropSettled();
 			SaveHere();
 		}
+	}
+
+	/// Settles credited and returned in a save of the game are done with.
+	private static void DropSettled()
+	{
+		Here.settles.RemoveAll((MsgVsParcelSettle s) => s.credited && s.returned && !Here.unsaved.Contains("credit:" + s.id) && !Here.unsaved.Contains("return:" + s.id));
 	}
 
 	/// The goods of a parcel come back at the first opening on a later day than the settlement.
 	private static void ReturnGoods(PlayerStore ps)
 	{
+		CheckLoad();
 		bool flag = false;
 		int today = Today;
 		foreach (MsgVsParcelSettle item in Here.settles.Where((MsgVsParcelSettle s) => !s.returned && s.day < today).ToList())
 		{
 			item.returned = true;
+			Here.unsaved.Add("return:" + item.id);
 			flag = true;
 			foreach (VsParcelItem item2 in item.back)
 			{
@@ -1324,9 +1370,108 @@ public static class VersusParcels
 		}
 		if (flag)
 		{
-			Here.settles.RemoveAll((MsgVsParcelSettle s) => s.credited && s.returned);
+			DropSettled();
 			SaveHere();
 		}
+	}
+
+	/// What a load took away of this copy's purchases from couriers is back on its counter at the opening, paid for again
+	/// (the save loaded holds the cash from before the purchase).
+	private static void Rebuy(PlayerStore ps)
+	{
+		CheckLoad();
+		if (Here.rebuy.Count == 0)
+		{
+			return;
+		}
+		foreach (VsParcelBuy item in Here.rebuy.ToList())
+		{
+			ps.playerCash -= item.paid;
+			foreach (VsParcelItem item2 in item.items)
+			{
+				PutOnCounter(ps, item2, owned: true);
+			}
+			Here.rebuy.Remove(item);
+			Here.bought.Add(item);
+			Log.Info("versus: the " + item.items.Count + " item(s) we bought from " + item.from + "'s parcel " + item.id + " are back on our counter, paid " + item.paid + " again; cash now " + ps.playerCash);
+		}
+		SaveHere();
+	}
+
+	// ---- The game's save holds what was placed
+
+	private static readonly List<string> committingKeys = new List<string>();
+
+	private static readonly List<VsParcelBuy> committingBuys = new List<VsParcelBuy>();
+
+	private static int hereLoads;
+
+	/// After a game load: settles and purchases placed since the last save are not in the save loaded, so they wait again.
+	private static void CheckLoad()
+	{
+		if (hereLoads == VersusUnsaved.Loads)
+		{
+			return;
+		}
+		hereLoads = VersusUnsaved.Loads;
+		if (Here.unsaved.Count == 0 && Here.bought.Count == 0)
+		{
+			return;
+		}
+		foreach (string item in Here.unsaved)
+		{
+			string id = item.Substring(item.IndexOf(':') + 1);
+			MsgVsParcelSettle s = Here.settles.FirstOrDefault((MsgVsParcelSettle x) => x.id == id);
+			if (s != null && item.StartsWith("credit:", StringComparison.Ordinal))
+			{
+				s.credited = false;
+			}
+			else if (s != null)
+			{
+				s.returned = false;
+			}
+		}
+		Log.Info("versus: the game loaded a save from before " + Here.unsaved.Count + " parcel settle(s) and " + Here.bought.Count + " purchase(s) were saved (" + string.Join(", ", Here.unsaved.Concat(Here.bought.Select((VsParcelBuy b) => "bought:" + b.id))) + "); they come again");
+		Here.unsaved.Clear();
+		Here.rebuy.AddRange(Here.bought);
+		Here.bought.Clear();
+		SaveHere();
+	}
+
+	internal static void SaveStarting()
+	{
+		CheckLoad();
+		if (Here.unsaved.Count == 0 && Here.bought.Count == 0)
+		{
+			return;
+		}
+		committingKeys.AddRange(Here.unsaved);
+		committingBuys.AddRange(Here.bought);
+		Here.unsaved.Clear();
+		Here.bought.Clear();
+		DropSettled();
+		SaveHere();
+		Log.Info("versus: the game's save holds " + committingKeys.Count + " parcel settle(s) and " + committingBuys.Count + " purchase(s); they are delivered");
+	}
+
+	internal static void SaveFailed()
+	{
+		if (committingKeys.Count == 0 && committingBuys.Count == 0)
+		{
+			return;
+		}
+		Log.Warn("versus: the game's save failed; " + committingKeys.Count + " parcel settle(s) and " + committingBuys.Count + " purchase(s) stay unsaved");
+		Here.unsaved.AddRange(committingKeys);
+		Here.bought.AddRange(committingBuys);
+		committingKeys.Clear();
+		committingBuys.Clear();
+		SaveHere();
+	}
+
+	internal static void SaveDone()
+	{
+		committingKeys.Clear();
+		committingBuys.Clear();
 	}
 
 	/// A parcel item on this copy's counter; a stolen one keeps its heat. Null when it did not unpack or fit (an owned
@@ -1458,6 +1603,7 @@ public static class VersusParcels
 		EnsureRun();
 		Credit();
 		ReturnGoods(ps);
+		Rebuy(ps);
 		QueueAll(ps, couriers: true);
 	}
 
@@ -1504,6 +1650,10 @@ public static class VersusParcels
 				Credit();
 			}
 			wasUp = flag;
+			if (flag)
+			{
+				CheckLoad();
+			}
 		}
 		catch (Exception ex)
 		{
@@ -1516,7 +1666,7 @@ public static class VersusParcels
 
 	internal static string Describe()
 	{
-		return "parcels: hired " + ParcelsHired + ", picked up " + ParcelsPickedUp + ", delivered " + ParcelsDelivered + ", sold " + ItemsSold + ", returned " + ItemsReturned + ", fees " + FeesPaid + ", paid in " + PaidIn + ", bought " + ItemsBought + " (" + SpentOnParcels + "), declined " + Declined + " (empty " + EmptyCalls + "), priced " + prices.Count + ", last '" + LastParcel + "'; here: pickups " + Here.pickups.Count + ", incoming " + Here.incoming.Count + ", returning " + Returning + "; host: picked " + HostPicked + ", settled " + HostSettled;
+		return "parcels: hired " + ParcelsHired + ", picked up " + ParcelsPickedUp + ", delivered " + ParcelsDelivered + ", sold " + ItemsSold + ", returned " + ItemsReturned + ", fees " + FeesPaid + ", paid in " + PaidIn + ", bought " + ItemsBought + " (" + SpentOnParcels + "), declined " + Declined + " (empty " + EmptyCalls + "), priced " + prices.Count + ", last '" + LastParcel + "'; here: pickups " + Here.pickups.Count + ", incoming " + Here.incoming.Count + ", returning " + Returning + ", unsaved settles " + Here.unsaved.Count + ", unsaved purchases " + Here.bought.Count + ", to buy again " + Here.rebuy.Count + "; host: picked " + HostPicked + ", settled " + HostSettled;
 	}
 }
 

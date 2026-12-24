@@ -632,7 +632,12 @@ public static class VersusEffects
 				{
 					["id"] = r.Key,
 					["value"] = r.Value
-				})).ToString());
+				}).Concat(placedReplacements.Select((KeyValuePair<string, int> r) => new JObject
+				{
+					["id"] = r.Key,
+					["value"] = r.Value,
+					["placed"] = true
+				}))).ToString());
 			}
 		}
 		catch (Exception ex)
@@ -644,15 +649,26 @@ public static class VersusEffects
 	internal static void LoadReplacements()
 	{
 		replacements.Clear();
+		placedReplacements.Clear();
+		committingReplacements.Clear();
 		try
 		{
 			if (ReplacementsFile != null && File.Exists(ReplacementsFile))
 			{
 				foreach (JToken item in JArray.Parse(File.ReadAllText(ReplacementsFile)))
 				{
-					replacements.Add(new KeyValuePair<string, int>((string)item["id"], ((int?)item["value"]) ?? 0));
+					KeyValuePair<string, int> r = new KeyValuePair<string, int>((string)item["id"], ((int?)item["value"]) ?? 0);
+					if (((bool?)item["placed"]) ?? false)
+					{
+						placedReplacements.Add(r);
+					}
+					else
+					{
+						replacements.Add(r);
+					}
 				}
 			}
+			replacementsFor = ReplacementsFile;
 		}
 		catch (Exception ex)
 		{
@@ -684,6 +700,7 @@ public static class VersusEffects
 				Log.Warn("versus: the insurer could not replace " + item.Key + " (" + ex.Message + "); paid " + item.Value);
 			}
 		}
+		placedReplacements.AddRange(replacements);
 		replacements.Clear();
 		SaveReplacements();
 	}
@@ -691,6 +708,7 @@ public static class VersusEffects
 	/// The shutter opens: hired loot lands on the counter, marked stolen; the insurer's replacements too.
 	internal static void Deliver(PlayerStore ps)
 	{
+		CheckLoad();
 		if (ps != null)
 		{
 			DeliverReplacements(ps);
@@ -725,6 +743,7 @@ public static class VersusEffects
 				}
 			}
 			waiting.Remove(item);
+			placedLoot.Add(item);
 		}
 		SaveWaiting();
 	}
@@ -737,7 +756,11 @@ public static class VersusEffects
 		{
 			if (WaitingFile != null)
 			{
-				File.WriteAllText(WaitingFile, JArray.FromObject(waiting, Wire.Serializer).ToString());
+				File.WriteAllText(WaitingFile, new JObject
+				{
+					["waiting"] = JArray.FromObject(waiting, Wire.Serializer),
+					["placed"] = JArray.FromObject(placedLoot, Wire.Serializer)
+				}.ToString());
 			}
 		}
 		catch (Exception ex)
@@ -749,12 +772,19 @@ public static class VersusEffects
 	internal static void LoadWaiting()
 	{
 		waiting.Clear();
+		placedLoot.Clear();
+		committingLoot.Clear();
 		try
 		{
 			if (WaitingFile != null && File.Exists(WaitingFile))
 			{
-				waiting.AddRange(JArray.Parse(File.ReadAllText(WaitingFile)).ToObject<List<MsgVsLoot>>(Wire.Serializer) ?? new List<MsgVsLoot>());
+				// An array is the file before placed loot was kept.
+				JToken jToken = JToken.Parse(File.ReadAllText(WaitingFile));
+				JArray jArray = (jToken as JArray) ?? (jToken["waiting"] as JArray);
+				waiting.AddRange(jArray?.ToObject<List<MsgVsLoot>>(Wire.Serializer) ?? new List<MsgVsLoot>());
+				placedLoot.AddRange((jToken is JObject) ? ((jToken["placed"] as JArray)?.ToObject<List<MsgVsLoot>>(Wire.Serializer) ?? new List<MsgVsLoot>()) : new List<MsgVsLoot>());
 			}
+			waitingFor = WaitingFile;
 		}
 		catch (Exception ex)
 		{
@@ -764,6 +794,107 @@ public static class VersusEffects
 
 	internal static int Waiting => waiting.Sum((MsgVsLoot l) => l.items.Count);
 
+	/// Loot and replacements put on the counter since the game's last save.
+	internal static int Placed => placedLoot.Sum((MsgVsLoot l) => l.items.Count) + placedReplacements.Count;
+
+	// ---- The game's save holds what was placed
+
+	private static readonly List<MsgVsLoot> placedLoot = new List<MsgVsLoot>();
+
+	private static readonly List<KeyValuePair<string, int>> placedReplacements = new List<KeyValuePair<string, int>>();
+
+	private static readonly List<MsgVsLoot> committingLoot = new List<MsgVsLoot>();
+
+	private static readonly List<KeyValuePair<string, int>> committingReplacements = new List<KeyValuePair<string, int>>();
+
+	private static string waitingFor;
+
+	private static string replacementsFor;
+
+	private static int placedLoads;
+
+	private static void EnsureLoaded()
+	{
+		if (WaitingFile != null && waitingFor != WaitingFile)
+		{
+			LoadWaiting();
+		}
+		if (ReplacementsFile != null && replacementsFor != ReplacementsFile)
+		{
+			LoadReplacements();
+		}
+	}
+
+	/// After a game load: loot and replacements placed since the last save are not in the save loaded, so they wait again.
+	internal static void CheckLoad()
+	{
+		if (placedLoads == VersusUnsaved.Loads)
+		{
+			return;
+		}
+		placedLoads = VersusUnsaved.Loads;
+		EnsureLoaded();
+		if (placedLoot.Count > 0)
+		{
+			Log.Info("versus: the game loaded a save from before " + placedLoot.Count + " job(s)' loot was saved (" + string.Join(", ", placedLoot.Select((MsgVsLoot l) => l.job)) + "); it waits for our next opening again");
+			waiting.InsertRange(0, placedLoot);
+			placedLoot.Clear();
+			SaveWaiting();
+		}
+		if (placedReplacements.Count > 0)
+		{
+			Log.Info("versus: the game loaded a save from before " + placedReplacements.Count + " of the insurer's replacements were saved; they wait for our next opening again");
+			replacements.InsertRange(0, placedReplacements);
+			placedReplacements.Clear();
+			SaveReplacements();
+		}
+	}
+
+	internal static void SaveStarting()
+	{
+		CheckLoad();
+		if (placedLoot.Count > 0)
+		{
+			committingLoot.AddRange(placedLoot);
+			placedLoot.Clear();
+			SaveWaiting();
+		}
+		if (placedReplacements.Count > 0)
+		{
+			committingReplacements.AddRange(placedReplacements);
+			placedReplacements.Clear();
+			SaveReplacements();
+		}
+		if (committingLoot.Count > 0 || committingReplacements.Count > 0)
+		{
+			Log.Info("versus: the game's save holds " + committingLoot.Count + " job(s)' loot and " + committingReplacements.Count + " of the insurer's replacements; they are delivered");
+		}
+	}
+
+	internal static void SaveFailed()
+	{
+		if (committingLoot.Count > 0)
+		{
+			placedLoot.AddRange(committingLoot);
+			committingLoot.Clear();
+			SaveWaiting();
+			Log.Warn("versus: the game's save failed; the loot placed stays unsaved");
+		}
+		if (committingReplacements.Count > 0)
+		{
+			placedReplacements.AddRange(committingReplacements);
+			committingReplacements.Clear();
+			SaveReplacements();
+			Log.Warn("versus: the game's save failed; the insurer's replacements placed stay unsaved");
+		}
+	}
+
+	internal static void SaveDone()
+	{
+		committingLoot.Clear();
+		committingReplacements.Clear();
+	}
+
 	internal static void Reset()
 	{
 		tonight.Clear();
@@ -772,6 +903,12 @@ public static class VersusEffects
 		held.Clear();
 		waiting.Clear();
 		replacements.Clear();
+		placedLoot.Clear();
+		placedReplacements.Clear();
+		committingLoot.Clear();
+		committingReplacements.Clear();
+		waitingFor = null;
+		replacementsFor = null;
 		LastOutcome = "";
 	}
 }
