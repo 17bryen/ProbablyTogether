@@ -94,6 +94,9 @@ public sealed class VsRow
 	/// Times the player started their shop again after a run ended early.
 	public int resets;
 
+	/// The order in which shops first had the cash for the buyout, as the host saw it (1: the first; 0: not yet). Breaks a tie.
+	public int affordSeq;
+
 	/// The shop's starting perks (ids).
 	public List<string> perks = new List<string>();
 
@@ -1247,6 +1250,7 @@ public static class Versus
 			vsRow.owned = ((bool?)item["owned"]) ?? false;
 			vsRow.retired = ((bool?)item["retired"]) ?? false;
 			vsRow.resets = ((int?)item["resets"]) ?? 0;
+			vsRow.affordSeq = ((int?)item["affordSeq"]) ?? 0;
 			vsRow.perks = ((item["perks"] as JArray) ?? new JArray()).Select((JToken t) => (string)t).Where((string t) => !string.IsNullOrEmpty(t)).ToList();
 			if (vsRow.retired)
 			{
@@ -1560,6 +1564,7 @@ public static class Versus
 				owned = ((bool?)item["owned"]) ?? false,
 				retired = ((bool?)item["retired"]) ?? false,
 				resets = ((int?)item["resets"]) ?? 0,
+				affordSeq = ((int?)item["affordSeq"]) ?? 0,
 				perks = ((item["perks"] as JArray) ?? new JArray()).Select((JToken t) => (string)t).Where((string t) => !string.IsNullOrEmpty(t)).ToList(),
 				state = (((bool?)item["retired"]) ?? false) ? "over" : "offline"
 			};
@@ -2153,6 +2158,11 @@ public static class Versus
 			VersusMood.Buyout(value.name);
 		}
 		value.owned = m.owned;
+		if (value.affordSeq == 0 && (value.owned || value.cash >= BuyPrice()))
+		{
+			value.affordSeq = rows.Values.Max((VsRow r) => r.affordSeq) + 1;
+			Log.Info("versus: " + value.name + " has the cash for the buyout (shop " + value.affordSeq + " to get there)");
+		}
 		if (value.owned && value.property <= 0)
 		{
 			value.property = BuyPrice();
@@ -2192,7 +2202,7 @@ public static class Versus
 	internal static List<VsRow> Ranked(IEnumerable<VsRow> list)
 	{
 		bool buyout = Buyout;
-		return list.OrderByDescending((VsRow r) => buyout && r.owned).ThenByDescending((VsRow r) => r.Worth).ThenBy((VsRow r) => r.player).ToList();
+		return list.OrderByDescending((VsRow r) => buyout && r.owned).ThenByDescending((VsRow r) => r.Worth).ThenBy((VsRow r) => (r.affordSeq > 0) ? r.affordSeq : int.MaxValue).ThenBy((VsRow r) => r.player).ToList();
 	}
 
 	private static void ApplyBoard(MsgVsBoard m)
@@ -2449,12 +2459,10 @@ public static class Versus
 	{
 		localReady = false;
 		nightPending = false;
+		// The run's own end screen takes the place of a stop-or-start-again question.
+		AwaitingChoice = false;
 		Log.Info("versus: the run is over: " + BoardText(board));
-		VsRow vsRow = board.FirstOrDefault();
-		if (vsRow != null)
-		{
-			ProbablyTogether.UI.Notices.Show(Lang.Trf("The Rival Shops run is over. {0} wins with {1}.", vsRow.name, vsRow.Worth.ToString(CultureInfo.InvariantCulture)), "versus");
-		}
+		ProbablyTogether.UI.VersusEndScreen.Pend();
 	}
 
 	// ---- Save copies
@@ -2690,7 +2698,7 @@ public static class Versus
 		{
 			JObject jObject = JObject.FromObject(Rules, Wire.Serializer);
 			jObject["hires"] = VersusFixer.HiresRecord();
-			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.property, r.invested, r.investedStart, r.owned, r.retired, r.resets, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
+			jObject["players"] = JArray.FromObject(Ranked(rows.Values).Select((VsRow r) => new { r.player, r.name, steam = r.steam.ToString(CultureInfo.InvariantCulture), r.spec, r.day, r.cash, r.debt, r.stock, r.contraband, r.start, r.property, r.invested, r.investedStart, r.owned, r.retired, r.resets, r.affordSeq, worth = r.Worth, r.state, r.perks }), Wire.Serializer);
 			File.WriteAllText(runFolder + "/run.json", jObject.ToString());
 		}
 		catch (Exception ex)

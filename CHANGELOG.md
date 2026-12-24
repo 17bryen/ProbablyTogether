@@ -18,6 +18,10 @@ Protocol 23. Every player needs it.
   with their own trade and perks on the host's difficulty.
 - Two ways to win a Rival Shops run: a buyout race, where the first shop owned outright wins at that day's bedtime, or the
   best score at the bedtime of a last day the host sets. A buyout race also ends on its last day, on score.
+- A Rival Shops run ends on the game's own end screen: a victory for the winning shop, a defeat with their place for the
+  others. Its summary has a Rival Shops page with the final standings, and every player can keep playing their shop.
+  The game's own buyout victory gives way to it. A tie on score goes to the shop that first had the cash for the
+  buyout, then to the one that joined first.
 - In a Rival Shops run the buyout costs the same for every shop on the same day, a player who joined late included.
 - The Rival Shops score counts what a shop has gained since its start: cash, owned items at half their value and contraband
   at a quarter, less debt, less everything the shop started with at full value.

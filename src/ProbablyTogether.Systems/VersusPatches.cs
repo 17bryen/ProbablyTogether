@@ -235,17 +235,25 @@ internal static class VersusShopDayVisitsPatch
 	}
 }
 
-/// A Highest Score run carries on past a bought-out shop: the game's own buyout ending (its victory screen) is skipped.
+/// Rival Shops: the game's own buyout ending (its victory screen) is skipped. A Highest Score run carries on past a
+/// bought-out shop; a buyout race is settled at that bedtime, where the run's own end screen comes (VersusEndScreen).
 [HarmonyPatch(typeof(PlayerStore), "ExecuteGameOver")]
 internal static class VersusBuyoutGoesOnPatch
 {
 	private static bool Prefix(string ending)
 	{
-		if (!Net.Versus || Versus.Rules == null || Versus.Buyout || (ending != "buyout" && ending != "buyout_mortgage"))
+		if (!Net.Versus || Versus.Rules == null || (ending != "buyout" && ending != "buyout_mortgage"))
 		{
 			return true;
 		}
-		Log.Info("versus: the shop is owned outright; the run goes on (" + ending + " ending skipped)");
+		Skipped++;
+		if (Versus.Buyout && !Versus.Ended)
+		{
+			ProbablyTogether.UI.Notices.Show(ProbablyTogether.UI.Lang.Tr("The deed is yours. The lower levels will hear of it at bedtime."), "versus");
+		}
+		Log.Info("versus: the shop is owned outright; " + (Versus.Buyout ? "the race is settled at bedtime" : "the run goes on") + " (" + ending + " ending skipped)");
 		return false;
 	}
+
+	internal static int Skipped;
 }

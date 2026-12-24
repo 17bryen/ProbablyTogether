@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ProbablyTogether.Systems;
+using Object = UnityEngine.Object;
 
 namespace ProbablyTogether.Bots.Scripts;
 
@@ -92,6 +93,32 @@ public abstract class VersusBotBase : DayNightBotBase
 		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
 		Check("ranked-by-cash-minus-debt", () => Versus.Board.Count == 3 && Versus.Board[0].spec == "GUNSMITH" && Versus.Board[1].spec == "WATER_MERCHANT" && Versus.Board[2].spec == "FARMER" && Versus.Board[0].Worth > Versus.Board[1].Worth && Versus.Board[1].Worth > Versus.Board[2].Worth, () => Where);
 		Check("no-night-after-the-last-day", () => DayNightBotBase.Day == 2 && Versus.NightsRun == 1, () => Where);
+		EndScreenChecks(Mine?.spec == "GUNSMITH", (Mine?.spec == "GUNSMITH") ? 1 : ((Mine?.spec == "WATER_MERCHANT") ? 2 : 3));
+	}
+
+	protected static string EndScreen => "end screen " + (ProbablyTogether.UI.VersusEndScreen.Shown.Length > 0 ? ProbablyTogether.UI.VersusEndScreen.Shown : "-") + " (place " + ProbablyTogether.UI.VersusEndScreen.Place + " of " + ProbablyTogether.UI.VersusEndScreen.Count + "), panel " + ((Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing) + ", summary " + RunSummaryUI.IsOpen + ", standings rows " + ProbablyTogether.UI.VersusEndScreen.StandingsRows + "; " + Where;
+
+	/// The run's end screen: the winner's victory or a defeat with this shop's place; its summary has the standings
+	/// tab, and Keep playing closes it.
+	protected void EndScreenChecks(bool winner, int place)
+	{
+		string id = winner ? ProbablyTogether.UI.VersusEndScreen.WonId : ProbablyTogether.UI.VersusEndScreen.LostId;
+		WaitFor(winner ? "the-victory-screen-is-up" : "the-defeat-screen-is-up", 30f, () => ProbablyTogether.UI.VersusEndScreen.Shown == id && (Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing, () => EndScreen);
+		Check("our-place-on-the-end-screen", () => ProbablyTogether.UI.VersusEndScreen.Won == winner && ProbablyTogether.UI.VersusEndScreen.Place == place && ProbablyTogether.UI.VersusEndScreen.Count == Versus.Board.Count, () => EndScreen);
+		Check("the-panel-names-the-ending", () => GameOverUIManager.Instance.reason != null && ((TMPro.TMP_Text)GameOverUIManager.Instance.reason).text == GameEnding.Get(id)?.GetTitle(), () => "reason '" + ((GameOverUIManager.Instance.reason != null) ? ((TMPro.TMP_Text)GameOverUIManager.Instance.reason).text : "-") + "'; " + EndScreen);
+		Do("open-the-run-summary", delegate
+		{
+			GameOverUIManager.Instance.OnMenuButtonClick();
+			return EndScreen;
+		});
+		WaitFor("the-summary-has-the-standings", 10f, () => RunSummaryUI.IsOpen && ProbablyTogether.UI.VersusEndScreen.StandingsRows == Versus.Board.Count, () => EndScreen);
+		Do("keep-playing", delegate
+		{
+			RunSummaryUI.Close();
+			GameOverUIManager.Instance.ContinuePlayClick();
+			return EndScreen;
+		});
+		Check("the-end-screen-is-gone", () => !GameOverUIManager.Instance.IsShowing, () => EndScreen);
 	}
 }
 
@@ -264,6 +291,12 @@ public abstract class VersusBuyoutBase : VersusBotBase
 				return "owned " + DayNightBotBase.Ps.IsPropertyPaid + ", cash " + DayNightBotBase.Ps.playerCash;
 			});
 			WaitFor("the-board-shows-it-owned", 30f, () => Mine?.owned ?? false, () => Where);
+			Do("the-landlord's-buyout-ending", delegate
+			{
+				DayNightBotBase.Ps.ExecuteGameOver("buyout");
+				return "skipped " + VersusBuyoutGoesOnPatch.Skipped;
+			});
+			Check("no-game-victory-screen-at-the-buyout", () => VersusBuyoutGoesOnPatch.Skipped >= 1 && !GameOverUIManager.Instance.IsShowing, () => "skipped " + VersusBuyoutGoesOnPatch.Skipped + "; " + EndScreen);
 			Check("no-achievement-written-on-a-test-copy", () => Suppress.TestCopy && Suppress.BlockedAchievements >= 1, () => "test copy " + Suppress.TestCopy + ", blocked " + Suppress.BlockedAchievements);
 		}
 		else
@@ -275,6 +308,7 @@ public abstract class VersusBuyoutBase : VersusBotBase
 		WaitFor("the-run-ends-at-that-bedtime", 180f, () => Versus.Ended, () => Where);
 		Check("the-owner-wins-over-the-richer-shop", () => Versus.Board.Count == 2 && Versus.Board[0].owned && !Versus.Board[1].owned && Versus.Board[1].Worth > Versus.Board[0].Worth, () => Where);
 		Check("no-night-ran", () => Versus.NightsRun == 0 && DayNightBotBase.Day == 1, () => Where);
+		EndScreenChecks(buy, buy ? 1 : 2);
 	}
 }
 
