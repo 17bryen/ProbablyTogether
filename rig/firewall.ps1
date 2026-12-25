@@ -1,6 +1,7 @@
 # Once, as administrator: a Windows Firewall rule for each rig slot's game, so Windows never asks about one.
 # The game's Steam code opens network ports in every copy, and Windows asks once for each new game folder. The rules
-# block other PCs from reaching the copies; the copies only talk to each other on this PC, which the firewall allows.
+# block other PCs on public networks, as Windows does when its question is dismissed (blocking every network makes the
+# game's Steam code stall for up to a minute); the copies only talk to each other on this PC.
 #   rig\firewall.ps1            -> adds the rules (slots 1 to 32 and the scanner's)
 #   rig\firewall.ps1 -Remove    -> takes them out again
 #   rig\firewall.ps1 -Stale     -> also takes out rules for rig game folders under the repo that no longer exist
@@ -20,7 +21,7 @@ foreach ($n in $names) {
   $exe = Join-Path (Get-SlotDir $rig $n) 'Probably Stolen.exe'
   $name = "Probably Together rig slot $n"
   if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) { continue }
-  New-NetFirewallRule -DisplayName $name -Group $group -Direction Inbound -Action Block -Program $exe -Profile Any | Out-Null
+  New-NetFirewallRule -DisplayName $name -Group $group -Direction Inbound -Action Block -Program $exe -Profile Public | Out-Null
 }
 "rules for $($names.Count) slot(s) in $(Join-Path (Get-SharedRig $rig) 'slots')"
 if ($Stale) {
