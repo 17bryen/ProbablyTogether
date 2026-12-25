@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using ProbablyTogether.Systems;
 using Object = UnityEngine.Object;
@@ -36,7 +37,7 @@ public abstract class MiddaySavesBase : DayNightBotBase
 
 	protected static string Sv => "state " + DayNightBotBase.State + ", day " + DayNightBotBase.Day + ", cash " + DayNightBotBase.Ps?.playerCash + ", block '" + SharedSaves.BlockReason + "', game block '" + AutosaveHelper.GetBlockReason() + "', mid-day saves " + SharedSaves.MiddaySaves + ", asks sent " + SharedSaves.AsksSent + " saved " + SharedSaves.AsksSaved + " refused " + SharedSaves.AsksRefused + " (" + SharedSaves.LastRefusal + "), answer '" + SharedSaves.LastAnswer + "', snapshot loads " + Snapshot.Loads + " ('" + Snapshot.LastReason + "')";
 
-	protected static string SlotText => "slot file " + File.Exists(SlotFile) + ", cash " + Field("playerCash") + ", storeState " + Field("storeState") + ", preview autosave " + (SaveFiles.IndexLoad<SavePreviewData>("preview_" + DayNightBotBase.Ps.saveSlotId, null)?.isAutosave.ToString() ?? "-");
+	protected static string SlotText => "slot file " + File.Exists(SlotFile) + ", cash " + Field("playerCash") + ", storeState " + Field("storeState") + ", preview autosave " + (Paths.IndexLoad<SavePreviewData>("preview_" + DayNightBotBase.Ps.saveSlotId, null)?.isAutosave.ToString() ?? "-");
 
 	protected static bool LineEmpty
 	{
@@ -79,6 +80,8 @@ public abstract class MiddaySavesBase : DayNightBotBase
 			return StepStatus.Running;
 		});
 	}
+
+	protected static string Other => Net.PlayerName(Net.Players.Keys.FirstOrDefault((int k) => k != Net.LocalPlayer));
 
 	protected static string EscapeHotkey()
 	{
@@ -129,8 +132,8 @@ public sealed class MiddaySavesHost : MiddaySavesBase
 			MsgSnapshot msgSnapshot = Snapshot.Capture("lab check");
 			return (msgSnapshot == null) ? "no snapshot" : ("snapshot #" + msgSnapshot.seq);
 		});
-		Check("the-save-is-still-there", () => Field("playerCash") == "4444" && Field("storeState") == "1" && SaveFiles.IndexLoad<SavePreviewData>("preview_" + DayNightBotBase.Ps.saveSlotId, null)?.isAutosave == true, () => SlotText);
-		WaitFor("held-while-b-is-busy", 60f, () => (SharedSaves.BlockReason ?? "").Contains("BotB"), () => Sv);
+		Check("the-save-is-still-there", () => Field("playerCash") == "4444" && Field("storeState") == "1" && Paths.IndexLoad<SavePreviewData>("preview_" + DayNightBotBase.Ps.saveSlotId, null)?.isAutosave == true, () => SlotText);
+		WaitFor("held-while-b-is-busy", 60f, () => (SharedSaves.BlockReason ?? "").StartsWith(Other + ":"), () => Sv);
 		Do("try-to-save", delegate
 		{
 			saves = SharedSaves.MiddaySaves;
@@ -201,7 +204,7 @@ public sealed class MiddaySavesB : MiddaySavesBase
 			DayNightBotBase.Ps.lockAllFlag++;
 			return "lockAllFlag " + DayNightBotBase.Ps.lockAllFlag + "; local reason '" + SharedSaves.LocalReason() + "'";
 		});
-		WaitServer("the-host-holds-its-saves", 30f, (v) => V(v, "saves.block").Contains("BotB"), "saves.block");
+		WaitServer("the-host-holds-its-saves", 30f, (v) => V(v, "saves.block").StartsWith(Net.PlayerName(Net.LocalPlayer) + ":"), "saves.block");
 		Do("ask-while-busy", delegate
 		{
 			SharedSaves.Ask();

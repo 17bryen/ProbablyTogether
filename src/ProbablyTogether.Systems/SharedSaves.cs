@@ -151,6 +151,7 @@ internal static class SharedSaves
 		{
 			sentWhy = text;
 			StatesSent++;
+			Log.Info("saves: told the host " + (text.Length == 0 ? "we are settled" : ("we are not settled: " + text)));
 			Net.ToServer("save.state", new MsgSaveState
 			{
 				why = text
@@ -165,8 +166,7 @@ internal static class SharedSaves
 		{
 			text = text.Substring(0, 120);
 		}
-		busy.TryGetValue(from, out var value);
-		if ((value ?? "") != text)
+		if (!busy.TryGetValue(from, out var value) || value != text)
 		{
 			busy[from] = text;
 			Log.Info("saves: " + Net.PlayerName(from) + (text.Length == 0 ? " is settled" : (" is not settled: " + text)));
@@ -189,7 +189,7 @@ internal static class SharedSaves
 		}
 		foreach (Server.Peer value in Server.ByPlayer.Values)
 		{
-			if (value.Info == null || value.State == Server.PeerState.Lobby)
+			if (value.Info == null || value.State == Server.PeerState.Lobby || (Net.IsHost && value.Info.Id == Net.LocalPlayer))
 			{
 				continue;
 			}

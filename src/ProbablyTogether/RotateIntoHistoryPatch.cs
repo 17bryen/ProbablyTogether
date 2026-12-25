@@ -83,7 +83,7 @@ internal sealed class CaptureKeep
 		};
 		try
 		{
-			captureKeep.preview = SaveFiles.IndexLoad<SavePreviewData>("preview_" + store.saveSlotId, null);
+			captureKeep.preview = Paths.IndexLoad<SavePreviewData>("preview_" + store.saveSlotId, null);
 			captureKeep.loadedEarlier = fLoadedEarlier?.GetValue(store);
 		}
 		catch (System.Exception ex)
@@ -103,7 +103,7 @@ internal sealed class CaptureKeep
 			}
 			if (preview != null && store.saveSlotId == slot)
 			{
-				SaveFiles.IndexSave("preview_" + slot, preview);
+				Paths.IndexSave("preview_" + slot, preview);
 				SaveUIManager.UpdateCacheEntry(slot, preview);
 			}
 		}
