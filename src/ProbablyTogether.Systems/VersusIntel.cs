@@ -556,7 +556,7 @@ public static class VersusIntel
 			text3 = Lang.Trf("{0} credits and you'll hear it before it happens.", text);
 			break;
 		default:
-			text2 = VersusTalk.Join(Lang.Tr("Forget the market."), Lang.Tr("I know who's been paying the fixer lately, and who they had hit."));
+			text2 = VersusTalk.Join(Lang.Tr("Forget the market."), Lang.Tr("I know who's been paying the Back Channel lately, and who they had hit."));
 			text3 = VersusTalk.Join(Lang.Tr("That kind of thing costs."), Lang.Trf("{0} credits.", text));
 			break;
 		}
@@ -601,7 +601,7 @@ public static class VersusIntel
 			string text10 = flag ? FakeBuyer(d.Offer.buyer, "") : d.Offer.buyer;
 			d.Real = d.Offer.buyer;
 			d.Fake = text10;
-			d.Text = Lang.Trf("It was {0} who paid the fixer for the {1} job on your shop.", Who(text10), Title(d.Offer.service));
+			d.Text = Lang.Trf("It was {0} who paid the Back Channel for the {1} job on your shop.", Who(text10), Title(d.Offer.service));
 			break;
 		}
 		case "tip":
@@ -615,7 +615,7 @@ public static class VersusIntel
 			d.Fake = text8;
 			int num3 = LobbyDay - hire.lobbyDay;
 			string text9 = (num3 <= 0) ? Lang.Tr("today") : ((num3 == 1) ? Lang.Tr("yesterday") : Lang.Tr("a few days back"));
-			d.Text = Lang.Trf("{0} paid the fixer for the {1} job on {2}, {3}.", Who(text8), Title(hire.service), Who(hire.target), text9);
+			d.Text = Lang.Trf("{0} paid the Back Channel for the {1} job on {2}, {3}.", Who(text8), Title(hire.service), Who(hire.target), text9);
 			break;
 		}
 		}

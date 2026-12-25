@@ -819,7 +819,7 @@ public static class VersusParcels
 		visits.Remove(c);
 		visits.Add(c, visit);
 		string displayName = c.displayName;
-		Dialogue dialogue = c.mainDialogue.SetText(displayName, Lang.Tr("Parcel service, the fixer sent me.")).NextDialogue().SetText(displayName, Lang.Trf("I've got a run to {0}'s shop with room for your goods.", Who(p.recipientName)))
+		Dialogue dialogue = c.mainDialogue.SetText(displayName, Lang.Tr("Parcel service, the Back Channel sent me.")).NextDialogue().SetText(displayName, Lang.Trf("I've got a run to {0}'s shop with room for your goods.", Who(p.recipientName)))
 			.NextDialogue()
 			.SetText(displayName, Lang.Trf("I take up to {0} pieces off your counter, each at your asking price.", MaxItems.ToString(CultureInfo.InvariantCulture)))
 			.NextDialogue()
@@ -1064,7 +1064,7 @@ public static class VersusParcels
 		Declined++;
 		LastParcel = "declined " + id;
 		Log.Info("versus: we sent the courier for parcel " + id + " to " + pickup.recipientName + " away empty-handed");
-		ProbablyTogether.UI.Notices.Show(Lang.Trf("The courier left without a parcel for {0}. Call the fixer again when your goods are ready.", Who(pickup.recipientName)), "versus");
+		ProbablyTogether.UI.Notices.Show(Lang.Trf("The courier left without a parcel for {0}. Call the Back Channel again when your goods are ready.", Who(pickup.recipientName)), "versus");
 		Versus.ToHost(KHandOver, new MsgVsParcelHandOver
 		{
 			id = id,

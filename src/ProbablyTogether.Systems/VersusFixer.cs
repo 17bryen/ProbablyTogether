@@ -255,7 +255,7 @@ public static class VersusFixer
 		}
 		if (s.trade)
 		{
-			return VersusParcels.LocalHireRefusal(target) ?? (waiting.ContainsKey(s.id) ? Lang.Tr("Waiting for the fixer's answer.") : null);
+			return VersusParcels.LocalHireRefusal(target) ?? (waiting.ContainsKey(s.id) ? Lang.Tr("Waiting for the Back Channel's answer.") : null);
 		}
 		int num = Standing(s.faction);
 		if (num < s.standing)
@@ -272,7 +272,7 @@ public static class VersusFixer
 		}
 		if (waiting.ContainsKey(s.id))
 		{
-			return Lang.Tr("Waiting for the fixer's answer.");
+			return Lang.Tr("Waiting for the Back Channel's answer.");
 		}
 		PlayerStore store = Game.Store;
 		if (store == null || store.playerCash < s.price)
@@ -592,7 +592,7 @@ public static class VersusFixer
 			}
 			LastAnswer = m.why;
 			Log.Info("versus: the fixer turned down " + m.service + " (" + m.why + "); " + m.price + " paid back");
-			ProbablyTogether.UI.Notices.Show(Lang.Trf("The fixer turned it down: {0}. Your money is back.", m.why), "versus");
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("The Back Channel turned it down: {0}. Your money is back.", m.why), "versus");
 			ProbablyTogether.UI.VersusFixerWindow.Refresh();
 			return;
 		}
@@ -615,7 +615,7 @@ public static class VersusFixer
 		}
 		myTargetDay[m.target] = m.lobbyDay;
 		Log.Info("versus: the fixer took " + m.service + " against " + Net.PlayerName(m.target));
-		ProbablyTogether.UI.Notices.Show(Lang.Trf("The fixer took the job against {0}.", Net.PlayerName(m.target)), "versus");
+		ProbablyTogether.UI.Notices.Show(Lang.Trf("The Back Channel took the job against {0}.", Net.PlayerName(m.target)), "versus");
 		ProbablyTogether.UI.VersusFixerWindow.Refresh();
 	}
 

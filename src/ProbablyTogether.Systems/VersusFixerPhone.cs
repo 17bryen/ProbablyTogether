@@ -14,7 +14,7 @@ internal static class VersusFixerPhone
 
 	internal const string DialogId = "BellunVsFixer";
 
-	internal static string Name => Lang.Tr("The Fixer");
+	internal static string Name => Lang.Tr("The Back Channel");
 
 	internal static int Calls;
 
@@ -36,7 +36,7 @@ internal static class VersusFixerPhone
 			{
 				value = new StorePhoneClient
 				{
-					displayName = "The Fixer",
+					displayName = "The Back Channel",
 					dialogFuncId = DialogId,
 					locID = "",
 					cooldownDuration = 0

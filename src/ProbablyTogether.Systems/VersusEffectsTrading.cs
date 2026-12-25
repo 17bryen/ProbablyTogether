@@ -187,6 +187,6 @@ public static class VersusEffectsTrading
 		LastHire = m.service + " " + m.option + " on lobby day " + m.lobbyDay;
 		Log.Info("versus: our " + m.service + " on " + m.option + " is taken: " + num + "% for " + num2 + " day(s) from lobby day " + (m.lobbyDay + LeadDays));
 		string text = Lang.Tr(VersusFixer.Find(m.service)?.title ?? m.service);
-		ProbablyTogether.UI.Notices.Show(Lang.Trf("The fixer took it: {0} on {1}. It starts in {2} days.", text, Lang.Tr(tradeCategory.noun), LeadDays.ToString(CultureInfo.InvariantCulture)), "versus");
+		ProbablyTogether.UI.Notices.Show(Lang.Trf("The Back Channel took it: {0} on {1}. It starts in {2} days.", text, Lang.Tr(tradeCategory.noun), LeadDays.ToString(CultureInfo.InvariantCulture)), "versus");
 	}
 }

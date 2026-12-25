@@ -144,7 +144,7 @@ public static class VersusFixerIntro
 			.NextDialogue()
 			.SetText(displayName, Lang.Tr("Other shopkeepers are out there right now, counting every credit and hoping you run dry first."))
 			.NextDialogue()
-			.SetText(displayName, Lang.Tr("The person I run for is a fixer."))
+			.SetText(displayName, Lang.Tr("The person I run for works the back channel."))
 			.NextDialogue()
 			.SetText(displayName, Lang.Tr("For a price, they can make a rival's day a lot worse: a break-in, a visit from Security, customers who never show up."))
 			.NextDialogue()

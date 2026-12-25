@@ -470,7 +470,7 @@ internal static class VersusFixerWindow
 		if (fixerService.district)
 		{
 			TradeCategory tradeCategory = VersusEffectsTrading.Category(category);
-			frame.infoDescription.text += "\n\n" + Lang.Tr("It hits the whole district. Hire, then tell the fixer which goods.");
+			frame.infoDescription.text += "\n\n" + Lang.Tr("It hits the whole district. Hire, then tell the Back Channel which goods.");
 		}
 		string text = VersusFixer.LocalRefusal(fixerService, Versus.Row(target));
 		bool flag = text != null && text.StartsWith(Lang.Tr("Available again"), StringComparison.Ordinal);
