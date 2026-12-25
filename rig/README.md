@@ -16,6 +16,9 @@ Windows, Steam running, the game installed, .NET SDK 9.
    the way the game seals it. It only reads your own game's settings, never writes them, and only carries this mod's
    approval. Without an approval in your own game: start `rig\game\Probably Stolen.exe` from the `rig\game` folder,
    approve Probably Together in the Mods menu, turn on its developer mode, quit.
+4. Once, from a PowerShell opened as administrator: `rig\firewall.ps1`. The game's Steam code opens network ports in
+   every copy, and Windows asks about the firewall once for each new game folder; this adds a rule for each slot's game
+   (other PCs blocked; the copies only talk to each other on this PC). `-Remove` takes the rules out again.
 
 ## Running tests
 
@@ -27,7 +30,7 @@ Windows, Steam running, the game installed, .NET SDK 9.
 Each checkout keeps its build in `rig\copy`: hard links and junctions to `rig\game` of the main checkout (no extra
 disk, same drive needed), with its own `Mods` folder. `-InstallBuild` copies this checkout's `src\bin\Release` there; the
 shared `rig\game` is never changed, so branches can test different builds. Each copy that starts takes a free slot (1 to
-32, across every checkout) and runs from `rig\slots\<n>`, linked the same way, with this checkout's `Mods` and its own
+32, across every checkout) and runs from `rig\slots\<n>` in the main checkout, linked the same way, with this checkout's `Mods` and its own
 settings folder (`AppData\LocalLow\Questing Goose Rig<nnn>`): no two running copies share a settings file. The folders are
 made again by themselves after `setup.ps1` updates the copy.
 
@@ -62,5 +65,5 @@ While a rig copy runs, Steam reports the game as already running: stop the rig b
 - `suite.ps1`: a dedicated server and up to two players. `hostsuite.ps1`: a host and a player.
 - `memberssuite.ps1`, `bayssuite.ps1`, `specssuite.ps1`, `newrunsuite.ps1`, `pickwinsuite.ps1`, `hostflowsuite.ps1`,
   `versus*.ps1`: tests with restarts, three players or the game's menus.
-- `rig.ps1`: starts and stops copies. `lib.ps1`: the waits the tests share. `setup.ps1`: makes the copy. `approval.py`: carries your approval of the mod into the copies' settings folders. `scannersuite.ps1`: the scanner test.
+- `rig.ps1`: starts and stops copies. `lib.ps1`: the waits the tests share. `setup.ps1`: makes the copy. `approval.py`: carries your approval of the mod into the copies' settings folders. `scannersuite.ps1`: the scanner test. `firewall.ps1`: the slots' firewall rules.
 - `shots.ps1`, `crop-shots.ps1`: screenshots of the mod's menus. `savekit.py`: reads and edits save files for tests.

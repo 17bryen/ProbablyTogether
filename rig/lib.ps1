@@ -114,7 +114,9 @@ function Set-GameCompany([string]$File, [string]$Company) {
 # Slot n's settings folder is AppData\LocalLow\Questing Goose Rig<nnn>; the scanner test's is Questing Goose RigScn.
 function Get-SlotCompany([string]$Slot) { if ($Slot -eq 'scanner') { return 'Questing Goose RigScn' }; return 'Questing Goose Rig{0:D3}' -f [int]$Slot }
 function Get-SlotSettings([string]$Slot) { return Join-Path $env:USERPROFILE ('AppData\LocalLow\' + (Get-SlotCompany $Slot) + '\Probably Stolen\SaveFile.es3') }
-function Get-SlotDir([string]$Rig, [string]$Slot) { return Join-Path $Rig "slots\$Slot" }
+# In the main checkout, shared by every checkout: the same few game folders always, so Windows asks about the firewall
+# at most once for each.
+function Get-SlotDir([string]$Rig, [string]$Slot) { return Join-Path (Get-SharedRig $Rig) "slots\$Slot" }
 
 # Takes the first free slot, across every checkout: a slot is free when the process its file names is gone.
 function Enter-CopySlot([string]$Rig, [int]$Max = 32) {

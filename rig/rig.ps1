@@ -9,11 +9,15 @@ param([Parameter(Position=0)][string]$Cmd = "list", [Parameter(Position=1)][stri
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 function Under([string]$path, [string]$dir) { return $path -and $path.StartsWith($dir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }
-function RigProcs { Get-Process -Name 'Probably*' -ErrorAction SilentlyContinue | Where-Object { Under $_.Path $rig } }
+$slotsDir = Join-Path (Get-SharedRig $rig) 'slots'
+function UnderRig([string]$path) { return (Under $path $rig) -or (Under $path $slotsDir) }
+# This checkout's copies: the ones its pid files name (slot folders are shared by every checkout).
+function PidProcs([string]$dir) { if (-not (Test-Path $dir)) { return @() }; @(Get-ChildItem $dir -Filter *.pid -Recurse | ForEach-Object { $id = 0; [void][int]::TryParse(((Get-Content $_.FullName -TotalCount 1) + '').Trim(), [ref]$id); if ($id) { Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { UnderRig $_.Path } } }) }
+function RigProcs { @(Get-Process -Name 'Probably*' -ErrorAction SilentlyContinue | Where-Object { Under $_.Path $rig }) + @(PidProcs (Join-Path $rig 'run')) | Sort-Object Id -Unique }
 # RIG_GROUP (set by check.ps1 for each test): stop then stops only that group's copies.
 $group = if ($env:RIG_GROUP) { $env:RIG_GROUP } else { '_' }
 $runDir = Join-Path $rig "run\$group"
-function GroupProcs { if (-not (Test-Path $runDir)) { return @() }; @(Get-ChildItem $runDir -Filter *.pid | ForEach-Object { $id = [int](Get-Content $_.FullName -TotalCount 1); Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { Under $_.Path $rig } }) }
+function GroupProcs { PidProcs $runDir }
 # Every copy starts with no sound: the volumes written as zero in its settings file.
 function Set-Silent([string]$file) {
   if (-not (Test-Path $file)) { return }
