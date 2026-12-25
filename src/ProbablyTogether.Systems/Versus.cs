@@ -217,6 +217,9 @@ public sealed class MsgVsSave
 	public int parts;
 
 	public string data = "";
+
+	/// Written after the shop opened: the host keeps it as the latest copy, not as the morning's.
+	public bool midday;
 }
 
 public sealed class MsgVsSaved
@@ -244,6 +247,8 @@ public static class Versus
 		public string[] Parts = new string[0];
 
 		public int Got;
+
+		public bool Midday;
 	}
 
 	internal const string KStatus = "vs.status";
@@ -320,6 +325,11 @@ public static class Versus
 	private static bool saveDirty;
 
 	private static int savedSlot = -1;
+
+	private static bool savedMidday;
+
+	/// Mid-day copies kept as a shop's latest copy only.
+	internal static int MiddayCopies;
 
 	private static string lastSaveHash = "";
 
@@ -2460,11 +2470,12 @@ public static class Versus
 	// ---- Save copies
 
 	/// The game wrote this copy's save (Versus.SavedPatch).
-	internal static void OnSlotWritten(int slot)
+	internal static void OnSlotWritten(int slot, bool midday)
 	{
 		if (Net.Versus && slot >= 0)
 		{
 			savedSlot = slot;
+			savedMidday = midday;
 			saveDirty = true;
 		}
 	}
@@ -2489,11 +2500,12 @@ public static class Versus
 		}
 		string text2 = Hash(array);
 		int day = Game.Day;
+		bool midday = savedMidday;
 		lastSaveHash = text2;
 		lastSaveDay = day;
 		if (Net.LinkHost)
 		{
-			StoreCopy(Net.LocalPlayer, day, text2, array);
+			StoreCopy(Net.LocalPlayer, day, text2, array, midday);
 			SendStatus(force: true);
 			return;
 		}
@@ -2508,11 +2520,12 @@ public static class Versus
 				hash = text2,
 				part = i,
 				parts = num,
-				data = text3.Substring(num2, Math.Min(PartChars, text3.Length - num2))
+				data = text3.Substring(num2, Math.Min(PartChars, text3.Length - num2)),
+				midday = midday
 			});
 		}
 		UploadsSent++;
-		Log.Info("versus: our day " + day + " save (" + array.Length / 1024 + " KB, " + text2.Substring(0, 12) + ") goes to the host in " + num + " part(s)");
+		Log.Info("versus: our day " + day + (midday ? " mid-day" : "") + " save (" + array.Length / 1024 + " KB, " + text2.Substring(0, 12) + ") goes to the host in " + num + " part(s)");
 		SendStatus(force: true);
 	}
 
@@ -2528,7 +2541,8 @@ public static class Versus
 			{
 				Day = m.day,
 				Hash = m.hash,
-				Parts = new string[m.parts]
+				Parts = new string[m.parts],
+				Midday = m.midday
 			};
 			uploads[player] = value;
 		}
@@ -2574,10 +2588,10 @@ public static class Versus
 			});
 			return;
 		}
-		StoreCopy(player, value.Day, text, array);
+		StoreCopy(player, value.Day, text, array, value.Midday);
 	}
 
-	private static void StoreCopy(int player, int day, string hash, byte[] bytes)
+	private static void StoreCopy(int player, int day, string hash, byte[] bytes, bool midday)
 	{
 		if (!rows.TryGetValue(player, out var value))
 		{
@@ -2595,11 +2609,20 @@ public static class Versus
 				["day"] = day,
 				["hash"] = hash,
 				["bytes"] = bytes.Length,
-				["at"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
+				["at"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+				["midday"] = midday
 			};
 			File.WriteAllText(text + "/copy.json", jObject.ToString());
 			WriteRun();
-			VersusDays.CopyStored(runFolder, CopyDir(value), bytes, jObject.ToString(), Net.LinkHost && player == Net.LocalPlayer);
+			// The lobby day's entry keeps the morning's copy; a mid-day save is only the shop's latest copy.
+			if (midday)
+			{
+				MiddayCopies++;
+			}
+			else
+			{
+				VersusDays.CopyStored(runFolder, CopyDir(value), bytes, jObject.ToString(), Net.LinkHost && player == Net.LocalPlayer);
+			}
 		}
 		catch (Exception ex)
 		{
@@ -2618,7 +2641,7 @@ public static class Versus
 		value.copyHash = hash;
 		CopiesStored++;
 		boardDirty = true;
-		Log.Info("versus: copy of " + value.name + "'s day " + day + " save kept (" + bytes.Length / 1024 + " KB, " + hash.Substring(0, 12) + ")");
+		Log.Info("versus: copy of " + value.name + "'s day " + day + (midday ? " mid-day" : "") + " save kept (" + bytes.Length / 1024 + " KB, " + hash.Substring(0, 12) + ")");
 		ToPlayer(player, KSaved, new MsgVsSaved
 		{
 			day = day,
@@ -2780,7 +2803,7 @@ public static class Versus
 				SendStatus(force: true);
 				if (Game.Store.saveSlotId >= 0 && File.Exists(Paths.Under(SaveFiles.Slot(Game.Store.saveSlotId))))
 				{
-					OnSlotWritten(Game.Store.saveSlotId);
+					OnSlotWritten(Game.Store.saveSlotId, (int)Game.Store.storeState != 2);
 				}
 			}
 			if (shopUp)
