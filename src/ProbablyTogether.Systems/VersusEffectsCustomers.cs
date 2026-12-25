@@ -23,7 +23,8 @@ public sealed class VsIncoming
 }
 
 /// Versus: the Lower and Upper Levels' jobs on a rival's customers. They act on the target's queue when its shutter
-/// opens on the day after the hire (the game has made that day's queue by then); a customer who leaves the target goes
+/// opens on the day after the hire (the game has made that day's queue by then; an advert stays on for later openings
+/// until it has its tourists); a customer who leaves the target goes
 /// through the host to the buyer, whose copy queues the same kind of customer at its own opening.
 public static class VersusEffectsCustomers
 {
@@ -33,6 +34,17 @@ public static class VersusEffectsCustomers
 	internal static readonly string[] TimeWasterIds = new string[4] { "spacerFood", "spacerAmenityVariety", "hungrySpacer", "spacerFoodI" };
 
 	internal const int RegularBudgetCap = 600;
+
+	/// Tourists an advert takes in all, and the lobby days after the hire it may take to find them.
+	internal const int AdvertTourists = 3;
+
+	internal const int AdvertDays = 7;
+
+	/// Bots only: the advert sees no tourists at this many openings.
+	public static int BotNoTouristOpenings;
+
+	/// Openings an advert stayed on after.
+	public static int AdvertWaits;
 
 	/// Target: what a job passes on to the buyer, by job id, until the report takes it.
 	private static Dictionary<string, JToken> Extras => VersusEffects.Extras;
@@ -77,7 +89,7 @@ public static class VersusEffectsCustomers
 		VersusEffects.Register("ll_discount", VersusEffects.Phase.Opening, Discount);
 		VersusEffects.Register("ll_timewasters", VersusEffects.Phase.Opening, TimeWastersJoin);
 		VersusEffects.Register("ll_poach", VersusEffects.Phase.Opening, (PlayerStore ps, MsgVsJob job) => SendAway(ps, job, PickRegular(ps, VersusFixer.LowerLevel, RegularBudgetCap)));
-		VersusEffects.Register("ul_advert", VersusEffects.Phase.Opening, (PlayerStore ps, MsgVsJob job) => SendAway(ps, job, PickTourists(ps)));
+		VersusEffects.Register("ul_advert", VersusEffects.Phase.Opening, Advert);
 		VersusEffects.Register("ul_poach", VersusEffects.Phase.Opening, (PlayerStore ps, MsgVsJob job) => SendAway(ps, job, PickRegular(ps, VersusFixer.UpperLevel, int.MaxValue)));
 		foreach (string item in new string[5] { "ll_discount", "ll_timewasters", "ll_poach", "ul_advert", "ul_poach" })
 		{
@@ -202,19 +214,53 @@ public static class VersusEffectsCustomers
 		return new List<StoreClient>();
 	}
 
-	/// One or two of the tourists in the queue.
-	private static List<StoreClient> PickTourists(PlayerStore ps)
+	/// The next tourists in the queue, up to a number.
+	private static List<StoreClient> PickTourists(PlayerStore ps, int most)
 	{
-		List<StoreClient> list = (Queue(ps) ?? new List<StoreClient>()).Where((StoreClient c) => Ordinary(c) && c.tag != null && c.IsTag("TOURIST")).ToList();
-		int num = Math.Min(list.Count, RNG.GetRandomInt(1, 2));
-		List<StoreClient> list2 = new List<StoreClient>();
-		while (list2.Count < num)
+		if (BotNoTouristOpenings > 0 && Args.Bot != null)
 		{
-			int randomInt = RNG.GetRandomInt(0, list.Count - 1);
-			list2.Add(list[randomInt]);
-			list.RemoveAt(randomInt);
+			BotNoTouristOpenings--;
+			Log.Info("versus: the bot hides our tourists from the advert at this opening");
+			return new List<StoreClient>();
 		}
-		return list2;
+		return (Queue(ps) ?? new List<StoreClient>()).Where((StoreClient c) => Ordinary(c) && c.tag != null && c.IsTag("TOURIST")).Take(Math.Max(0, most)).ToList();
+	}
+
+	/// Aggressive Advertising: the target's next tourists, over as many openings as it takes, until AdvertTourists have
+	/// gone or AdvertDays lobby days have passed since the hire. Each opening's tourists go to the buyer at once; the
+	/// count is written with the job before they go, so a reload neither sends more nor loses the ones sent.
+	private static string Advert(PlayerStore ps, MsgVsJob job)
+	{
+		int num = Versus.Rules?.lobbyDay ?? job.lobbyDay;
+		List<StoreClient> list = PickTourists(ps, AdvertTourists - job.taken);
+		bool flag = job.taken + list.Count >= AdvertTourists || num - job.lobbyDay >= AdvertDays;
+		if (list.Count > 0)
+		{
+			job.taken += list.Count;
+			if (!flag)
+			{
+				VersusFixer.KeepProgress(job);
+			}
+			SendAway(ps, job, list);
+		}
+		if (!flag)
+		{
+			AdvertWaits++;
+			if (list.Count > 0)
+			{
+				JToken extra = TakeExtra(job.id);
+				VersusEffects.LastOutcome = job.service + ": " + VersusEffects.UnderWay;
+				VersusEffects.Report(job, VersusEffects.UnderWay, extra);
+			}
+			Log.Info("versus: the advert against us has taken " + job.taken + " of " + AdvertTourists + " tourists; it stays until lobby day " + (job.lobbyDay + AdvertDays));
+			return null;
+		}
+		if (job.taken >= AdvertTourists)
+		{
+			return "done";
+		}
+		Log.Info("versus: the advert against us ran out of time with " + job.taken + " of " + AdvertTourists + " tourists taken");
+		return (job.taken > 0) ? VersusEffects.PartlyDone : "nothing";
 	}
 
 	/// The customers leave our queue; the buyer's copy makes them again from what goes with the report.
@@ -250,7 +296,7 @@ public static class VersusEffectsCustomers
 	{
 		BuyerTold++;
 		JArray jArray = (m.extra as JObject)?["customers"] as JArray;
-		if (m.outcome != "done" || jArray == null)
+		if ((m.outcome != "done" && m.outcome != VersusEffects.PartlyDone && m.outcome != VersusEffects.UnderWay) || jArray == null)
 		{
 			return;
 		}

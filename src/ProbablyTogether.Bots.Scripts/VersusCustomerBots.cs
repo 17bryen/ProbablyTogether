@@ -90,9 +90,18 @@ public sealed class VersusCustomersHost : VersusCustomersBase
 {
 	public override string Name => "vs-ch";
 
-	public override float TimeoutSeconds => 1200f;
+	public override float TimeoutSeconds => 1500f;
 
 	private int sentBefore;
+
+	private int waitsBefore;
+
+	private static MsgVsJob AdvertJob()
+	{
+		return VersusFixer.Jobs.FirstOrDefault((MsgVsJob j) => j.service == "ul_advert");
+	}
+
+	private static string Jobs => string.Join(",", VersusFixer.Jobs.Select((MsgVsJob j) => j.service + "(" + j.taken + ")"));
 
 	protected override void Build()
 	{
@@ -124,18 +133,20 @@ public sealed class VersusCustomersHost : VersusCustomersBase
 		OpenCheckAndBed("day4", delegate
 		{
 			Check("our-regular-left-our-queue", () => VersusEffects.LastOutcome == "ll_poach: done" && VersusEffectsCustomers.SentAway == 1 && VersusEffectsCustomers.LastSentAway.Count == 1 && !InShop(VersusEffectsCustomers.LastSentAway[0]), () => Cx);
-			WaitFor("a-false-advert-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 4, () => Cx);
+			WaitFor("an-advert-is-hired-against-us", 120f, () => VersusFixer.JobsReceived >= 4, () => Cx);
 		});
 		Morning(4);
-		Seed("day5", "cluelessTouristBuyer", "touristJunkSouvenirBuyer");
-		Do("sent-away-so-far-day5", delegate
+		// The advert sees no tourists at the next two openings: it must stay on for the third.
+		Do("no-tourists-for-the-advert-day5-day6", delegate
 		{
+			VersusEffectsCustomers.BotNoTouristOpenings = 2;
 			sentBefore = VersusEffectsCustomers.SentAway;
-			return "sent away " + sentBefore;
+			waitsBefore = VersusEffectsCustomers.AdvertWaits;
+			return "sent away " + sentBefore + ", advert waits " + waitsBefore;
 		});
 		OpenCheckAndBed("day5", delegate
 		{
-			Check("one-or-two-tourists-left-our-queue", () => VersusEffects.LastOutcome == "ul_advert: done" && VersusEffectsCustomers.SentAway - sentBefore >= 1 && VersusEffectsCustomers.SentAway - sentBefore <= 2 && VersusEffectsCustomers.LastSentAway.All((string id) => id.IndexOf("tourist", StringComparison.OrdinalIgnoreCase) >= 0 && !InShop(id)), () => Cx);
+			Check("the-advert-stays-on-with-no-tourists", () => VersusEffectsCustomers.AdvertWaits == waitsBefore + 1 && VersusEffectsCustomers.SentAway == sentBefore && !VersusEffects.LastOutcome.StartsWith("ul_advert", StringComparison.Ordinal) && AdvertJob() != null && AdvertJob().taken == 0 && System.IO.File.ReadAllText(Versus.RunFolder + "/jobs.json").Contains("ul_advert"), () => Cx + "; jobs " + Jobs);
 			WaitFor("a-patron-is-poached-from-us", 120f, () => VersusFixer.JobsReceived >= 5, () => Cx);
 		});
 		Morning(5);
@@ -148,6 +159,19 @@ public sealed class VersusCustomersHost : VersusCustomersBase
 		OpenCheckAndBed("day6", delegate
 		{
 			Check("our-patron-left-our-queue", () => VersusEffects.LastOutcome == "ul_poach: done" && VersusEffectsCustomers.SentAway - sentBefore == 1 && VersusEffectsCustomers.LastSentAway.Count == 1 && !InShop(VersusEffectsCustomers.LastSentAway[0]), () => Cx);
+			Check("the-advert-is-still-on", () => VersusEffectsCustomers.AdvertWaits == waitsBefore + 2 && VersusEffectsCustomers.BotNoTouristOpenings == 0 && AdvertJob() != null && AdvertJob().taken == 0, () => Cx + "; jobs " + Jobs);
+		});
+		Morning(6);
+		Seed("day7", "cluelessTouristBuyer", "touristJunkSouvenirBuyer", "touristWeaponSouvenirBuyer");
+		Do("sent-away-so-far-day7", delegate
+		{
+			sentBefore = VersusEffectsCustomers.SentAway;
+			return "sent away " + sentBefore;
+		});
+		OpenCheckAndBed("day7", delegate
+		{
+			Check("three-tourists-left-our-queue-at-a-later-opening", () => VersusEffects.LastOutcome == "ul_advert: done" && VersusEffectsCustomers.SentAway - sentBefore == VersusEffectsCustomers.AdvertTourists && VersusEffectsCustomers.LastSentAway.Count == VersusEffectsCustomers.AdvertTourists && VersusEffectsCustomers.LastSentAway.All((string id) => id.IndexOf("tourist", StringComparison.OrdinalIgnoreCase) >= 0 && !InShop(id)), () => Cx);
+			Check("the-advert-is-finished", () => AdvertJob() == null && VersusEffectsCustomers.AdvertWaits == waitsBefore + 2, () => Cx + "; jobs " + Jobs);
 			Check("the-run-records-five-done-jobs", delegate
 			{
 				string text = System.IO.File.ReadAllText(Versus.RunFolder + "/run.json");
@@ -180,7 +204,7 @@ public sealed class VersusCustomersB : VersusCustomersBase
 {
 	public override string Name => "vs-cb";
 
-	public override float TimeoutSeconds => 1200f;
+	public override float TimeoutSeconds => 1500f;
 
 	private int receivedBefore;
 
@@ -221,10 +245,14 @@ public sealed class VersusCustomersB : VersusCustomersBase
 		Arrivals("day4", 3, () => VersusEffectsCustomers.Received - receivedBefore == 1);
 		Morning(4);
 		Hire("ul_poach", 5);
-		Arrivals("day5", 4, () => VersusEffectsCustomers.Received - receivedBefore >= 1 && VersusEffectsCustomers.Received - receivedBefore <= 2);
+		CloseAndGoToBed("night5");
 		Morning(5);
-		Arrivals("day6", 5, () => VersusEffectsCustomers.Received - receivedBefore == 1, bed: false);
-		Check("nothing-left-waiting", () => VersusEffectsCustomers.Incoming == 0 && VersusEffectsCustomers.Added == VersusEffectsCustomers.Received && VersusEffectsCustomers.Received >= 3, () => Cx);
+		// The rival's day-5 opening had no tourists for the advert: nothing from it yet.
+		Check("the-advert-sent-nothing-yet", () => VersusEffectsCustomers.BuyerTold == 3 && VersusEffectsCustomers.Received == receivedBefore && VersusEffectsCustomers.Incoming == 0, () => Cx);
+		Arrivals("day6", 4, () => VersusEffectsCustomers.Received - receivedBefore == 1);
+		Morning(6);
+		Arrivals("day7", 5, () => VersusEffectsCustomers.Received - receivedBefore == VersusEffectsCustomers.AdvertTourists, bed: false);
+		Check("nothing-left-waiting", () => VersusEffectsCustomers.Incoming == 0 && VersusEffectsCustomers.Added == VersusEffectsCustomers.Received && VersusEffectsCustomers.Received >= 2 + VersusEffectsCustomers.AdvertTourists, () => Cx);
 	}
 
 	private void Hire(string service, int ok)

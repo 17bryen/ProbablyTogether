@@ -128,7 +128,7 @@ public sealed class VersusIntelB : VersusIntelBase
 			DayNightBotBase.Ps.playerCash = 20000;
 			foreach (StoreReputation storeReputation in DayNightBotBase.Ps.storeReputations)
 			{
-				if (storeReputation.factionId == VersusFixer.BlackMarket || storeReputation.factionId == VersusFixer.UpperLevel)
+				if (storeReputation.factionId == VersusFixer.BlackMarket)
 				{
 					storeReputation.SetReputation(60);
 				}

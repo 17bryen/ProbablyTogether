@@ -75,6 +75,9 @@ public sealed class MsgVsJob
 	public string service = "";
 
 	public int lobbyDay;
+
+	/// What a job that runs over several openings has done so far (tourists taken by an advert).
+	public int taken;
 }
 
 /// Versus: the fixer's catalogue and its rules. The host decides every hire; the buyer's copy pays up front and is
@@ -123,9 +126,10 @@ public static class VersusFixer
 		S("ll_discount", LowerLevel, 0, 0, 0, 100, "BUY_REFERAL", "Discount hunter", "Bribe one of your rival's customers to demand donations or a discount tomorrow."),
 		S("ll_timewasters", LowerLevel, 1, 0, 40, 200, "MARKETPLACE_REQUESTS", "Time-wasters", "Send low-value hagglers to slow down your rival's queue tomorrow."),
 		S("ll_poach", LowerLevel, 2, 0, 60, 400, "SELL_REFERAL", "Poach a regular", "Convince one of your rival's wealthier lower-level customers to come to your shop tomorrow instead."),
-		S("ul_advert", UpperLevel, 0, 0, 20, 300, "ENDORSEMENT1", "False advertisement", "Some of the tourists bound for your rival's shop come to yours instead."),
-		S("ul_poach", UpperLevel, 1, 0, 40, 500, "ENDORSEMENT2", "Poach a patron", "One of your rival's better upper-level customers comes to your shop tomorrow instead."),
-		S("ul_informant", UpperLevel, 2, 0, 60, 600, "DOSSIER_UPGRADE", "False informant", "The next market forecast your rival buys is turned around. Their calendar shows the false one until that morning."),
+		S("ul_advert", UpperLevel, 0, 0, 20, 300, "ENDORSEMENT1", "Aggressive Advertising", "Attract the attention of the next few tourists bound for your rival's shop and bring them to yours instead."),
+		S("ul_poach", UpperLevel, 1, 0, 40, 500, "ENDORSEMENT2", "Poach a patron", "Convince one of your rival's wealthier upper-level customers to come to your shop tomorrow instead."),
+		// Upper Levels (2,0) is kept free for a later service. The informant keeps its ul_ id for saved jobs.
+		S(VersusEffectsInformant.Service, BlackMarket, 1, 1, 60, 600, "DOSSIER_UPGRADE", "False informant", "The next information dealer that visits your rival's shop reverses the intel. The correct market event is revealed to them on the day it begins."),
 		D(VersusEffectsTrading.Insider, UpperLevel, 0, 1, VersusEffectsTrading.InsiderStanding, VersusEffectsTrading.InsiderPrice, "JACKSON_SPECIAL_STOCK", "Insider trading", VersusEffectsTrading.InsiderEffect),
 		D(VersusEffectsTrading.Outsider, LowerLevel, 0, 1, VersusEffectsTrading.OutsiderStanding, VersusEffectsTrading.OutsiderPrice, "GUTTERFLOW_TAP", "Outsider trading", VersusEffectsTrading.OutsiderEffect),
 		S("rev_power", Revolution, 0, 0, 40, 800, "POWER_HIJACK", "Power cut", "Your rival's grid power fails tonight: their machines on the grid do not run. A shop on its own reactor is not affected."),
@@ -687,6 +691,18 @@ public static class VersusFixer
 			jobs.Add(job);
 			SaveJobs();
 		}
+	}
+
+	/// A job kept with what it has done so far, written now: its progress must not wait for the game's save.
+	internal static void KeepProgress(MsgVsJob job)
+	{
+		if (job == null)
+		{
+			return;
+		}
+		jobs.RemoveAll((MsgVsJob j) => j.id == job.id);
+		jobs.Add(job);
+		SaveJobs();
 	}
 
 	internal static JObject HireRecord(string id)

@@ -27,7 +27,8 @@ public sealed class MsgVsLoot
 
 	public string service = "";
 
-	/// stolen, nothing, stopped:alarm, stopped:cartel, stopped:alert; or done for a job that takes nothing.
+	/// stolen, nothing, stopped:alarm, stopped:cartel, stopped:alert; or done for a job that takes nothing. A job over
+	/// several openings sends "under way" with what each did, then done, partly done or nothing.
 	public string outcome = "";
 
 	public List<VsLootItem> items = new List<VsLootItem>();
@@ -46,6 +47,12 @@ public sealed class MsgVsLoot
 public static class VersusEffects
 {
 	internal const string KLoot = "vs.fx.loot";
+
+	/// A job that runs over several openings passes on what one did; its outcome comes later.
+	internal const string UnderWay = "under way";
+
+	/// A job that ran out of time having done some of what it was hired for.
+	internal const string PartlyDone = "partly done";
 
 	private const string Red = "9c3738";
 
@@ -526,15 +533,26 @@ public static class VersusEffects
 			Log.Warn("versus: loot for an unknown job " + m.job + " from " + Net.PlayerName(from));
 			return;
 		}
-		jObject["outcome"] = m.outcome;
-		jObject["taken"] = new JArray(m.items.Select((VsLootItem i) => i.name + " (" + i.value + ")"));
 		int num = ((int?)jObject["buyerId"]) ?? 0;
 		ulong.TryParse(((string)jObject["buyerSteam"]) ?? "", out var result);
 		m.buyer = num;
 		m.target = ((string)jObject["target"]) ?? "";
-		Versus.RunChanged();
-		VersusMood.JobOutcome(m.service, m.outcome);
-		Log.Info("versus: job " + m.job + " (" + m.service + ") against " + m.target + ": " + m.outcome + ((m.items.Count > 0) ? (", " + m.items.Count + " item(s) for " + jObject["buyer"]) : ""));
+		int num2 = ((m.extra as JObject)?["customers"] as JArray)?.Count ?? 0;
+		if (m.outcome == UnderWay)
+		{
+			// Not the outcome yet: the record's outcome, the mood and the gossip wait for it.
+			jObject["sentSoFar"] = (((int?)jObject["sentSoFar"]) ?? 0) + num2;
+			Versus.RunChanged();
+			Log.Info("versus: job " + m.job + " (" + m.service + ") against " + m.target + " is under way: " + num2 + " customer(s) for " + jObject["buyer"]);
+		}
+		else
+		{
+			jObject["outcome"] = m.outcome;
+			jObject["taken"] = new JArray(m.items.Select((VsLootItem i) => i.name + " (" + i.value + ")"));
+			Versus.RunChanged();
+			VersusMood.JobOutcome(m.service, m.outcome);
+			Log.Info("versus: job " + m.job + " (" + m.service + ") against " + m.target + ": " + m.outcome + ((m.items.Count > 0) ? (", " + m.items.Count + " item(s) for " + jObject["buyer"]) : "") + ((num2 > 0) ? (", " + num2 + " customer(s) for " + jObject["buyer"]) : ""));
+		}
 		if (Server.ByPlayer.ContainsKey(num))
 		{
 			Versus.ToPlayer(num, KLoot, m);
@@ -587,7 +605,12 @@ public static class VersusEffects
 		{
 			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} came to nothing.", text, m.target), "versus");
 		}
-		else
+		else if (m.outcome == PartlyDone)
+		{
+			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} ran out of time, partly done.", text, m.target), "versus");
+		}
+		// A job under way says nothing here: what it passed on has its own notice.
+		else if (m.outcome != UnderWay)
 		{
 			ProbablyTogether.UI.Notices.Show(Lang.Trf("{0}: the job against {1} is done.", text, m.target), "versus");
 		}

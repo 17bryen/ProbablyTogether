@@ -647,6 +647,7 @@ public static class VersusIntel
 		{
 			FalseIntel++;
 			Load();
+			// A tip is sold the day before its shift, so the next morning is the day its market event begins.
 			state.lies.Add(new VsIntelLie
 			{
 				kind = value.Kind,

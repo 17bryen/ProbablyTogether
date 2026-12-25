@@ -106,14 +106,26 @@ public sealed class VersusInformantB : VersusInformantBase
 			DayNightBotBase.Ps.playerCash = 20000;
 			foreach (StoreReputation storeReputation in DayNightBotBase.Ps.storeReputations)
 			{
-				if (storeReputation.factionId == VersusFixer.UpperLevel)
+				// Below the informant's 60 with the Black Market first: the Upper Levels' standing does not count.
+				if (storeReputation.factionId == VersusFixer.BlackMarket)
 				{
-					storeReputation.SetReputation(60);
+					storeReputation.SetReputation(59);
+				}
+				else if (storeReputation.factionId == VersusFixer.UpperLevel)
+				{
+					storeReputation.SetReputation(100);
 				}
 			}
-			return Fx + "; upper level " + VersusFixer.Standing(VersusFixer.UpperLevel);
+			return Fx + "; black market " + VersusFixer.Standing(VersusFixer.BlackMarket);
 		});
+		Check("the-informant-is-a-black-market-service", () => VersusFixer.Find("ul_informant")?.faction == VersusFixer.BlackMarket && VersusFixer.Find("ul_informant").standing == 60 && VersusFixer.Find("ul_informant").price == 600, () => Fx);
 		WaitFor("the-rival-is-past-its-first-days", 120f, () => (Rival?.day ?? 0) >= 4, () => Fx);
+		Check("needs-black-market-standing", () => VersusFixer.LocalRefusal(VersusFixer.Find("ul_informant"), Rival) != null && VersusFixer.LocalRefusal(VersusFixer.Find("ul_informant"), Rival).Contains(VersusFixer.FactionName(VersusFixer.BlackMarket)), () => Fx);
+		Do("black-market-standing-60", delegate
+		{
+			DayNightBotBase.Ps.storeReputations.First((StoreReputation r) => r.factionId == VersusFixer.BlackMarket).SetReputation(60);
+			return "black market " + VersusFixer.Standing(VersusFixer.BlackMarket);
+		});
 		Do("hire-a-false-informant", () => VersusFixer.Hire("ul_informant", Rival.player) ?? "sent");
 		WaitFor("the-fixer-took-it", 30f, () => VersusFixer.HiresOk == 1, () => Fx);
 		Check("paid-600", () => DayNightBotBase.Ps.playerCash == 19400, () => Fx);
