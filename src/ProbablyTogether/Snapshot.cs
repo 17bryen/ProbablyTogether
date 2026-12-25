@@ -248,6 +248,7 @@ public static class Snapshot
 		PlayerStore store = Game.Store;
 		Ids.Normalize();
 		CaptureError = null;
+		CaptureKeep captureKeep = CaptureKeep.Take(store);
 		Capturing = true;
 		long ms = Clock.Ms;
 		try
@@ -261,6 +262,7 @@ public static class Snapshot
 		finally
 		{
 			Capturing = false;
+			captureKeep.Restore(store);
 		}
 		if (CaptureError != null)
 		{
