@@ -51,7 +51,7 @@ public static class VersusEffectsTrading
 
 	internal static readonly string InsiderEffect = "Pick a kind of goods. In two days its price is up " + SurgePercent + "% in every shop for " + SurgeDays + " days. Your calendar shows it; the day before, a dealer offers the others the tip.";
 
-	internal static readonly string OutsiderEffect = "Pick a kind of goods. In two days the Lower Levels boycott it: its price is down " + (-DroughtPercent) + "% in every shop for " + DroughtDays + " days. Your calendar shows it; the day before, a dealer offers the others the tip.";
+	internal static readonly string OutsiderEffect = "Convince the lower levels to boycott a set of goods. In two days, the price for the goods will drop " + (-DroughtPercent) + "% in every shop for two days. Other players can get early warnings through information dealers.";
 
 	internal static readonly List<TradeCategory> Categories = new List<TradeCategory>
 	{

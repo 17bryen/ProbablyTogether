@@ -173,7 +173,8 @@ public static class VersusEffectsCustomers
 			storeClient.isBargainAvailable = true;
 			storeClient.alwaysRejectBadBargain = false;
 			storeClient.staysAfterFailedBargain = true;
-			list.Insert(RNG.GetRandomInt(0, list.Count), storeClient);
+			// Early in the queue, so they hold up the day.
+			list.Insert(RNG.GetRandomInt(0, Math.Min(list.Count, Math.Max(1, list.Count / 3))), storeClient);
 			ps.storeClientManager.TrackClient(storeClient);
 			list3.Add(text);
 		}
