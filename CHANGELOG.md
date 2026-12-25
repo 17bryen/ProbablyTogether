@@ -7,6 +7,12 @@ All changes to Probably Together.
 Protocol 23. Every player needs it.
 
 ### Added
+- Game 1.0.2.2's saves during the day work in a shared shop: the host's game saves the open shop only while every player
+  is in the shop and settled (no customer waiting or at a counter, no drag, conversation, trip or screen open), and
+  waits while anyone is not. A joined player's Save button and F5 ask the host to save, and say why when it can't.
+  A shared save made with the shop open loads open for everyone.
+- Rival Shops: each player's game saves during the day on its own, and the host keeps that save as the shop's latest
+  copy; the lobby day's entry keeps the morning's copy for loading earlier days.
 - A pregame lobby: after the new shop's screen, or when loading a save, the host and joining players gather before the
   shop opens. The host can force random trades or perks and pick the difficulty; each player picks their own trade and
   perks on the game's screens from the lobby, readies, and the host's Start opens the shop for everyone. A loaded save
@@ -91,6 +97,7 @@ Protocol 22. Every player needs it, on game version 1.0.1.
 - Mod windows opened by an item (for example a mod phone) open only for the player who used it.
 
 ### Fixed
+- A join or resync after a save made during the day no longer deletes the host's latest save.
 - Items sent between players (a solo trip's bag, a new player's storage bay) arrived already destroyed on game 1.0.1.5. Solo trips show the bag again and bring everything carried home; a joining player gets their bay.
 - A seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop: turning the counter's pages goes through the host, so every player sees the same page.
 - Ruined machines: the outer section is filled once by the host when a player first opens it, so every player sees the same parts; dismantling asks only the player who used the tool, and their yes dismantles it for everyone.
