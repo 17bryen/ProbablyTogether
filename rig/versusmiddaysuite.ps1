@@ -1,5 +1,6 @@
-﻿# Rival Shops saves during the day: B saves its open shop; the host keeps it as B's latest copy, lobby day 1 keeps
-# B's morning copy, and the night's copy goes into lobby day 2. Never uses 27700.
+﻿# Rival Shops saves during the day, two phases. Phase 1: B saves its open shop; the host keeps it as B's latest copy,
+# lobby day 1 keeps B's morning copy, the night's copy goes into lobby day 2; on day 2 the host saves its own open shop.
+# Phase 2: every copy stops and the host continues the run alone from that save. Never uses 27700.
 param([int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27759 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -42,4 +43,11 @@ if ($refused) { & "$rig\rig.ps1" stop | Out-Null; "== versus-midday: THE GAME DI
 $logs = @("$rig\logs\vsm-host.log", "$rig\logs\vsm-b.log")
 $done = Wait-Bots $logs
 & "$rig\rig.ps1" stop | Out-Null
-Report 'run' $logs $done
+Report 'phase 1' $logs $done
+
+Start-Sleep 2
+& "$rig\rig.ps1" start "vsm-host2" '--br-host' '--br-versus=1' '--br-versus-resume=1' "--br-config=$root\host\server.json" "--br-data=$root\host" '--br-name=BotHost' '--br-fps=60' '--br-steamid=76561190000007000' '--br-bot=vs-mdh2' | Out-Null
+$logs = @("$rig\logs\vsm-host2.log")
+$done = Wait-Bots $logs
+& "$rig\rig.ps1" stop | Out-Null
+Report 'phase 2' $logs $done
