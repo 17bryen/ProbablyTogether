@@ -7,6 +7,12 @@ All changes to Probably Together.
 Protocol 23. Every player needs it.
 
 ### Added
+- Game 1.0.2.2's saves during the day work in a shared shop: the host's game saves the open shop only while every player
+  is in the shop and settled (no customer waiting or at a counter, no drag, conversation, trip or screen open), and
+  waits while anyone is not. A joined player's Save button and F5 ask the host to save, and say why when it can't.
+  A shared save made with the shop open loads open for everyone.
+- Rival Shops: each player's game saves during the day on its own, and the host keeps that save as the shop's latest
+  copy; the lobby day's entry keeps the morning's copy for loading earlier days.
 - A pregame lobby: after the new shop's screen, or when loading a save, the host and joining players gather before the
   shop opens. The host can force random trades or perks and pick the difficulty; each player picks their own trade and
   perks on the game's screens from the lobby, readies, and the host's Start opens the shop for everyone. A loaded save
@@ -83,6 +89,9 @@ Protocol 23. Every player needs it.
 - Hosting, joining and continuing a multiplayer shop show the game's own fade to black, as loading a save does.
 - Random trade and Random perks work in Rival Shops runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
+
+### Fixed
+- A join or resync after a save made during the day no longer deletes the host's latest save.
 
 ## 0.10.4 - 2026-12-17
 

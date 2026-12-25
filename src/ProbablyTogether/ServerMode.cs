@@ -885,7 +885,18 @@ internal static class ServerMode
 		fromEarlier = false;
 		WriteShopCard();
 		PanelLink.NoteSaved(quiet ? "quiet" : "save");
-		if (!quiet && phase == Phase.Running)
+		if (!quiet && phase == Phase.Running && Game.Store != null && Game.Store.savedByAutosave)
+		{
+			PlayerStore store0 = Game.Store;
+			Log.Info("server: day " + Game.Day + " saved to slot " + store0.saveSlotId + " during the day (" + store0.storeState.ToString() + (store0.LastSaveWritten ? "" : ", not written") + ")");
+			ProbablyTogether.Systems.SharedSaves.OnMiddaySaved(store0.LastSaveWritten);
+			if (saveQueued && store0.LastSaveWritten)
+			{
+				saveQueued = false;
+				Log.Info("command: save (queued by " + saveQueuedBy + ") -> done by a save during the day");
+			}
+		}
+		else if (!quiet && phase == Phase.Running)
 		{
 			PlayerStore store = Game.Store;
 			Log.Info("server: day " + Game.Day + " saved to slot " + store?.saveSlotId + " (autosave after the night)");
@@ -909,7 +920,7 @@ internal static class ServerMode
 		{
 			return "night";
 		}
-		if ((int)store.storeState != 2)
+		if ((int)store.storeState != 2 && AutosaveHelper.GetBlockReason() != null)
 		{
 			return "day";
 		}
@@ -940,17 +951,25 @@ internal static class ServerMode
 		}
 		saveQueued = true;
 		saveQueuedBy = "panel";
-		return "queued: a day is in progress (" + Game.Store.storeState.ToString() + "); the game saves between days, so it saves at the next morning";
+		return "queued: a day is in progress (" + Game.Store.storeState.ToString() + ") and not every player is settled (" + (AutosaveHelper.GetBlockReason() ?? "") + "); it saves once they are, or at the next morning";
 	}
 
 	private static string SaveSlotNow(string why)
 	{
 		PlayerStore store = Game.Store;
 		int num = savesSeen;
-		Snapshot.SuppressRotate = true;
+		bool flag = (int)store.storeState == 2;
+		Snapshot.SuppressRotate = flag;
 		try
 		{
-			store.SaveGame();
+			if (flag)
+			{
+				store.SaveGame();
+			}
+			else
+			{
+				store.AutoSave();
+			}
 		}
 		catch (Exception ex)
 		{
@@ -965,7 +984,7 @@ internal static class ServerMode
 		{
 			return "not saved (the save was skipped: see the log)";
 		}
-		return "saved slot " + store.saveSlotId + " (morning of day " + Game.Day + ")";
+		return "saved slot " + store.saveSlotId + (flag ? " (morning of day " : " (during day ") + Game.Day + ")";
 	}
 
 	private static void BeginStop(string why)
@@ -1211,7 +1230,22 @@ internal static class ServerMode
 				Snapshot.SuppressRotate = false;
 			}
 		}
-		Log.Info("server: a day is in progress (" + store.storeState.ToString() + "): kept this morning's save of day " + Game.Day + " (the game only saves between days; today's progress since the morning is not kept)");
+		string text = AutosaveHelper.GetBlockReason();
+		if (text == null)
+		{
+			try
+			{
+				store.AutoSave();
+				Log.Info("server: saved slot " + store.saveSlotId + " during day " + Game.Day + " (" + store.storeState.ToString() + ") before stopping");
+				return;
+			}
+			catch (Exception ex2)
+			{
+				Log.Error("server: save before stop failed: " + ex2);
+				return;
+			}
+		}
+		Log.Info("server: a day is in progress (" + store.storeState.ToString() + ") and the shop is not settled (" + text + "): kept the last save of day " + Game.Day + "; progress since it is not kept");
 	}
 
 	internal static int NewRunSlot()

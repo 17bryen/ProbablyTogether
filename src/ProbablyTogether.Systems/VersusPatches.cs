@@ -37,9 +37,12 @@ internal static class VersusEndDayClosePatch
 [HarmonyPatch(typeof(PlayerStore), "WriteSlotFile")]
 internal static class VersusSavedPatch
 {
-	private static void Prefix(out bool __state)
+	private static bool midday;
+
+	private static void Prefix(PlayerStore __instance, out bool __state)
 	{
 		__state = Net.Versus && !Snapshot.Capturing;
+		midday = __instance != null && (int)__instance.storeState != 2;
 		if (__state)
 		{
 			VersusUnsaved.SaveStarting();
@@ -50,7 +53,7 @@ internal static class VersusSavedPatch
 	{
 		if (Net.Versus && !Snapshot.Capturing && __instance != null)
 		{
-			Versus.OnSlotWritten(__instance.saveSlotId);
+			Versus.OnSlotWritten(__instance.saveSlotId, midday);
 		}
 	}
 
