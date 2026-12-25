@@ -260,3 +260,162 @@ public sealed class VersusResumeB2 : VersusResumeBase
 		Check("our-cash-from-before", () => DayNightBotBase.Ps.playerCash < 5151 + 2000 && DayNightBotBase.Ps.playerCash > 5151 - 2000, () => "cash " + DayNightBotBase.Ps.playerCash);
 	}
 }
+
+/// Versus end cases, two days. C's run ends on day 1 and C stops: C's score is frozen while C plays on, C's shop sleeps
+/// with the others, and C gets the defeat screen at the end. The host and B end day 2 on the same score: B, who had the
+/// cash for the buyout first, is ranked first although the host joined first.
+public abstract class VersusEndCasesBase : VersusRunEndBase
+{
+	protected const int TieScore = 60000;
+
+	protected static string Tie => "tie: host afford " + (RowOf("WATER_MERCHANT")?.affordSeq ?? -1) + ", b afford " + (RowOf("GUNSMITH")?.affordSeq ?? -1) + ", buy price " + Versus.BuyPrice() + "; " + Re;
+
+	protected void ThreeShops()
+	{
+		SoloChecks();
+		WaitFor("three-shops-on-the-board", 240f, () => Versus.Board.Count == 3 && Versus.Board.All((VsRow r) => r.spec.Length > 0 && r.start > 0), () => Where);
+	}
+
+	private string cCopy = "";
+
+	/// C's shop fails again on day 2 and C opens a new one: the day waits for it (its first save reaches the host).
+	protected void WaitForCsNewShop()
+	{
+		WaitFor("c's-day-2-copy-is-in", 120f, () => (RowOf("FARMER")?.copyDay ?? 0) >= 2 && RowOf("FARMER").copyHash.Length > 0, () => "c copy day " + (RowOf("FARMER")?.copyDay ?? 0) + "; " + Re);
+		Do("note-c's-copy", delegate
+		{
+			cCopy = RowOf("FARMER").copyHash;
+			return "c copy " + cCopy.Substring(0, Math.Min(12, cCopy.Length));
+		});
+		WaitFor("c's-new-shop-saved", 180f, () => RowOf("FARMER")?.copyHash != cCopy, () => "c copy " + (RowOf("FARMER")?.copyHash ?? "-") + "; " + Re);
+	}
+
+	/// Sets this shop's cash so its score on the board is exactly TieScore (stock, debt and the start stay as they are).
+	protected void ScoreExactly()
+	{
+		WaitFor("our-score-is-the-tie-score", 60f, delegate
+		{
+			VsRow mine = Mine;
+			if (mine == null)
+			{
+				return false;
+			}
+			if (mine.Worth == TieScore)
+			{
+				return true;
+			}
+			int num = TieScore - (mine.Worth - mine.cash);
+			if (DayNightBotBase.Ps.playerCash != num)
+			{
+				DayNightBotBase.Ps.playerCash = num;
+			}
+			return false;
+		}, () => "score " + (Mine?.Worth ?? 0) + " (cash " + (Mine?.cash ?? 0) + "); " + Tie);
+	}
+}
+
+public sealed class VersusEndCasesHost : VersusEndCasesBase
+{
+	public override string Name => "vs-ech";
+
+	public override float TimeoutSeconds => 600f;
+
+	protected override void Build()
+	{
+		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
+		Check("a-two-day-run", () => Versus.Rules.days == 2 && Versus.Rules.mode == "days", () => "days " + Versus.Rules.days + ", mode " + Versus.Rules.mode);
+		ThreeShops();
+		WaitFor("b-had-the-cash-first", 120f, () => (RowOf("GUNSMITH")?.affordSeq ?? 0) > 0, () => Tie);
+		Check("we-could-not-afford-it-before-b", () => RowOf("WATER_MERCHANT").affordSeq == 0, () => Tie);
+		WaitFor("c-is-out-and-frozen", 120f, () => RowOf("FARMER")?.retired ?? false, () => Re);
+		CloseAndGoToBed("day1");
+		WaitFor("the-night-runs-without-waiting-for-c", 120f, () => Versus.NightsRun == 1 && Versus.Rules.lobbyDay == 2, () => Re);
+		ScoreExactly();
+		Check("we-had-the-cash-after-b", () => RowOf("WATER_MERCHANT").affordSeq > RowOf("GUNSMITH").affordSeq, () => Tie);
+		WaitFor("b-has-the-same-score", 60f, () => RowOf("GUNSMITH")?.Worth == TieScore, () => Tie);
+		WaitForCsNewShop();
+		CloseAndGoToBed("day2");
+		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
+		Check("the-tie-goes-to-who-had-the-cash-first", () => Versus.Board.Count == 3 && Versus.Board[0].spec == "GUNSMITH" && Versus.Board[1].spec == "WATER_MERCHANT" && Versus.Board[0].Worth == Versus.Board[1].Worth && Versus.Board[2].spec == "FARMER", () => Tie);
+		Check("c's-score-stayed-frozen", () => RowOf("FARMER").retired && RowOf("FARMER").cash == 777, () => Re);
+		EndScreenChecks(winner: false, place: 2);
+	}
+}
+
+public sealed class VersusEndCasesB : VersusEndCasesBase
+{
+	public override string Name => "vs-ecb";
+
+	public override float TimeoutSeconds => 600f;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		ThreeShops();
+		Do("have-the-cash-for-the-buyout-first", delegate
+		{
+			DayNightBotBase.Ps.playerCash = Versus.BuyPrice() + 5000;
+			return "cash " + DayNightBotBase.Ps.playerCash + ", price " + Versus.BuyPrice();
+		});
+		WaitFor("the-board-says-we-had-it-first", 60f, () => (Mine?.affordSeq ?? 0) == 1, () => Tie);
+		CloseAndGoToBed("day1");
+		WaitFor("day-2", 120f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Re);
+		ScoreExactly();
+		WaitFor("the-host-has-the-same-score", 120f, () => RowOf("WATER_MERCHANT")?.Worth == TieScore, () => Tie);
+		WaitForCsNewShop();
+		CloseAndGoToBed("day2");
+		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
+		Check("we-win-the-tie", () => Versus.Board.Count == 3 && Versus.Board[0].player == Net.LocalPlayer && Versus.Board[0].Worth == Versus.Board[1].Worth, () => Tie);
+		EndScreenChecks(winner: true, place: 1);
+	}
+}
+
+public sealed class VersusEndCasesC : VersusEndCasesBase
+{
+	public override string Name => "vs-ecc";
+
+	public override float TimeoutSeconds => 600f;
+
+	private int frozen;
+
+	protected override void Build()
+	{
+		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
+		ThreeShops();
+		SetCash(777);
+		EndOurRun();
+		WaitFor("the-first-choice-is-stop-or-start-again", 10f, () => !Versus.Stopped && ProbablyTogether.UI.VersusRunEndPanel.Visible, () => Re);
+		Do("stop-here", delegate
+		{
+			frozen = Mine?.Worth ?? int.MinValue;
+			Versus.ChooseOut();
+			return "frozen at " + frozen + "; " + Re;
+		});
+		WaitFor("out-of-the-race-and-playing-on", 60f, () => Versus.Stopped && (Mine?.retired ?? false) && !GameOverUIManager.Instance.IsShowing && !Versus.AwaitingChoice && !ProbablyTogether.UI.VersusRunEndPanel.Visible, () => "panel " + GameOverUIManager.Instance.IsShowing + "; " + Re);
+		Do("earn-a-lot-after-stopping", delegate
+		{
+			DayNightBotBase.Ps.playerCash = 99999;
+			return "cash " + DayNightBotBase.Ps.playerCash;
+		});
+		Delay("statuses-go-out", 8f);
+		Check("the-score-stays-frozen", () => Mine.Worth == frozen && Mine.cash == 777, () => "frozen at " + frozen + "; " + Re);
+		WaitFor("our-shop-sleeps-with-the-others", 240f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Re);
+		Check("still-frozen-on-day-2", () => Mine.Worth == frozen && Mine.retired, () => "frozen at " + frozen + "; " + Re);
+		Do("our-shop-fails-again", delegate
+		{
+			DayNightBotBase.Ps.ExecuteGameOver("rent");
+			return "game over (rent)";
+		});
+		WaitFor("asked-again-keep-the-score-or-count-again", 30f, () => Versus.AwaitingChoice && Versus.Stopped && ProbablyTogether.UI.VersusRunEndPanel.Visible, () => Re);
+		Do("keep-our-score", delegate
+		{
+			Versus.ChooseOut();
+			return Re;
+		});
+		WaitFor("a-new-shop-on-the-lobby's-day", 120f, () => Versus.FrozenRestarts == 1 && Versus.ShopUp && Game.ShopLoaded && !Versus.AwaitingChoice && DayNightBotBase.Day == 2 && !GameOverUIManager.Instance.IsShowing, () => "frozen restarts " + Versus.FrozenRestarts + "; " + Re);
+		Delay("the-new-shop's-statuses-go-out", 8f);
+		Check("the-new-shop-keeps-the-frozen-score", () => Mine.Worth == frozen && Mine.retired && Mine.cash == 777 && Mine.resets == 0, () => "frozen at " + frozen + "; " + Re);
+		WaitFor("the-run-ends-after-day-2", 240f, () => Versus.Ended, () => Where);
+		EndScreenChecks(winner: false, place: 3);
+	}
+}

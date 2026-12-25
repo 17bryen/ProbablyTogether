@@ -958,6 +958,7 @@ public static class Versus
 		rollingBack = false;
 		AwaitingChoice = false;
 		choiceMade = false;
+		Retired = false;
 		resetDay = 0;
 		resetSlot = -1;
 		ownDealt = false;
@@ -992,6 +993,23 @@ public static class Versus
 
 	/// The run ended early (death, eviction): this copy's player is asked to stop or start again.
 	internal static bool AwaitingChoice { get; private set; }
+
+	/// This player stopped after an earlier game-over: their score is frozen on the board while they play on.
+	/// The host's row says so too, which covers a copy that rejoined.
+	internal static bool Stopped
+	{
+		get
+		{
+			if (!Retired)
+			{
+				return Row(Net.LocalPlayer)?.retired ?? false;
+			}
+			return true;
+		}
+	}
+
+	/// Shops this copy started again after stopping, with the score kept frozen.
+	internal static int FrozenRestarts;
 
 	internal static int Resets;
 
@@ -1338,22 +1356,46 @@ public static class Versus
 		}
 	}
 
-	/// Stop: the board keeps this shop's last numbers and bedtime no longer waits for it.
+	/// Stop: the board keeps this shop's score frozen and bedtime no longer waits for it, and the player plays on.
+	/// The first time, in the same shop (the game-over panel closes). A shop that fails after that is replaced by a
+	/// new one with the same trade and perks, the score still frozen.
 	internal static void ChooseOut()
 	{
 		if (!AwaitingChoice)
 		{
 			return;
 		}
+		if (Stopped)
+		{
+			Retired = true;
+			FrozenRestarts++;
+			Log.Info("versus: our shop failed again; a new one starts with our score kept frozen");
+			StartAgain(scored: false);
+			return;
+		}
 		AwaitingChoice = false;
-		choiceMade = true;
+		// A later game-over asks again.
+		choiceMade = false;
 		Retired = true;
 		SendStatus(force: true);
 		ToHost(KOut, new MsgVsBed
 		{
 			ready = true
 		});
-		Log.Info("versus: we are out of the run; our score stays");
+		try
+		{
+			RunSummaryUI.Close();
+			GameOverUIManager instance = GameOverUIManager.Instance;
+			if ((Object)(object)instance != (Object)null && instance.IsShowing)
+			{
+				instance.ContinuePlayClick();
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("versus: closing the game-over panel threw: " + ex.Message);
+		}
+		Log.Info("versus: we are out of the race; our score stays and we play on");
 	}
 
 	/// A reset's new game: the lobby day it starts on (0: none pending), and the slot it replaces (-1: a new slot).
@@ -1431,6 +1473,14 @@ public static class Versus
 		{
 			return;
 		}
+		Retired = false;
+		StartAgain(scored: true);
+	}
+
+	/// A new shop with the same trade and perks on the lobby's day. Scored: the host counts it from its own start;
+	/// otherwise the row keeps its frozen score.
+	private static void StartAgain(bool scored)
+	{
 		AwaitingChoice = false;
 		choiceMade = false;
 		NewGameData instance = NewGameData.Instance;
@@ -1482,10 +1532,13 @@ public static class Versus
 		resetSlot = (store != null && store.saveSlotId >= 0) ? store.saveSlotId : LocalSave().Key;
 		VersusFixer.TakeJobs();
 		Resets++;
-		ToHost(KReset, new MsgVsBed
+		if (scored)
 		{
-			ready = true
-		});
+			ToHost(KReset, new MsgVsBed
+			{
+				ready = true
+			});
+		}
 		Log.Info("versus: our shop starts again (" + instance.startType.ToString() + ", " + instance.startingPerks.Count + " perk(s)) on lobby day " + resetDay + (resetSlot >= 0 ? (", in slot " + resetSlot) : "") + "; the days played are lost");
 		LoadShopScene();
 	}
@@ -1501,6 +1554,8 @@ public static class Versus
 			// The row keeps the player and counts the reset; the numbers are the new shop's from its first status on.
 			value.resets++;
 			value.state = "starting";
+			value.retired = false;
+			value.affordSeq = 0;
 			value.start = 0;
 			value.invested = 0;
 			value.property = 0;
