@@ -1,6 +1,7 @@
-﻿# Versus end cases on the rig: a host and two players, two days. C's run ends on day 1 and C stops: C's score is frozen,
-# C plays on and sleeps with the others, and gets the defeat screen at the end. The host and B end on the same score:
-# B, who had the cash for the buyout first, wins although the host joined first. Never uses 27700.
+﻿# Versus end cases on the rig: a host and two players, two days. C's run ends on day 1 and C freezes their score: C plays
+# on in a new shop that counts for nothing and sleeps with the others; it fails again and C keeps the score frozen in
+# another new shop; C gets the defeat screen at the end. The host and B end on the same score: B, who had the cash for
+# the buyout first, wins although the host joined first. Never uses 27700.
 param([int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27760 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
