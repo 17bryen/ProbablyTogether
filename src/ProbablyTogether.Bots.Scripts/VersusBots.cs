@@ -51,6 +51,12 @@ public abstract class VersusBotBase : DayNightBotBase
 
 	protected void CloseAndGoToBed(string day)
 	{
+		CloseAndGoToBed(day, null);
+	}
+
+	/// The same, with more steps once the shop is closed and before the end-day button.
+	protected void CloseAndGoToBed(string day, Action whileClosed)
+	{
 		Do("open-" + day, delegate
 		{
 			nightsBefore = Versus.NightsRun;
@@ -74,6 +80,7 @@ public abstract class VersusBotBase : DayNightBotBase
 		});
 		WaitFor("closed-" + day, 20f, () => DayNightBotBase.State == "CLOSED", () => Where);
 		Delay("closed-a-moment-" + day, 3f);
+		whileClosed?.Invoke();
 		Do("end-day-button-" + day, delegate
 		{
 			return ProbablyTogether.UI.BedMenu.BotEndNight();

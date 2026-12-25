@@ -1356,46 +1356,28 @@ public static class Versus
 		}
 	}
 
-	/// Stop: the board keeps this shop's score frozen and bedtime no longer waits for it, and the player plays on.
-	/// The first time, in the same shop (the game-over panel closes). A shop that fails after that is replaced by a
-	/// new one with the same trade and perks, the score still frozen.
+	/// Freeze: the board keeps this shop's score as it is and bedtime no longer waits for it; the player goes on in a new
+	/// shop with the same trade and perks on the lobby's day, which counts for nothing. A frozen player whose shop fails
+	/// again is asked again.
 	internal static void ChooseOut()
 	{
 		if (!AwaitingChoice)
 		{
 			return;
 		}
-		if (Stopped)
-		{
-			Retired = true;
-			FrozenRestarts++;
-			Log.Info("versus: our shop failed again; a new one starts with our score kept frozen");
-			StartAgain(scored: false);
-			return;
-		}
-		AwaitingChoice = false;
-		// A later game-over asks again.
-		choiceMade = false;
+		bool flag = !Stopped;
 		Retired = true;
-		SendStatus(force: true);
-		ToHost(KOut, new MsgVsBed
+		FrozenRestarts++;
+		if (flag)
 		{
-			ready = true
-		});
-		try
-		{
-			RunSummaryUI.Close();
-			GameOverUIManager instance = GameOverUIManager.Instance;
-			if ((Object)(object)instance != (Object)null && instance.IsShowing)
+			SendStatus(force: true);
+			ToHost(KOut, new MsgVsBed
 			{
-				instance.ContinuePlayClick();
-			}
+				ready = true
+			});
 		}
-		catch (Exception ex)
-		{
-			Log.Warn("versus: closing the game-over panel threw: " + ex.Message);
-		}
-		Log.Info("versus: we are out of the race; our score stays and we play on");
+		Log.Info("versus: " + (flag ? "we are out of the race; our score is frozen" : "our shop failed again; our score stays frozen") + " and a new shop starts");
+		StartAgain(scored: false);
 	}
 
 	/// A reset's new game: the lobby day it starts on (0: none pending), and the slot it replaces (-1: a new slot).

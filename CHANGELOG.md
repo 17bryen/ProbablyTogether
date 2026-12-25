@@ -52,10 +52,10 @@ Protocol 23. Every player needs it.
 - Stolen goods from a hired theft arrive on the buyer's counter at their next opening, marked stolen; insurance
   replaces them for the victim at their next opening, and an alarm, cartel protection or Alert can stop the thieves. Thieves never take a
   machine or a container. Insurance also replaces any mod a raid breaks.
-- When a run ends early in Rival Shops, the player can stop, with their score frozen on the board while they keep
-  playing their shop, or start their shop again with the same trade and perks. Bedtime does not wait for a stopped shop;
-  it sleeps with the others. If a stopped player's shop fails again, they get a new shop with the same trade and perks,
-  keeping their frozen score or counting again from nothing. At the run's end they get the defeat screen with their place.
+- When a run ends early in Rival Shops, the player opens a new shop with the same trade and perks either way: Freeze
+  score keeps their score as it was, out of the race, and bedtime no longer waits for them; Start over counts again from
+  the new shop, racing on. A frozen player whose shop fails again is asked again. At the run's end they get their place
+  from their score.
 - A player who rejoins a Rival Shops run gets their shop back from the host's copy if their own save is missing or differs.
 - Rival Shops runs are on the host's list of shops with the co-op shops, each with its day, victory, players and whether it
   ended; an unfinished run continues from its entry, and any run can be deleted there.

@@ -261,8 +261,9 @@ public sealed class VersusResumeB2 : VersusResumeBase
 	}
 }
 
-/// Versus end cases, two days. C's run ends on day 1 and C stops: C's score is frozen while C plays on, C's shop sleeps
-/// with the others, and C gets the defeat screen at the end. The host and B end day 2 on the same score: B, who had the
+/// Versus end cases, two days. C's run ends on day 1 and C freezes their score: C plays on in a new shop that counts
+/// for nothing and sleeps with the others; it fails again on day 2 and C keeps the score frozen in another new shop;
+/// C gets the defeat screen at the end. The host and B end day 2 on the same score: B, who had the
 /// cash for the buyout first, is ranked first although the host joined first.
 public abstract class VersusEndCasesBase : VersusRunEndBase
 {
@@ -330,11 +331,13 @@ public sealed class VersusEndCasesHost : VersusEndCasesBase
 		WaitFor("c-is-out-and-frozen", 120f, () => RowOf("FARMER")?.retired ?? false, () => Re);
 		CloseAndGoToBed("day1");
 		WaitFor("the-night-runs-without-waiting-for-c", 120f, () => Versus.NightsRun == 1 && Versus.Rules.lobbyDay == 2, () => Re);
-		ScoreExactly();
-		Check("we-had-the-cash-after-b", () => RowOf("WATER_MERCHANT").affordSeq > RowOf("GUNSMITH").affordSeq, () => Tie);
-		WaitFor("b-has-the-same-score", 60f, () => RowOf("GUNSMITH")?.Worth == TieScore, () => Tie);
 		WaitForCsNewShop();
-		CloseAndGoToBed("day2");
+		CloseAndGoToBed("day2", delegate
+		{
+			ScoreExactly();
+			Check("we-had-the-cash-after-b", () => RowOf("WATER_MERCHANT").affordSeq > RowOf("GUNSMITH").affordSeq, () => Tie);
+			WaitFor("b-has-the-same-score", 60f, () => RowOf("GUNSMITH")?.Worth == TieScore, () => Tie);
+		});
 		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
 		Check("the-tie-goes-to-who-had-the-cash-first", () => Versus.Board.Count == 3 && Versus.Board[0].spec == "GUNSMITH" && Versus.Board[1].spec == "WATER_MERCHANT" && Versus.Board[0].Worth == Versus.Board[1].Worth && Versus.Board[2].spec == "FARMER", () => Tie);
 		Check("c's-score-stayed-frozen", () => RowOf("FARMER").retired && RowOf("FARMER").cash == 777, () => Re);
@@ -360,10 +363,12 @@ public sealed class VersusEndCasesB : VersusEndCasesBase
 		WaitFor("the-board-says-we-had-it-first", 60f, () => (Mine?.affordSeq ?? 0) == 1, () => Tie);
 		CloseAndGoToBed("day1");
 		WaitFor("day-2", 120f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Re);
-		ScoreExactly();
-		WaitFor("the-host-has-the-same-score", 120f, () => RowOf("WATER_MERCHANT")?.Worth == TieScore, () => Tie);
 		WaitForCsNewShop();
-		CloseAndGoToBed("day2");
+		CloseAndGoToBed("day2", delegate
+		{
+			ScoreExactly();
+			WaitFor("the-host-has-the-same-score", 120f, () => RowOf("WATER_MERCHANT")?.Worth == TieScore, () => Tie);
+		});
 		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
 		Check("we-win-the-tie", () => Versus.Board.Count == 3 && Versus.Board[0].player == Net.LocalPlayer && Versus.Board[0].Worth == Versus.Board[1].Worth, () => Tie);
 		EndScreenChecks(winner: true, place: 1);
@@ -384,21 +389,21 @@ public sealed class VersusEndCasesC : VersusEndCasesBase
 		ThreeShops();
 		SetCash(777);
 		EndOurRun();
-		WaitFor("the-first-choice-is-stop-or-start-again", 10f, () => !Versus.Stopped && ProbablyTogether.UI.VersusRunEndPanel.Visible, () => Re);
-		Do("stop-here", delegate
+		WaitFor("the-first-choice-is-freeze-or-start-over", 10f, () => !Versus.Stopped && ProbablyTogether.UI.VersusRunEndPanel.Visible, () => Re);
+		Do("freeze-our-score", delegate
 		{
 			frozen = Mine?.Worth ?? int.MinValue;
 			Versus.ChooseOut();
 			return "frozen at " + frozen + "; " + Re;
 		});
-		WaitFor("out-of-the-race-and-playing-on", 60f, () => Versus.Stopped && (Mine?.retired ?? false) && !GameOverUIManager.Instance.IsShowing && !Versus.AwaitingChoice && !ProbablyTogether.UI.VersusRunEndPanel.Visible, () => "panel " + GameOverUIManager.Instance.IsShowing + "; " + Re);
-		Do("earn-a-lot-after-stopping", delegate
+		WaitFor("a-new-shop-out-of-the-race", 120f, () => Versus.FrozenRestarts == 1 && Versus.Stopped && (Mine?.retired ?? false) && Versus.ShopUp && Game.ShopLoaded && !Versus.AwaitingChoice && DayNightBotBase.Day == 1 && !GameOverUIManager.Instance.IsShowing && !ProbablyTogether.UI.VersusRunEndPanel.Visible, () => "frozen restarts " + Versus.FrozenRestarts + ", panel " + GameOverUIManager.Instance.IsShowing + "; " + Re);
+		Do("earn-a-lot-in-the-new-shop", delegate
 		{
 			DayNightBotBase.Ps.playerCash = 99999;
 			return "cash " + DayNightBotBase.Ps.playerCash;
 		});
 		Delay("statuses-go-out", 8f);
-		Check("the-score-stays-frozen", () => Mine.Worth == frozen && Mine.cash == 777, () => "frozen at " + frozen + "; " + Re);
+		Check("the-score-stays-frozen", () => Mine.Worth == frozen && Mine.cash == 777 && Mine.resets == 0, () => "frozen at " + frozen + "; " + Re);
 		WaitFor("our-shop-sleeps-with-the-others", 240f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Re);
 		Check("still-frozen-on-day-2", () => Mine.Worth == frozen && Mine.retired, () => "frozen at " + frozen + "; " + Re);
 		Do("our-shop-fails-again", delegate
@@ -406,13 +411,13 @@ public sealed class VersusEndCasesC : VersusEndCasesBase
 			DayNightBotBase.Ps.ExecuteGameOver("rent");
 			return "game over (rent)";
 		});
-		WaitFor("asked-again-keep-the-score-or-count-again", 30f, () => Versus.AwaitingChoice && Versus.Stopped && ProbablyTogether.UI.VersusRunEndPanel.Visible, () => Re);
-		Do("keep-our-score", delegate
+		WaitFor("asked-again", 30f, () => Versus.AwaitingChoice && Versus.Stopped && ProbablyTogether.UI.VersusRunEndPanel.Visible, () => Re);
+		Do("keep-it-frozen", delegate
 		{
 			Versus.ChooseOut();
 			return Re;
 		});
-		WaitFor("a-new-shop-on-the-lobby's-day", 120f, () => Versus.FrozenRestarts == 1 && Versus.ShopUp && Game.ShopLoaded && !Versus.AwaitingChoice && DayNightBotBase.Day == 2 && !GameOverUIManager.Instance.IsShowing, () => "frozen restarts " + Versus.FrozenRestarts + "; " + Re);
+		WaitFor("another-new-shop-on-the-lobby's-day", 120f, () => Versus.FrozenRestarts == 2 && Versus.ShopUp && Game.ShopLoaded && !Versus.AwaitingChoice && DayNightBotBase.Day == 2 && !GameOverUIManager.Instance.IsShowing, () => "frozen restarts " + Versus.FrozenRestarts + "; " + Re);
 		Delay("the-new-shop's-statuses-go-out", 8f);
 		Check("the-new-shop-keeps-the-frozen-score", () => Mine.Worth == frozen && Mine.retired && Mine.cash == 777 && Mine.resets == 0, () => "frozen at " + frozen + "; " + Re);
 		WaitFor("the-run-ends-after-day-2", 240f, () => Versus.Ended, () => Where);
