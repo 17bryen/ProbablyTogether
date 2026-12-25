@@ -51,8 +51,15 @@ function Start-Copy([string[]]$GameArgs, [switch]$Window) {
   $dir = Sync-SlotCopy $rig $slot
   $exe = Join-Path $dir 'Probably Stolen.exe'
   $settings = Get-SlotSettings $slot
-  $hasApproval = $false; try { $hasApproval = (Test-Path $settings) -and ([IO.File]::ReadAllText($settings)).Contains('modTrustStore') } catch { }
-  if (-not $hasApproval -and $slot -ne 'scanner') { Update-Approvals $rig @('--company', (Get-SlotCompany $slot)) | ForEach-Object { Note "info $Name $_" } }
+  # The approval, the mod enabled and the game's mod warning accepted. A settings file the game had to start afresh
+  # (it keeps an unreadable one aside) has lost them: it is made again from the rig's own.
+  $text = ''; try { if (Test-Path $settings) { $text = [IO.File]::ReadAllText($settings) } } catch { }
+  $ready = $text.Contains('modTrustStore') -and ($text -match '"modOrder":\{[^}]*bellun_probably_together') -and $text.Contains('modUiWarningAcceptedVersion')
+  if (-not $ready) {
+    if ($text) { Move-Item $settings "$settings.reset" -Force; Note "info $Name slot $slot settings had lost the mod list or approval; made again" }
+    $which = if ($slot -eq 'scanner') { @('--scanner') } else { @('--company', (Get-SlotCompany $slot)) }
+    Update-Approvals $rig $which | ForEach-Object { Note "info $Name $_" }
+  }
   try { Set-Silent $settings } catch { }
   # A copy with its own data folder reads the options file there: give it the rig's silent copy.
   foreach ($r in $GameArgs) { if ("$r" -match '^--br-data=(.+)$') { $dd = $Matches[1].Trim('"'); New-Item -ItemType Directory -Force $dd | Out-Null; $own = Join-Path $dd 'SaveFile.es3'; if (-not (Test-Path $own) -and (Test-Path $approved)) { Copy-Item $approved $own -Force }; try { Set-Silent $own } catch { } } }
