@@ -29,8 +29,6 @@ function Set-Silent([string]$file) {
 function Note([string]$line) { New-Item -ItemType Directory -Force (Join-Path $rig 'logs') | Out-Null; Add-Content (Join-Path $rig "logs\_group-$group.txt") $line }
 $approved = Join-Path (Get-SharedRig $rig) 'approved-settings.es3'
 
-# Quotes one argument for a command line.
-function Quote([string]$s) { if ($s -notmatch '[\s"]') { return $s }; return '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
 
 # Each copy runs from its own slot (RIG_SLOT picks one: the scanner test uses 'scanner'), so it has its own game folder
 # and settings folder with your approval in it: no two copies share a settings file.
@@ -52,14 +50,9 @@ function Start-Copy([string[]]$GameArgs, [switch]$Window) {
   try { Set-Silent $settings } catch { }
   # A copy with its own data folder reads the options file there: give it the rig's silent copy.
   foreach ($r in $GameArgs) { if ("$r" -match '^--br-data=(.+)$') { $dd = $Matches[1].Trim('"'); New-Item -ItemType Directory -Force $dd | Out-Null; $own = Join-Path $dd 'SaveFile.es3'; if (-not (Test-Path $own) -and (Test-Path $approved)) { Copy-Item $approved $own -Force }; try { Set-Silent $own } catch { } } }
-  if ($Window) { $p = Start-Process -FilePath $exe -WorkingDirectory $dir -ArgumentList ($a | ForEach-Object { Quote $_ }) -PassThru }
+  if ($Window) { $p = Start-Process -FilePath $exe -WorkingDirectory $dir -ArgumentList ($a | ForEach-Object { Quote-Arg $_ }) -PassThru }
   else {
-    # No shell and no window: the copy never takes the focus from the window in front.
-    $si = New-Object System.Diagnostics.ProcessStartInfo $exe
-    $si.Arguments = ($a | ForEach-Object { Quote $_ }) -join ' '
-    $si.WorkingDirectory = $dir; $si.UseShellExecute = $false; $si.CreateNoWindow = $true
-    $si.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-    $p = [System.Diagnostics.Process]::Start($si)
+    $p = Start-OffScreen $exe $a $dir
   }
   Set-CopySlotOwner $rig $slot $p.Id
   New-Item -ItemType Directory -Force $runDir | Out-Null; Set-Content (Join-Path $runDir "$Name.pid") $p.Id

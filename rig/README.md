@@ -51,7 +51,8 @@ speed; any other value from 2 to 20 sets the factor. The mod's own timing is rea
 a game timer matters (a customer at the counter, a heating plate being timed): the rest of the test still runs faster.
 Tests tagged `realtime` always run at normal speed.
 
-The copies play no sound: every start sets the copy's volumes to zero in its settings file.
+The copies play no sound: every start sets the copy's volumes to zero in its settings file. Headless copies run on a
+Windows desktop of their own (not the one on screen), so they never take the focus from the window you use.
 
 While a rig copy runs, Steam reports the game as already running: stop the rig before playing.
 

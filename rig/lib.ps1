@@ -174,6 +174,64 @@ function Get-InstalledHash([string]$Rig) {
   return (Get-FileHash $dll).Hash.Substring(0, 12).ToLower()
 }
 
+# ---------- starting a copy where it cannot take the focus
+
+# Unity's batch mode still makes a hidden window, and the game sometimes activates it. A copy started on its own desktop
+# (not the one on screen) can never take the focus from the window in front.
+if (-not ('RigDesktop' -as [type])) {
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class RigDesktop {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct STARTUPINFO { public int cb; public string lpReserved; public string lpDesktop; public string lpTitle; public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags; public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr sa);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool CloseDesktop(IntPtr h);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desk, EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app, System.Text.StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  const uint DESKTOP_ALL = 0x01FF | 0x000F0000;
+  public static int Start(string desktop, string exe, string args, string dir, int waitMs) {
+    IntPtr d = CreateDesktop(desktop, IntPtr.Zero, IntPtr.Zero, 0, DESKTOP_ALL, IntPtr.Zero);
+    if (d == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateDesktop " + desktop);
+    try {
+      var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); si.lpDesktop = desktop;
+      si.dwFlags = 1; si.wShowWindow = 0;
+      PROCESS_INFORMATION pi;
+      var cmd = new System.Text.StringBuilder("\"" + exe + "\" " + args);
+      if (!CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, dir, ref si, out pi))
+        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess " + exe);
+      CloseHandle(pi.hThread);
+      // The desktop lives while a handle to it is open: keep ours until the copy has a window there.
+      var until = DateTime.UtcNow.AddMilliseconds(waitMs);
+      while (DateTime.UtcNow < until) {
+        bool found = false; uint id = (uint)pi.dwProcessId;
+        EnumDesktopWindows(d, (h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == id) { found = true; return false; } return true; }, IntPtr.Zero);
+        if (found) break;
+        if (WaitForSingleObject(pi.hProcess, 0) == 0) break;
+        System.Threading.Thread.Sleep(200);
+      }
+      CloseHandle(pi.hProcess);
+      return pi.dwProcessId;
+    } finally { CloseDesktop(d); }
+  }
+  [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+}
+"@
+}
+
+# Starts the game off screen and returns its process.
+function Start-OffScreen([string]$Exe, [string[]]$GameArgs, [string]$Dir) {
+  $line = ($GameArgs | ForEach-Object { Quote-Arg $_ }) -join ' '
+  $id = [RigDesktop]::Start('ProbablyTogetherRig', $Exe, $line, $Dir, 30000)
+  return Get-Process -Id $id
+}
+
+function Quote-Arg([string]$s) { if ($s -notmatch '[\s"]') { return $s }; return '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
+
 # ---------- the LOCK: one rig run at a time on this PC, across every checkout
 
 function Get-LockHolder([string]$File) {
