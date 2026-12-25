@@ -86,6 +86,9 @@ Protocol 23. Every player needs it.
 - Random trade and Random perks work in Rival Shops runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
+### Fixed
+- A join or resync after a save made during the day no longer deletes the host's latest save.
+
 ## 0.10.4 - 2026-12-17
 
 Protocol 22. Every player needs it, on game version 1.0.1.
@@ -97,7 +100,6 @@ Protocol 22. Every player needs it, on game version 1.0.1.
 - Mod windows opened by an item (for example a mod phone) open only for the player who used it.
 
 ### Fixed
-- A join or resync after a save made during the day no longer deletes the host's latest save.
 - Items sent between players (a solo trip's bag, a new player's storage bay) arrived already destroyed on game 1.0.1.5. Solo trips show the bag again and bring everything carried home; a joining player gets their bay.
 - A seller with more offers than the counter holds (the Retired Junker) no longer desyncs the shop: turning the counter's pages goes through the host, so every player sees the same page.
 - Ruined machines: the outer section is filled once by the host when a player first opens it, so every player sees the same parts; dismantling asks only the player who used the tool, and their yes dismantles it for everyone.
