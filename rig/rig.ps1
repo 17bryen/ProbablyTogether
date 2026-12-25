@@ -37,6 +37,8 @@ function Start-Copy([string[]]$GameArgs, [switch]$Window) {
   $a = @('-logFile', $log)
   if (-not $Window) { $a = @('-batchmode', '-nographics') + $a }
   $a += $GameArgs
+  # Servers and hosts listen on this PC only: no firewall prompt for each copy's folder.
+  if (-not ($GameArgs -contains '--br-loopback')) { $a += '--br-loopback' }
   $ts = if ($env:RIG_TIMESCALE) { $env:RIG_TIMESCALE } else { '10' }
   if (-not $Window -and $ts -ne '1' -and -not ($GameArgs -match '^--br-timescale=')) { $a += "--br-timescale=$ts" }
   Note "log $log"
