@@ -190,8 +190,19 @@ public abstract class SecurityClientScript : BotScript
 		});
 	}
 
+	private static string At(IReadOnlyDictionary<string, string> v, string key)
+	{
+		if (!v.TryGetValue(key, out var value))
+		{
+			return null;
+		}
+		return value;
+	}
+
+	/// Idle here and on the server: an officer walks out on each copy's own clock, so one copy can be idle first.
 	protected BotStep WaitIdle(string name, float timeout)
 	{
-		return WaitFor(name, timeout, () => Mine("sec.visit") == "" && Mine("sec.officers") == "0" && Mine("sec.arresting") == "0" && Mine("sec.shot") == "0" && Mine("sec.shootout") == "0", () => "cust=" + Mine("sec.cust") + " officers=" + Mine("sec.officers") + " arresting=" + Mine("sec.arresting") + " shot=" + Mine("sec.shot") + " shootout=" + Mine("sec.shootout"));
+		WaitFor(name, timeout, () => Mine("sec.visit") == "" && Mine("sec.officers") == "0" && Mine("sec.arresting") == "0" && Mine("sec.shot") == "0" && Mine("sec.shootout") == "0", () => "cust=" + Mine("sec.cust") + " officers=" + Mine("sec.officers") + " arresting=" + Mine("sec.arresting") + " shot=" + Mine("sec.shot") + " shootout=" + Mine("sec.shootout"));
+		return WaitServer(name + "-server", timeout, (IReadOnlyDictionary<string, string> v) => At(v, "sec.visit") == "" && At(v, "sec.officers") == "0" && At(v, "sec.arresting") == "0" && At(v, "sec.shot") == "0" && At(v, "sec.shootout") == "0", "sec.visit", "sec.officers", "sec.arresting", "sec.shot", "sec.shootout");
 	}
 }
