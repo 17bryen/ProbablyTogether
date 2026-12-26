@@ -131,6 +131,15 @@ function Grade($t, $raw) {
 }
 
 # What rig.ps1 wrote for a test's copies: their logs and rig problems.
+# A failed attempt's logs, kept apart so a later run cannot overwrite them: rig\logs\failed\<test>-<time>.
+function Save-FailedLogs($name, $grp, [string]$why) {
+  $dir = Join-Path $rig ("logs\failed\{0}-{1}" -f $name, (Get-Date).ToString('MMdd-HHmmss'))
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  foreach ($l in $grp.logs) { if (Test-Path $l) { Copy-Item $l $dir -Force } }
+  Set-Content (Join-Path $dir 'why.txt') $why
+  return $dir
+}
+
 function Read-Group($name) {
   $f = "$rig\logs\_group-$name.txt"
   $g = @{ logs = @(); infra = @() }
@@ -180,12 +189,14 @@ try {
       foreach ($l in $grp.logs) { $why = Get-ScanRefusal $l; if ($why) { $refusals[$why] = $true } }
       if ($g.state -eq 'FAIL' -and $grp.infra.Count -and $r.q.attempt -eq 1 -and -not $NoRetry) {
         $retried += "$($t.name) ($($grp.infra[0]))"
+        [void](Save-FailedLogs $t.name $grp ("rig problem: " + ($grp.infra -join '; ') + "`n" + $g.first))
         Add-Content $out ("`n##### " + $t.name + ": rig problem, run again`n  " + ($grp.infra -join "`n  ") + "`n" + ($g.lines -join "`n"))
         "  again  {0,-16} rig problem: {1}" -f $t.name, $grp.infra[0]
         $queue.Enqueue(@{ t = $t; attempt = 2 }); continue
       }
       $note = if ($r.q.attempt -gt 1) { ' (second try)' } else { '' }
       $results[$t.name] = @{ t = $t; state = $g.state; secs = $secs; first = $g.first; infra = $grp.infra; note = $note }
+      if ($g.state -eq 'FAIL') { $kept = Save-FailedLogs $t.name $grp $g.first; Add-Content $out "  logs kept in $kept" }
       Add-Content $out ("`n##### " + $t.name + ": " + $g.state + $note)
       if ($grp.infra.Count -and $g.state -ne 'PASS') { Add-Content $out ("  rig problem: " + ($grp.infra -join "; ")) }
       Add-Content $out ($g.lines -join "`n")

@@ -37,7 +37,7 @@ made again by themselves after `setup.ps1` updates the copy.
 Tests run eight at a time, longest first, each on its own port (`-Parallel N` to change it, `-Parallel 1` for one after
 another); `-All` leaves out tests tagged `known` unless `-IncludeKnown`. The run ends with one line per test (failures
 first, with their first failing step) and a count; the exit code is 1 when a test fails. Everything the tests printed goes
-to `rig\results-check.txt`; each copy's log is in `rig\logs`.
+to `rig\results-check.txt`; each copy's log is in `rig\logs`, and a failed attempt's logs are kept in `rig\logs\failed\<test>-<time>`.
 
 - **LOCK**: a run takes `rig\LOCK` in the main checkout and frees it at the end, so one run uses the PC at a time. Another
   run waits for it (`-LockWaitMin`, 60 by default); a LOCK whose process is gone is taken over. `-NoLock` skips it.

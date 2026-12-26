@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -454,8 +454,10 @@ public static class MachinesLab
 			notes.Add(kind + "@" + ((val2 == EmporiumEntry.Instance.invElement) ? "inv" : ((val2 == EmporiumEntry.Instance.hirelingInv) ? "hireling" : ((val2 == EmporiumEntry.Instance.backInvinvElement) ? "back" : "bag"))));
 			return val;
 		}
+		string room = string.Join("; ", into.Where((GameGridInventory g) => g != null).Select((GameGridInventory g) => ((g == EmporiumEntry.Instance.invElement) ? "inv" : ((g == EmporiumEntry.Instance.hirelingInv) ? "hireling" : ((g == EmporiumEntry.Instance.backInvinvElement) ? "back" : "bag"))) + " " + g.inventoryShape.width + "x" + g.inventoryShape.height + ", " + GraphUtils.FindAllChildrenType<GameItem>((GraphNodeStorage)(object)g, (Func<GameItem, bool>)null, (Func<GameItem, bool>)null).Count((GameItem c) => (object)c.parentInventory == g) + " item(s)"));
+		string size = val.modifiedShape.width + "x" + val.modifiedShape.height;
 		val.Destroy();
-		throw new InvalidOperationException("no free cell for " + kind + " (" + name + ")");
+		throw new InvalidOperationException("no free cell for " + kind + " (" + name + ", " + size + ") in " + room + "; placed so far: " + string.Join(", ", notes));
 	}
 
 	private static bool Place(GameItem it, GameGridInventory inv)
