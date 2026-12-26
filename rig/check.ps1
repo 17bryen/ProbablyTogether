@@ -80,7 +80,7 @@ $tests = @(
   @{ name = 'counter';     tags = 'old','counter';                   about = 'counter lock and customers'; run = (Old 'counter' 'counter-server' 'counter-a' 'counter-b') }
   @{ name = 'items-move';  tags = 'old','items';                     about = 'every kind of item move'; run = (Old 'items-move' 'items-move-server' 'items-move-a' 'items-move-b') }
   @{ name = 'econ';        tags = 'old','economy';                   about = 'Wild services, rent, commissary'; run = (Old 'econ' 'econ-server' 'econ-a' 'econ-b') }
-  @{ name = 'nego3';       tags = 'old','negotiation','realtime';             about = 'negotiation with a customer'; run = (Old 'nego3' 'nego3-server' 'nego3-a' 'nego3-b') }
+  @{ name = 'nego3';       tags = 'old','negotiation';             about = 'negotiation with a customer'; run = (Old 'nego3' 'nego3-server' 'nego3-a' 'nego3-b') }
   @{ name = 'security';    tags = 'old','security';                about = 'inspections and arrests'; run = (Old 'security' 'security-server' 'security-a' 'security-b') }
   @{ name = 'ping';        tags = 'old','ui';                        about = 'pointing'; run = (Old 'ping' 'ping-server' 'ping-a' 'ping-b') }
   @{ name = 'core-state';  tags = 'old','core';                      about = 'snapshots and resyncs'; run = (Old 'core-state' 'core-state-server' 'core-state-a' 'core-state-b') }
