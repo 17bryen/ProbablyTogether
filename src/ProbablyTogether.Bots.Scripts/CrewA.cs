@@ -221,7 +221,8 @@ public sealed class CrewA : CrewBot
 				return StepStatus.Running;
 			case "to-back":
 			{
-				GameItem val2 = CrewLab.Item("fl" + Math.Min(tries, 1));
+				// A merchant who walked out leaves the flashlight on the back counter: the next one gets that same flashlight, so one is sold.
+				GameItem val2 = new string[2] { "fl0", "fl1" }.Select(CrewLab.Item).FirstOrDefault((GameItem f) => f != null && GeneralHelper.IsItemOwned(f) && (object)f.parentInventory == FullDayBot.E.backInvinvElement) ?? CrewLab.Item("fl" + Math.Min(tries, 1));
 				if (val2 == null || !GeneralHelper.IsItemOwned(val2))
 				{
 					val2 = CrewLab.Item("fl1");
