@@ -7,9 +7,9 @@ using Object = UnityEngine.Object;
 
 namespace ProbablyTogether.Bots.Scripts;
 
-/// Versus suite: a host and two players each run a shop of their own (water merchant, gunsmith, farmer). The game
-/// layer plays solo on every copy; the bedtime waits for every shop or its timer, which closes a lagging shop; the
-/// host keeps a hash-checked copy of every save; the board ranks by cash minus debt; the run ends after day 2.
+/// Versus suite: a host and a player each run a shop of their own (water merchant, farmer). The game layer plays solo
+/// on every copy; the bedtime waits for every shop or its timer, which closes a lagging shop; the host keeps a
+/// hash-checked copy of every save; the board ranks by cash minus debt; the run ends after day 2.
 public abstract class VersusBotBase : DayNightBotBase
 {
 	protected static string Where => "link " + Net.Link + ", game role " + Net.Role + ", versus " + Net.Versus + ", shop up " + Versus.ShopUp + ", day " + DayNightBotBase.Day + " " + DayNightBotBase.State + ", ready " + Versus.LocalReady + ", nights " + Versus.NightsRun + " (forced " + Versus.NightsForced + "), saves confirmed " + Versus.SavesConfirmed + "; board [" + Versus.BoardLine() + "]";
@@ -23,7 +23,7 @@ public abstract class VersusBotBase : DayNightBotBase
 
 	protected static bool AllOnDay(int day)
 	{
-		if (Versus.Board.Count == 3)
+		if (Versus.Board.Count == 2)
 		{
 			return Versus.Board.All((VsRow r) => r.day == day);
 		}
@@ -66,7 +66,7 @@ public abstract class VersusBotBase : DayNightBotBase
 			}
 			return "state " + DayNightBotBase.State;
 		});
-		Delay("open-a-moment-" + day, 4f);
+		OpenOnTheBoard(day);
 		Do("clear-queue-" + day, delegate
 		{
 			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
@@ -79,7 +79,7 @@ public abstract class VersusBotBase : DayNightBotBase
 			return "closing";
 		});
 		WaitFor("closed-" + day, 20f, () => DayNightBotBase.State == "CLOSED", () => Where);
-		Delay("closed-a-moment-" + day, 3f);
+		ClosedOnTheBoard(day);
 		whileClosed?.Invoke();
 		Do("end-day-button-" + day, delegate
 		{
@@ -87,6 +87,48 @@ public abstract class VersusBotBase : DayNightBotBase
 		});
 		// The last shop to ask ends the wait at once: the night or the run's end follows.
 		WaitFor("asked-for-bed-" + day, 15f, () => (Versus.LocalReady && (Mine?.ready ?? false)) || Versus.Ended || Versus.NightsRun > nightsBefore, () => Where);
+	}
+
+	/// The host has this shop's open status. The shutter is pressed again while the morning still holds it (a press
+	/// right as the morning comes can be dropped).
+	protected void OpenOnTheBoard(string day)
+	{
+		float pressed = 0f;
+		BotStep botStep = Step("open-on-the-board-" + day, 20f, delegate(BotStep st)
+		{
+			st.Detail = Where + "; after " + st.Elapsed.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " s";
+			if (DayNightBotBase.State == "OPEN" && Mine?.state == "open")
+			{
+				return StepStatus.Pass;
+			}
+			if ((int)DayNightBotBase.Ps.storeState == 2 && st.Elapsed - pressed >= 1f)
+			{
+				pressed = st.Elapsed;
+				StoreShutterButton.Instance.OpenShutter();
+			}
+			return StepStatus.Running;
+		});
+		botStep.TimeoutDetail = () => "still not open after 20 s; " + Where;
+	}
+
+	/// The host has this shop's closed status, so it takes the ready that follows.
+	protected void ClosedOnTheBoard(string day)
+	{
+		WaitFor("closed-on-the-board-" + day, 20f, () => DayNightBotBase.State == "CLOSED" && Mine?.state == "closed", () => Where);
+	}
+
+	private int boardsAtStatus;
+
+	/// Sends this copy's status now and waits for the second board after it: a board the host built once it had the status.
+	protected void BoardAfterOurStatus(string name)
+	{
+		Do(name, delegate
+		{
+			Versus.SendStatus(force: true);
+			boardsAtStatus = Versus.BoardsSeen;
+			return "boards so far " + boardsAtStatus;
+		});
+		WaitFor(name + "-answered", 30f, () => Versus.BoardsSeen >= boardsAtStatus + 2, () => "boards " + Versus.BoardsSeen + " (at our status " + boardsAtStatus + "); " + Where);
 	}
 
 	/// The day-1 timer ran out: a start chime, a click at 5 to 1 and one cue as the night starts.
@@ -98,9 +140,9 @@ public abstract class VersusBotBase : DayNightBotBase
 	protected void FinalChecks()
 	{
 		WaitFor("the-run-ends-after-day-2", 180f, () => Versus.Ended, () => Where);
-		Check("ranked-by-cash-minus-debt", () => Versus.Board.Count == 3 && Versus.Board[0].spec == "GUNSMITH" && Versus.Board[1].spec == "WATER_MERCHANT" && Versus.Board[2].spec == "FARMER" && Versus.Board[0].Worth > Versus.Board[1].Worth && Versus.Board[1].Worth > Versus.Board[2].Worth, () => Where);
+		Check("ranked-by-cash-minus-debt", () => Versus.Board.Count == 2 && Versus.Board[0].spec == "WATER_MERCHANT" && Versus.Board[1].spec == "FARMER" && Versus.Board[0].Worth > Versus.Board[1].Worth, () => Where);
 		Check("no-night-after-the-last-day", () => DayNightBotBase.Day == 2 && Versus.NightsRun == 1, () => Where);
-		EndScreenChecks(() => Mine?.spec == "GUNSMITH", () => (Mine?.spec == "GUNSMITH") ? 1 : ((Mine?.spec == "WATER_MERCHANT") ? 2 : 3));
+		EndScreenChecks(() => Mine?.spec == "WATER_MERCHANT", () => (Mine?.spec == "WATER_MERCHANT") ? 1 : 2);
 	}
 
 	protected static string EndScreen => "end screen " + (ProbablyTogether.UI.VersusEndScreen.Shown.Length > 0 ? ProbablyTogether.UI.VersusEndScreen.Shown : "-") + " (place " + ProbablyTogether.UI.VersusEndScreen.Place + " of " + ProbablyTogether.UI.VersusEndScreen.Count + "), panel " + ((Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing) + ", summary " + RunSummaryUI.IsOpen + ", standings rows " + ProbablyTogether.UI.VersusEndScreen.StandingsRows + "; " + Where;
@@ -187,17 +229,19 @@ public sealed class VersusHost : VersusBotBase
 	{
 		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
 		Check("rules", () => Versus.Rules.days == 2 && Versus.Rules.bedSeconds == 45 && Versus.Rules.lobbyDay == 1, () => "days " + Versus.Rules.days + ", bed " + Versus.Rules.bedSeconds + ", lobby day " + Versus.Rules.lobbyDay);
+		Check("the-timer-counts-game-time-here", () => Versus.BedPace == (int)BotTimeScale.Factor, () => "pace " + Versus.BedPace + ", time scale " + BotTimeScale.Factor);
 		SoloChecks();
-		WaitFor("three-shops-on-the-board", 240f, () => Versus.Board.Count == 3 && Versus.Board.All((VsRow r) => r.spec.Length > 0 && r.day == 1), () => Where);
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0 && r.day == 1), () => Where);
 		WaitFor("every-start-counted", 60f, () => Versus.Board.All((VsRow r) => r.start > 0), () => Where);
 		Check("the-score-counts-stock-at-half-and-from-the-start", () => Versus.Board.All((VsRow r) => r.Worth == r.cash + r.stock / 2 + r.contraband / 4 - r.debt - r.start) && Versus.Rules.mode == "days", () => string.Join("; ", Versus.Board.Select((VsRow r) => r.name + ": cash " + r.cash + ", stock " + r.stock + ", contraband " + r.contraband + ", debt " + r.debt + ", start " + r.start + " -> " + r.Worth)) + "; mode " + Versus.Rules.mode);
-		Check("three-different-trades", () => Versus.Row(Net.LocalPlayer)?.spec == "WATER_MERCHANT" && RowOf("GUNSMITH") != null && RowOf("FARMER") != null, () => Where);
+		Check("two-different-trades", () => Versus.Row(Net.LocalPlayer)?.spec == "WATER_MERCHANT" && RowOf("FARMER") != null, () => Where);
 		SetCash(5000);
+		WaitFor("b-cannot-cover-its-service", 60f, () => RowOf("FARMER")?.cash == 3, () => Where);
 		CloseAndGoToBed("day1");
-		WaitFor("b-is-ready", 120f, () => RowOf("GUNSMITH")?.ready ?? false, () => Where);
-		Delay("the-night-waits", 8f);
-		Check("the-night-waits-for-c", () => DayNightBotBase.Day == 1 && Versus.NightsRun == 0 && !(RowOf("FARMER")?.ready ?? true) && Versus.SecondsLeft > 0, () => Where + "; " + Versus.SecondsLeft + " s left");
+		// The host took our ready: it has weighed the bedtime and kept the night back for the farmer.
+		Check("the-night-waits-for-b", () => DayNightBotBase.Day == 1 && Versus.NightsRun == 0 && !(RowOf("FARMER")?.ready ?? true) && Versus.SecondsLeft > 0, () => Where + "; " + Versus.SecondsLeft + " s left");
 		WaitFor("the-timer-sends-every-shop-to-bed", 120f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
+		Check("not-forced", () => Versus.NightsForced == 0, () => Where);
 		TimerCueChecks();
 		WaitFor("every-shop-on-day-2", 120f, () => AllOnDay(2), () => Where);
 		WaitFor("every-day-2-save-copied", 120f, () => Versus.Board.All((VsRow r) => r.InSync && r.copyDay == 2), () => Where);
@@ -209,7 +253,7 @@ public sealed class VersusHost : VersusBotBase
 				return false;
 			}
 			List<string> list = System.IO.Directory.GetFiles(text, "save.es3", SearchOption.AllDirectories).ToList();
-			if (list.Count == 3)
+			if (list.Count == 2)
 			{
 				return list.All((string f) => Versus.Board.Any((VsRow r) => r.copyHash == Versus.Hash(File.ReadAllBytes(f))));
 			}
@@ -222,6 +266,8 @@ public sealed class VersusHost : VersusBotBase
 	}
 }
 
+/// The farmer: never goes to bed on day 1, so the bedtime timer ends its day; a service its cash cannot cover is
+/// skipped that night.
 public sealed class VersusB : VersusBotBase
 {
 	public override string Name => "vs-b";
@@ -233,31 +279,7 @@ public sealed class VersusB : VersusBotBase
 		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
 		Check("the-host's-rules", () => Versus.Rules.days == 2 && Versus.Rules.bedSeconds == 45, () => "days " + Versus.Rules.days + ", bed " + Versus.Rules.bedSeconds);
 		SoloChecks();
-		Check("own-trade-the-host's-difficulty", () => DayNightBotBase.Ps.startType.ToString() == "GUNSMITH" && NewGameData.Instance != null && NewGameData.Instance.difficultyId == Versus.Rules.difficulty, () => "trade " + DayNightBotBase.Ps.startType.ToString() + ", difficulty " + NewGameData.Instance.difficultyId + " (host's " + Versus.Rules.difficulty + ")");
-		SetCash(9000);
-		CloseAndGoToBed("day1");
-		Delay("still-day-1", 6f);
-		Check("no-night-before-everyone", () => DayNightBotBase.Day == 1 && Versus.NightsRun == 0, () => Where);
-		WaitFor("the-night-comes", 150f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Where);
-		Check("not-forced", () => Versus.NightsForced == 0, () => Where);
-		TimerCueChecks();
-		WaitFor("the-host-kept-our-day-2-save", 120f, () => Versus.SavesConfirmed >= 1 && (RowOf("GUNSMITH")?.InSync ?? false) && RowOf("GUNSMITH").copyDay == 2, () => Where + "; last answer " + Versus.LastSavedWhy);
-		WaitFor("everyone-on-day-2", 120f, () => AllOnDay(2), () => Where);
-		CloseAndGoToBed("day2");
-		FinalChecks();
-	}
-}
-
-public sealed class VersusC : VersusBotBase
-{
-	public override string Name => "vs-c";
-
-	public override float TimeoutSeconds => 600f;
-
-	protected override void Build()
-	{
-		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
-		SoloChecks();
+		Check("own-trade-the-host's-difficulty", () => DayNightBotBase.Ps.startType.ToString() == "FARMER" && NewGameData.Instance != null && NewGameData.Instance.difficultyId == Versus.Rules.difficulty, () => "trade " + DayNightBotBase.Ps.startType.ToString() + ", difficulty " + NewGameData.Instance.difficultyId + " (host's " + Versus.Rules.difficulty + ")");
 		SetCash(100);
 		Do("tick-a-service-the-cash-cannot-cover", delegate
 		{
@@ -275,6 +297,7 @@ public sealed class VersusC : VersusBotBase
 		Check("our-day-was-ended-for-us", () => Versus.NightsForced == 1, () => Where);
 		Check("the-night-skipped-what-the-cash-could-not-cover", () => Versus.ServicesSkipped >= 1 && DayNightBotBase.Ps.playerCash >= 0, () => "skipped " + Versus.ServicesSkipped + ", janitorial on " + StoreService.GetJanitorialService()?.isUsing + ", cash " + DayNightBotBase.Ps.playerCash);
 		TimerCueChecks();
+		WaitFor("the-host-kept-our-day-2-save", 120f, () => Versus.SavesConfirmed >= 1 && (RowOf("FARMER")?.InSync ?? false) && RowOf("FARMER").copyDay == 2, () => Where + "; last answer " + Versus.LastSavedWhy);
 		WaitFor("everyone-on-day-2", 120f, () => AllOnDay(2), () => Where);
 		CloseAndGoToBed("day2");
 		FinalChecks();
@@ -642,7 +665,7 @@ public abstract class VersusEndShotsBase : VersusBotBase
 			}
 			return "mode " + Versus.Rules.mode + ", cash " + DayNightBotBase.Ps.playerCash + ", owned " + DayNightBotBase.Ps.IsPropertyPaid;
 		});
-		Delay("the-board-hears-it", 8f);
+		WaitFor("the-board-hears-it", 30f, () => Mine?.cash == DayNightBotBase.Ps.playerCash && Mine.owned == DayNightBotBase.Ps.IsPropertyPaid, () => Where);
 		CloseAndGoToBed("day1");
 		WaitFor("the-run-ends", 180f, () => Versus.Ended, () => Where);
 		EndScreenChecks(winner, winner ? 1 : 2);

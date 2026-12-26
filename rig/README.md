@@ -50,7 +50,9 @@ to `rig\results-check.txt`; each copy's log is in `rig\logs`, and a failed attem
 `rig.ps1 stop` stops this checkout's copies; `rig.ps1 stopall` (or `STOP-RIG.bat`) stops those of every checkout.
 
 The copies run the game's clock faster (`--br-timescale`, 10 by default). `RIG_TIMESCALE=1` runs them at normal
-speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected. Every test runs at
+speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected, except that
+a Rival Shops host started with `--br-bed-gametime` counts its bedtime timer and shortest day at that factor, so a test
+of the timer takes seconds (bot copies only; players' games always count real time). Every test runs at
 that speed and checks events and states, never how long something takes. The `realtime` tag runs a test at normal
 speed, for chasing a bug; no test carries it.
 

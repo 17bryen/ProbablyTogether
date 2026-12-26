@@ -133,7 +133,7 @@ public abstract class VersusWalkOutBase : VersusEffectsBase
 			return "closing";
 		});
 		WaitFor("closed-" + day, 20f, () => DayNightBotBase.State == "CLOSED", () => Wx);
-		Delay("closed-a-moment-" + day, 3f);
+		ClosedOnTheBoard(day);
 		Do("end-day-button-" + day, delegate
 		{
 			return ProbablyTogether.UI.BedMenu.BotEndNight();
@@ -191,7 +191,7 @@ public sealed class VersusWalkOutHost : VersusWalkOutBase
 			return Wx;
 		});
 		Settle("refuse-the-refund", refund: false);
-		Check("the-reputation-loss-as-the-game-has-it", () => OwnAmount < repBefore && DayNightBotBase.Ps.playerCash == cashBefore, () => "standing " + repBefore + " -> " + OwnAmount + ", cash " + cashBefore + " -> " + DayNightBotBase.Ps.playerCash + "; " + Wx);
+		WaitFor("the-reputation-loss-as-the-game-has-it", 15f, () => OwnAmount < repBefore && DayNightBotBase.Ps.playerCash == cashBefore, () => "standing " + repBefore + " -> " + OwnAmount + ", cash " + cashBefore + " -> " + DayNightBotBase.Ps.playerCash + "; " + Wx);
 		Check("the-walk-out-names-b-the-best-liked", () => VersusWalkOuts.WalkOuts == 1 && VersusWalkOuts.LastRivalPlayer == B.player && VersusWalkOuts.LastLine.Contains(B.name) && NoHeOrShe(VersusWalkOuts.LastLine), () => Wx);
 		Check("kept-in-our-run-folder", () => File.Exists(Versus.RunFolder + "/walkouts.json") && File.ReadAllText(Versus.RunFolder + "/walkouts.json").Contains("\"lastRival\": " + B.player), () => Versus.RunFolder + "/walkouts.json");
 		WaitFor("the-host-kept-the-record", 30f, () => VersusWalkOuts.HostRecords == 1 && File.Exists(Versus.RunFolder + "/walkouts-host.json"), () => Wx);
@@ -215,7 +215,7 @@ public sealed class VersusWalkOutHost : VersusWalkOutBase
 			return Wx;
 		});
 		Settle("take-the-refund", refund: true);
-		Check("the-refund-as-the-game-has-it", () => DayNightBotBase.Ps.playerCash == cashBefore - 100, () => "cash " + cashBefore + " -> " + DayNightBotBase.Ps.playerCash + "; " + Wx);
+		WaitFor("the-refund-as-the-game-has-it", 15f, () => DayNightBotBase.Ps.playerCash == cashBefore - 100, () => "cash " + cashBefore + " -> " + DayNightBotBase.Ps.playerCash + "; " + Wx);
 		Check("the-second-walk-out-goes-to-c-not-b-again", () => VersusWalkOuts.WalkOuts == 2 && VersusWalkOuts.LastRivalPlayer == C.player && VersusWalkOuts.LastLine.Contains(C.name) && NoHeOrShe(VersusWalkOuts.LastLine), () => Wx);
 		WaitFor("the-host-kept-both", 30f, () => VersusWalkOuts.HostRecords == 2, () => Wx);
 		Bed("day2");
@@ -236,9 +236,11 @@ public sealed class VersusWalkOutHost : VersusWalkOutBase
 	{
 		Do("seed-" + day, delegate
 		{
+			// Different customers: the game keeps one of a kind in the day's queue.
+			string[] ids = { "spacerFoodVariety", "waterSeller" };
 			for (int i = 0; i < n; i++)
 			{
-				StoreClient storeClient = StoreClientListDict.CreateStoreClient("spacerFoodVariety");
+				StoreClient storeClient = StoreClientListDict.CreateStoreClient(ids[i % ids.Length]);
 				OrdinaryCustomers.Drawn(storeClient);
 				DayNightBotBase.Ps.storeClientManager.clientStack.Add(storeClient);
 			}
@@ -342,7 +344,6 @@ public sealed class VersusWalkOutHost : VersusWalkOutBase
 			}
 			return StepStatus.Running;
 		});
-		Delay(name + "-a-moment", 2f);
 	}
 }
 

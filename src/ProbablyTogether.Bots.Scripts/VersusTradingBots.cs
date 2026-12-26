@@ -169,7 +169,7 @@ public sealed class VersusTradingB : VersusTradingBase
 		CloseAndGoToBed("day1");
 		WaitForMorning(2);
 		Open("day2");
-		Delay("open-a-moment-day2-check", 5f);
+		OpenOnTheBoard("day2");
 		Check("no-tip-dealer-for-the-buyer", () => VersusIntel.TipDealersQueued == 0 && Dealers().Count == 0, () => Tx);
 		// The host has steps to run each day: go to bed after it, so its day is not cut short.
 		WaitFor("the-host-is-off-to-bed-2", 180f, () => Rival?.ready ?? false, () => Tx);

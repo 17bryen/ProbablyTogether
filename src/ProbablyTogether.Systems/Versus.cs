@@ -193,6 +193,9 @@ public sealed class MsgVsBoard
 	/// The same in milliseconds, so every copy counts down from the same moment.
 	public int msLeft = -1;
 
+	/// Timer milliseconds per real millisecond: 1, or the lab's time scale on a rig host (BedPace).
+	public int pace = 1;
+
 	/// On the run's end: the bedtime timer ran out.
 	public bool timedOut;
 }
@@ -282,6 +285,8 @@ public static class Versus
 
 	private static float boardAt;
 
+	private static int boardPace = 1;
+
 	// Host
 	private static readonly Dictionary<int, Upload> uploads = new Dictionary<int, Upload>();
 
@@ -293,6 +298,24 @@ public static class Versus
 	private static long bedEvalMs;
 
 	private const long HeldMs = 60000L;
+
+	private static int bedPace;
+
+	/// Rig only (--br-bed-gametime on a bot copy): the bedtime timer and the shortest day count at the lab's time scale.
+	internal static int BedPace
+	{
+		get
+		{
+			if (bedPace == 0)
+			{
+				bedPace = (ProbablyTogether.Bots.BotRunner.Enabled && Args.Has("--br-bed-gametime")) ? Math.Max(1, (int)ProbablyTogether.Bots.BotTimeScale.Factor) : 1;
+			}
+			return bedPace;
+		}
+	}
+
+	/// The host's bedtime clock.
+	private static long BedMs => Clock.Ms * BedPace;
 
 	/// The bedtime timer's end, no sooner than the shortest day allows.
 	private static long ForcedBedMs => (bedDeadlineMs > 0) ? Math.Max(bedDeadlineMs, dayStartMs + (long)(Rules?.minDaySeconds ?? 0) * 1000L) : 0L;
@@ -419,7 +442,8 @@ public static class Versus
 			{
 				return -1;
 			}
-			int num = ((boardMsLeft >= 0) ? Math.Max(0, (int)Math.Ceiling((double)boardMsLeft / 1000.0 - (double)(Time.realtimeSinceStartup - boardAt))) : Math.Max(0, boardSecondsLeft - (int)(Time.realtimeSinceStartup - boardAt)));
+			double num2 = (double)(Time.realtimeSinceStartup - boardAt) * (double)boardPace;
+			int num = ((boardMsLeft >= 0) ? Math.Max(0, (int)Math.Ceiling((double)boardMsLeft / 1000.0 - num2)) : Math.Max(0, boardSecondsLeft - (int)num2));
 			// The host holds the timer at a minute while a shop has a customer the day cannot end on.
 			return HeldNow ? Math.Max(num, Math.Min((int)(HeldMs / 1000), boardSecondsLeft)) : num;
 		}
@@ -645,7 +669,7 @@ public static class Versus
 		PlayerInfo host = Server.AddHost(ServerMode.HostName(), ServerMode.HostSteamId()).Info;
 		OnJoined(host);
 		WriteRun();
-		dayStartMs = Clock.Ms;
+		dayStartMs = BedMs;
 		Log.Info("versus: run " + Rules.run + " '" + Rules.name + "' is open on port " + cfg.port + ": " + Rules.days + " day(s), bedtime timer " + Rules.bedSeconds + " s, difficulty " + Rules.difficulty + "; folder " + runFolder);
 		return null;
 	}
@@ -1318,7 +1342,7 @@ public static class Versus
 		uploads.Clear();
 		bedDeadlineMs = 0L;
 		bedEvalMs = 0L;
-		dayStartMs = Clock.Ms;
+		dayStartMs = BedMs;
 		boardDirty = true;
 	}
 
@@ -1604,7 +1628,7 @@ public static class Versus
 		}
 		Reset();
 		Rules = jObject.ToObject<VsRules>(Wire.Serializer) ?? new VsRules();
-		dayStartMs = Clock.Ms;
+		dayStartMs = BedMs;
 		if (Rules.ended)
 		{
 			return "that run is over";
@@ -2266,8 +2290,9 @@ public static class Versus
 		{
 			rules = Rules,
 			rows = Ranked(rows.Values),
-			secondsLeft = (bedDeadlineMs > 0) ? ((int)Math.Max(0L, (ForcedBedMs - Clock.Ms + 999) / 1000)) : (-1),
-			msLeft = (bedDeadlineMs > 0) ? ((int)Math.Min(int.MaxValue, Math.Max(0L, ForcedBedMs - Clock.Ms))) : (-1)
+			secondsLeft = (bedDeadlineMs > 0) ? ((int)Math.Max(0L, (ForcedBedMs - BedMs + 999) / 1000)) : (-1),
+			msLeft = (bedDeadlineMs > 0) ? ((int)Math.Min(int.MaxValue, Math.Max(0L, ForcedBedMs - BedMs))) : (-1),
+			pace = BedPace
 		};
 	}
 
@@ -2291,6 +2316,7 @@ public static class Versus
 		boardSecondsLeft = m.secondsLeft;
 		boardMsLeft = (m.secondsLeft >= 0) ? m.msLeft : (-1);
 		boardAt = Time.realtimeSinceStartup;
+		boardPace = Math.Max(1, m.pace);
 		BoardsSeen++;
 		VsRow vsRow = board.FirstOrDefault((VsRow r) => r.player == Net.LocalPlayer);
 		if (vsRow != null && !vsRow.ready && localReady && !nightPending)
@@ -2354,7 +2380,7 @@ public static class Versus
 		value.ready = on;
 		if (on && bedDeadlineMs <= 0)
 		{
-			bedDeadlineMs = Clock.Ms + (long)Rules.bedSeconds * 1000L;
+			bedDeadlineMs = BedMs + (long)Rules.bedSeconds * 1000L;
 		}
 		if (!rows.Values.Any((VsRow r) => r.ready))
 		{
@@ -2378,7 +2404,7 @@ public static class Versus
 			return;
 		}
 		List<VsRow> list = Awaited();
-		long ms = Clock.Ms;
+		long ms = BedMs;
 		long num = ((bedEvalMs > 0) ? Math.Max(0L, ms - bedEvalMs) : 0);
 		bedEvalMs = ms;
 		if (list.Count == 0)
@@ -2392,7 +2418,7 @@ public static class Versus
 			dayStartMs += num;
 		}
 		bool flag = list.All((VsRow r) => r.ready);
-		bool flag2 = bedDeadlineMs > 0 && Clock.Ms >= ForcedBedMs;
+		bool flag2 = bedDeadlineMs > 0 && ms >= ForcedBedMs;
 		if (!flag && !flag2)
 		{
 			return;
@@ -2404,7 +2430,7 @@ public static class Versus
 			value.ready = false;
 		}
 		bedDeadlineMs = 0L;
-		dayStartMs = Clock.Ms;
+		dayStartMs = BedMs;
 		bool flag3 = Buyout && rows.Values.Any((VsRow r) => r.owned);
 		if (flag3 || lobbyDay >= Rules.days)
 		{

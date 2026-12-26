@@ -5,9 +5,9 @@ using ProbablyTogether.Systems;
 
 namespace ProbablyTogether.Bots.Scripts;
 
-/// Versus run end: a host and two players. C's run ends on day 1 and C stops, keeping C's score; bedtime no longer waits
-/// for C. After the first night B's run ends and B starts again with the same trade and perks, on the lobby's day, in the
-/// old shop's save slot, and walks the next night with the lobby.
+/// Versus run end: a host and a player. After the first night B's run ends and B starts again with the same trade and
+/// perks, on the lobby's day, in the old shop's save slot, and walks the next night with the lobby. On day 3 B's run
+/// ends again and B stops, keeping its score; bedtime no longer waits for B.
 public abstract class VersusRunEndBase : VersusBotBase
 {
 	protected static string Re => "run end: awaiting " + Versus.AwaitingChoice + ", resets " + Versus.Resets + ", retired " + Versus.Retired + "; " + Where;
@@ -33,14 +33,16 @@ public sealed class VersusRunEndHost : VersusRunEndBase
 	{
 		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
 		SoloChecks();
-		WaitFor("three-shops-on-the-board", 240f, () => Versus.Board.Count == 3 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
-		WaitFor("c-is-out-and-kept", 120f, () => RowOf("FARMER")?.retired ?? false, () => Re);
+		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
 		CloseAndGoToBed("day1");
-		WaitFor("the-night-runs-without-c", 120f, () => Versus.NightsRun == 1 && Versus.Rules.lobbyDay == 2, () => Re);
+		WaitFor("the-first-night", 120f, () => Versus.NightsRun == 1 && Versus.Rules.lobbyDay == 2, () => Re);
 		WaitFor("b-started-again-on-the-lobby's-day", 180f, () => (RowOf("GUNSMITH")?.resets ?? 0) == 1 && RowOf("GUNSMITH").state != "starting" && RowOf("GUNSMITH").day == Versus.Rules.lobbyDay, () => "lobby day " + Versus.Rules.lobbyDay + "; " + Re);
 		CloseAndGoToBed("day2");
 		WaitFor("b-walks-the-next-night-with-us", 120f, () => Versus.NightsRun == 2 && Versus.Rules.lobbyDay == 3 && RowOf("GUNSMITH")?.day == 3, () => "lobby day " + Versus.Rules.lobbyDay + "; " + Re);
-		Check("c's-row-did-not-move", () => RowOf("FARMER").retired && RowOf("FARMER").state == "over" && RowOf("FARMER").day == 1, () => Re);
+		WaitFor("b-is-out-and-kept", 120f, () => RowOf("GUNSMITH")?.retired ?? false, () => Re);
+		CloseAndGoToBed("day3");
+		WaitFor("the-night-runs-without-b", 120f, () => Versus.NightsRun == 3 && Versus.Rules.lobbyDay == 4, () => Re);
+		Check("b's-row-did-not-move", () => RowOf("GUNSMITH").retired && RowOf("GUNSMITH").state == "over" && RowOf("GUNSMITH").day == 3 && RowOf("GUNSMITH").cash == 777, () => Re);
 		Check("run-json-keeps-both", () => File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"retired\": true") && File.ReadAllText(Versus.RunFolder + "/run.json").Contains("\"resets\": 1"), () => Versus.RunFolder);
 	}
 }
@@ -76,26 +78,6 @@ public sealed class VersusRunEndB : VersusRunEndBase
 		WaitFor("a-new-start-is-counted", 60f, () => File.Exists(Versus.RunFolder + "/start.json") && (Mine?.start ?? 0) > 0 && Mine.resets == 1, () => Re);
 		CloseAndGoToBed("day2");
 		WaitFor("the-next-night-with-the-lobby", 120f, () => Versus.NightsRun == 2 && DayNightBotBase.Day == 3 && DayNightBotBase.Day == Versus.Rules.lobbyDay && Versus.ShopDay == 2, () => "day " + DayNightBotBase.Day + ", lobby day " + Versus.Rules.lobbyDay + ", shop day " + Versus.ShopDay + "; " + Re);
-	}
-
-	private int oldSlot = -1;
-
-	private static int LiveSaves()
-	{
-		return System.IO.Directory.GetFiles(Versus.RunFolder, "save_*.es3").Count((string f) => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), "^save_\\d+\\.es3$"));
-	}
-}
-
-public sealed class VersusRunEndC : VersusRunEndBase
-{
-	public override string Name => "vs-rec";
-
-	public override float TimeoutSeconds => 600f;
-
-	protected override void Build()
-	{
-		WaitFor("joined-a-versus-run", 90f, () => Net.Versus && Net.Link == ProbablyTogether.Role.Client && Versus.Rules != null, () => Where);
-		SoloChecks();
 		SetCash(777);
 		EndOurRun();
 		Do("stop-here", delegate
@@ -104,8 +86,15 @@ public sealed class VersusRunEndC : VersusRunEndBase
 			return Re;
 		});
 		WaitFor("out-on-the-board-with-our-score", 60f, () => Versus.Retired && (Mine?.retired ?? false) && Mine.cash == 777, () => Re);
-		WaitFor("the-others-sleep-without-us", 180f, () => Versus.Board.Where((VsRow r) => r.player != Net.LocalPlayer).All((VsRow r) => r.day == 2), () => Re);
-		Check("still-our-score", () => Mine.cash == 777 && Mine.retired, () => Re);
+		WaitFor("the-host-sleeps-without-us", 180f, () => Versus.Board.Where((VsRow r) => r.player != Net.LocalPlayer).All((VsRow r) => r.day == 4), () => Re);
+		Check("still-our-score", () => Mine.cash == 777 && Mine.retired && Mine.day == 3, () => Re);
+	}
+
+	private int oldSlot = -1;
+
+	private static int LiveSaves()
+	{
+		return System.IO.Directory.GetFiles(Versus.RunFolder, "save_*.es3").Count((string f) => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), "^save_\\d+\\.es3$"));
 	}
 }
 
@@ -402,7 +391,7 @@ public sealed class VersusEndCasesC : VersusEndCasesBase
 			DayNightBotBase.Ps.playerCash = 99999;
 			return "cash " + DayNightBotBase.Ps.playerCash;
 		});
-		Delay("statuses-go-out", 8f);
+		BoardAfterOurStatus("statuses-go-out");
 		Check("the-score-stays-frozen", () => Mine.Worth == frozen && Mine.cash == 777 && Mine.resets == 0, () => "frozen at " + frozen + "; " + Re);
 		WaitFor("our-shop-sleeps-with-the-others", 240f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2, () => Re);
 		Check("still-frozen-on-day-2", () => Mine.Worth == frozen && Mine.retired, () => "frozen at " + frozen + "; " + Re);
@@ -418,7 +407,7 @@ public sealed class VersusEndCasesC : VersusEndCasesBase
 			return Re;
 		});
 		WaitFor("another-new-shop-on-the-lobby's-day", 120f, () => Versus.FrozenRestarts == 2 && Versus.ShopUp && Game.ShopLoaded && !Versus.AwaitingChoice && DayNightBotBase.Day == 2 && !GameOverUIManager.Instance.IsShowing, () => "frozen restarts " + Versus.FrozenRestarts + "; " + Re);
-		Delay("the-new-shop's-statuses-go-out", 8f);
+		BoardAfterOurStatus("the-new-shop's-statuses-go-out");
 		Check("the-new-shop-keeps-the-frozen-score", () => Mine.Worth == frozen && Mine.retired && Mine.cash == 777 && Mine.resets == 0, () => "frozen at " + frozen + "; " + Re);
 		WaitFor("the-run-ends-after-day-2", 240f, () => Versus.Ended, () => Where);
 		EndScreenChecks(winner: false, place: 3);

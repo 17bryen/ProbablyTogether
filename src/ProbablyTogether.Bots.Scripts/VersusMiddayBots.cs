@@ -111,7 +111,7 @@ public sealed class VersusMiddayHost2 : VersusMiddayBase
 	{
 		WaitFor("the-run-continues", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null && Versus.Rules.lobbyDay == 2, () => "lobby day " + Versus.Rules?.lobbyDay + "; " + Where);
 		WaitFor("our-shop-continues-open", 120f, () => Versus.ShopUp && Game.ShopLoaded && DayNightBotBase.Day == 2 && Versus.Continues == 1 && DayNightBotBase.State == "OPEN" && DayNightBotBase.Ps.playerCash == 8888, () => Ours);
-		Delay("open-a-while", 5f);
+		WaitFor("open-on-the-board-with-our-cash", 30f, () => Mine?.state == "open" && Mine.cash == 8888, () => Ours);
 		Check("still-open-with-our-cash", () => DayNightBotBase.State == "OPEN" && DayNightBotBase.Ps.playerCash == 8888 && Versus.ShopUp, () => Ours);
 		CloseAndGoToBed("day2");
 		WaitFor("our-day-3-copy", 240f, () => Versus.Rules.lobbyDay == 3 && DayNightBotBase.Day == 3 && (Mine?.InSync ?? false) && Mine.copyDay == 3, () => Ours);
