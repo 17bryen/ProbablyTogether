@@ -1408,7 +1408,8 @@ public static class Negotiation
 				bargainInfo = Array.ConvertAll(bargainFields, (string n) => AccessTools.Field(typeof(BargainUIManager), n));
 			}
 			object value = bargainTracked.GetValue(instance3);
-			text = ((value == null) ? "none" : ((value == val) ? "current" : "other")) + ":" + string.Join(",", Array.ConvertAll(bargainInfo, (FieldInfo f) => (f == null) ? "?" : Convert.ToString(f.GetValue(instance3))));
+			// As in Hash: the panel's leftovers from a customer no longer at the counter are not shop state.
+			text = (val == null || value != val) ? "idle" : ("current:" + string.Join(",", Array.ConvertAll(bargainInfo, (FieldInfo f) => (f == null) ? "?" : Convert.ToString(f.GetValue(instance3)))));
 		}
 		ulong h = 14695981039346656037uL;
 		foreach (string item2 in list)
