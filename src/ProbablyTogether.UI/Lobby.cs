@@ -93,6 +93,14 @@ internal static partial class HostPanels
 
 	internal static bool LobbyOpen => lobby != null && lobby.Window != null && lobby.Window.IsAlive;
 
+	private const float InviteWidth = 260f;
+
+	/// The invite button sits under the last player of the list.
+	private static float InviteY(int players)
+	{
+		return TableTop + players * RowHeight + 8f;
+	}
+
 	/// The invite button shows once the shop's Steam lobby is there.
 	internal static void ShowInvite(bool on)
 	{
@@ -126,7 +134,7 @@ internal static partial class HostPanels
 			LobbyNet.SetForce(p.Checks["forcetrade"].On, p.Checks["forceperks"].On);
 		};
 		p.Checks["forceperks"].Changed = p.Checks["forcetrade"].Changed;
-		NewGameCommonButton inviteButton = NewGameCommonButton.Build(p.Frame, p.Body, InviteButton, Left + 414f, 124f, 224f, 40f, Lang.Tr("Invite friends"), (UnityAction)delegate
+		NewGameCommonButton inviteButton = NewGameCommonButton.Build(p.Frame, p.Body, InviteButton, NameX, InviteY(1), InviteWidth, 40f, Lang.Tr("Invite friends"), (UnityAction)delegate
 		{
 			NewGameUIElements.PlayClick();
 			SteamLobby.Invite();
@@ -345,6 +353,10 @@ internal static partial class HostPanels
 		{
 			BuildTable(p, m, me);
 			lobbyRowsKey = text;
+		}
+		if ((Object)(object)lobbyInvite != (Object)null)
+		{
+			WildNetworkUI.SetRect((RectTransform)lobbyInvite.transform, NameX, InviteY(m.players.Count), InviteWidth, 40f);
 		}
 		for (int i = 0; i < m.players.Count && i < lobbyRows.Count; i++)
 		{
