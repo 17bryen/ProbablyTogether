@@ -37,8 +37,8 @@ $tests = @(
   @{ name = 'pick-window'; tags = 'new','0.4','ownership','specs','ui'; about = 'two players choosing a trade at once; a reload while choosing'; run = { & "$rig\pickwinsuite.ps1" } }
   @{ name = 'trade-visits'; tags = 'new','0.4','ownership','specs','customers','host'; about = 'a player becomes the chemist late: the cartel comes for them at the next opening'; run = { & "$rig\hostsuite.ps1" -Name trade-visits -HostBot tv-h -B tv-b -Individual -Scaling -TimeoutSec 600 } }
   @{ name = 'open-save';   tags = 'new','0.4','customers','host';     about = 'day 5 of a play save: a look at the Clientele panel before the opening must not change the queue'; run = {
-        # A save from real play: rig\saves-from-play\save_5.es3, and steam-ids.txt beside it with its two players' Steam ids, one per line.
-        $save = "$rig\saves-from-play\save_5.es3"; $ids = "$rig\saves-from-play\steam-ids.txt"
+        # A save from real play: rig\saves-from-play\save_5.es3 in the main checkout, and steam-ids.txt beside it with its two players' Steam ids, one per line.
+        $play = Join-Path (Get-SharedRig $rig) 'saves-from-play'; $save = "$play\save_5.es3"; $ids = "$play\steam-ids.txt"
         if (-not (Test-Path $save) -or -not (Test-Path $ids)) { "== open-save: skipped (needs $save and $ids)"; return }
         $sid = @(Get-Content $ids | Where-Object { $_ -match '^\d+$' })
         & "$rig\hostsuite.ps1" -Name open5 -HostBot open-h -B open-b -Individual -Scaling -Save $save -HostSteam $sid[0] -BSteam $sid[1] -TimeoutSec 300 } }
@@ -107,6 +107,7 @@ $chosen = $tests | Where-Object {
 }
 if (@($chosen).Count -eq 0) { "Nothing selected."; return }
 
+. "$rig\lib.ps1"
 # A worker runs one test and prints its raw output for the check.ps1 that started it.
 if ($Worker) {
   $t = @($chosen)[0]
@@ -114,7 +115,6 @@ if ($Worker) {
   & $t.run
   return
 }
-. "$rig\lib.ps1"
 $out = "$rig\results-check.txt"
 
 function Grade($t, $raw) {
