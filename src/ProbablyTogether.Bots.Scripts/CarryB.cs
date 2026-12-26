@@ -46,7 +46,8 @@ public sealed class CarryB : CarryBotBase
 		Sprite val = Carry.SpriteOf(CarryBotBase.I(want));
 		if (remote != null && remote.Visible && remote.Drag == want && Carry.ShownItem(player) == want && Carry.IconOnScreen(player) && (Object)(object)val != (Object)null && (Object)(object)Carry.ShownSprite(player) == (Object)(object)val && Carry.ShownCount(player) == wantCount)
 		{
-			return remote.LabelText.Contains("holding ");
+			// The item rides as a ghost by the cursor; the tag only names the player.
+			return Net.Players.TryGetValue(player, out var info) && remote.LabelText == Kit.Name(info.Name);
 		}
 		return false;
 	}
@@ -73,11 +74,19 @@ public sealed class CarryB : CarryBotBase
 		return "no cursor for player " + player + " yet";
 	}
 
+	// The overlay's own buttons (the roster's collapse) take clicks; cursors, tags and ghosts must not.
+	private static string Blockers()
+	{
+		return string.Join(", ", from g in ((Component)Overlay.Root).GetComponentsInChildren<Graphic>(true)
+			where g.raycastTarget && (Object)(object)((Component)g).GetComponent<Selectable>() == (Object)null
+			select ((Object)g).name);
+	}
+
 	private void Phase(string k, string clearMark, string clearedMark, Func<bool> extra = null, float holdClear = 0f)
 	{
 		WaitMark("drag" + k + "-told", 60f, "a-drag" + k + ":", Want);
 		WaitFor("drag" + k + "-shown", 20f, Shows, Describe);
-		Check("drag" + k + "-click-through", () => ((Component)Overlay.Root).GetComponentsInChildren<Graphic>(true).All((Graphic g) => !g.raycastTarget), () => "every overlay graphic is click-through");
+		Check("drag" + k + "-click-through", () => Blockers().Length == 0, () => "overlay graphics that catch clicks besides buttons: '" + Blockers() + "'");
 		Mark("saw" + k + "-mark", () => "b-saw" + k);
 		WaitMark(clearMark + "-told", 60f, clearMark + ":");
 		WaitFor("drag" + k + "-cleared", 20f, () => Cleared() && (extra == null || extra()), Describe);
