@@ -1283,6 +1283,12 @@ public static class Specs
 			window = null;
 			OpenWindow();
 		}
+		else if (window != null && WindowUp && !Choices().Select((KeyValuePair<string, string> c) => c.Key).SequenceEqual(offered.Select((KeyValuePair<string, string> c) => c.Key)))
+		{
+			// A pick's member facts can land after its kit: put the window up again with what is left.
+			CloseWindow();
+			OpenWindow();
+		}
 	}
 
 	private static void CloseWindow()
