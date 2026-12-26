@@ -1063,7 +1063,7 @@ public static class JoinMenu
 			switch (Net.ClientState)
 			{
 			case ClientState.Connecting:
-				SetStatus(Lang.Trf("Connecting to {0}...", Kit.Name(Net.ServerAddress)), hint: true);
+				SetStatus(Lang.Trf("Connecting to {0}...", Kit.Name(Net.ServerLabel)), hint: true);
 				break;
 			case ClientState.Handshake:
 				SetStatus(Lang.Tr("Joining..."), hint: true);
@@ -1382,11 +1382,16 @@ public static class JoinMenu
 		else
 		{
 			rejoin = null;
+			if (Client.SteamHost != 0L && ShowModsRefusal(lastRefuseCode, Net.LastRefuseReason, Net.LastRefuseMods))
+			{
+				Log.Info("ui: join through Steam refused: " + text);
+				return;
+			}
 		}
 		if (!flag)
 		{
 			notice = text;
-			noticeServer = (string.IsNullOrEmpty(Net.ServerName) ? Net.ServerAddress : Net.ServerName);
+			noticeServer = (string.IsNullOrEmpty(Net.ServerName) ? Net.ServerLabel : Net.ServerName);
 			Log.Info("ui: disconnected: " + text);
 		}
 	}
@@ -1511,6 +1516,10 @@ public static class JoinMenu
 		{
 			int num = why.IndexOf(':');
 			string text = ((num > 0) ? why.Substring(num + 1).Trim() : "");
+			if (Client.SteamHost != 0L)
+			{
+				return Lang.Trf("Could not reach the host through Steam ({0}).", text.TrimEnd('.'));
+			}
 			if (text.Length <= 0)
 			{
 				return Lang.Tr("Could not reach the server. Check the address and port.");

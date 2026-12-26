@@ -526,11 +526,20 @@ internal static class HostFlow
 		SaveUIManager.InvalidateCache();
 	}
 
+	/// A shop joined through Steam only opens no port.
+	private static bool PortTaken(JObject config, int port)
+	{
+		return !Server.Listening && (string)config["joinBy"] != "steam" && !HostPanels.PortFree(port);
+	}
+
 	private static void ShowSetup()
 	{
 		JObject jObject = Config();
 		int result;
 		int port = (int.TryParse((string)jObject["port"], NumberStyles.Integer, CultureInfo.InvariantCulture, out result) && result >= 1024 && result <= 65535) ? result : 27700;
+		// Never chosen before: both ways, so friends can join without a forwarded port. Test copies stay out of Steam.
+		HostPanels.SetupJoinBy = ServerConfig.CleanJoinBy(((string)jObject["joinBy"]) ?? (Systems.SteamLobby.Available ? "both" : "ip"));
+		HostPanels.SetupSteamOpen = ((string)jObject["steamOpen"]) ?? "friends";
 		HostPanels.OpenSetup(((string)jObject["password"]) ?? "", port, ((bool?)jObject["modsMustMatch"]) ?? false, SetupDone);
 		last = HostPanels.SetupWindow;
 		HookBack(HostPanels.SetupWindow);
@@ -546,12 +555,14 @@ internal static class HostFlow
 			jObject["password"] = new JValue(password ?? "");
 			jObject["port"] = new JValue(port);
 			jObject["modsMustMatch"] = new JValue(HostPanels.SetupMustMatch);
+			jObject["joinBy"] = new JValue(HostPanels.SetupJoinBy);
+			jObject["steamOpen"] = new JValue(HostPanels.SetupSteamOpen);
 			WriteConfig(jObject);
 			HostPanels.CloseSetup();
 			SyncNames();
 			SaveUIManager.InvalidateCache();
 			ShowList();
-			Log.Info("host: port " + port + ", " + (string.IsNullOrEmpty(password) ? "no password" : "with a password") + "; the list of hosted shops is up (" + SaveUIManager.GetOrderedSlotIds().Count + " shop(s))");
+			Log.Info("host: joined by " + HostPanels.SetupJoinBy + ", port " + port + ", " + (string.IsNullOrEmpty(password) ? "no password" : "with a password") + "; the list of hosted shops is up (" + SaveUIManager.GetOrderedSlotIds().Count + " shop(s))");
 		}
 		catch (Exception ex)
 		{
@@ -679,7 +690,7 @@ internal static class HostFlow
 		{
 			text2 = Lang.Tr("That Rival Shops run is no longer in the folder.");
 		}
-		else if (!Server.Listening && !HostPanels.PortFree(port))
+		else if (PortTaken(jObject, port))
 		{
 			text2 = Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
 		}
@@ -871,7 +882,7 @@ internal static class HostFlow
 		NewGameData instance = NewGameData.Instance;
 		JObject jObject = Config();
 		int port = ((int?)jObject["port"]) ?? 27700;
-		if (!Server.Listening && !HostPanels.PortFree(port))
+		if (PortTaken(jObject, port))
 		{
 			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
 		}
@@ -937,7 +948,7 @@ internal static class HostFlow
 		HostPanels.VersusRules versusRules = versusPending;
 		JObject jObject = Config();
 		int port = ((int?)jObject["port"]) ?? 27700;
-		if (!Server.Listening && !HostPanels.PortFree(port))
+		if (PortTaken(jObject, port))
 		{
 			return Lang.Trf("Port {0} is already in use on this PC.", port.ToString(CultureInfo.InvariantCulture));
 		}
@@ -1309,6 +1320,13 @@ internal static class HostFlow
 		{
 		}
 		return num + 1;
+	}
+
+	/// Closes the host flow's screens and its lobby, back to the plain menu.
+	internal static void Quit(string why)
+	{
+		End(why);
+		LoadGameUI.Close();
 	}
 
 	private static void End(string why)

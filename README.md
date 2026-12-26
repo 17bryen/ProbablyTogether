@@ -32,8 +32,10 @@
 - **A ledger of whose deals were whose** - money, standing and specializations per player.
 - **Leave and come back** - step out as host without closing the shop, rejoin into your seat, or
   let a trade or a player leave the shop for good.
-- **Voice chat** built in, and no calls to third-party services: the only connection is to the
-  host you choose.
+- **Join through Steam or by IP address** - the host picks Steam, IP or both. Through Steam, friends use
+  Join Game or an invite, and no port needs forwarding; a shop can be open to friends or invite only.
+- **Voice chat** built in, and no calls to third-party services other than Steam: the only connection is to the
+  host you choose, directly or through Steam.
 
 ## Install
 
@@ -42,8 +44,8 @@
    It replaces an older version.
 3. Every player in a shop needs the same version.
 
-To play, one player picks **Host a shop** on the main menu and the others use **Join server**
-with the host's address and password.
+To play, one player picks **Host a shop** on the main menu. Friends join from Steam's friends list
+(**Join Game**, or an invite from the host), or use **Join server** with the host's address and password.
 
 Test builds with features not released yet are on the Steam Workshop as
 [Probably Together (Beta)](https://steamcommunity.com/sharedfiles/filedetails/?id=3859833180), for the author's

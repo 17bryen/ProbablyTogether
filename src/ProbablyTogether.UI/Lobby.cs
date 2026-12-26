@@ -83,11 +83,24 @@ internal static partial class HostPanels
 
 	private static NewGameCommonButton lobbyChange;
 
+	private const string InviteButton = "bellun_probably_together_invite_friends";
+
+	private static GameObject lobbyInvite;
+
 	private static TextMeshProUGUI lobbyMode;
 
 	private static TextMeshProUGUI lobbyForced;
 
 	internal static bool LobbyOpen => lobby != null && lobby.Window != null && lobby.Window.IsAlive;
+
+	/// The invite button shows once the shop's Steam lobby is there.
+	internal static void ShowInvite(bool on)
+	{
+		if ((Object)(object)lobbyInvite != (Object)null && lobbyInvite.activeSelf != on)
+		{
+			lobbyInvite.SetActive(on);
+		}
+	}
 
 	internal static void OpenLobby(Action onContinue, Action onClosed)
 	{
@@ -113,6 +126,13 @@ internal static partial class HostPanels
 			LobbyNet.SetForce(p.Checks["forcetrade"].On, p.Checks["forceperks"].On);
 		};
 		p.Checks["forceperks"].Changed = p.Checks["forcetrade"].Changed;
+		NewGameCommonButton inviteButton = NewGameCommonButton.Build(p.Frame, p.Body, InviteButton, Left + 414f, 124f, 224f, 40f, Lang.Tr("Invite friends"), (UnityAction)delegate
+		{
+			NewGameUIElements.PlayClick();
+			SteamLobby.Invite();
+		});
+		lobbyInvite = inviteButton.button.gameObject;
+		lobbyInvite.SetActive(SteamLobby.CanInvite);
 		Rule(p, "rule1", 236f);
 		Label(p, "hstatus", 252f, Lang.Tr("Status"), 18f, dim: true, 30f, wrap: false, StatusX, 140f);
 		Label(p, "hname", 252f, Lang.Tr("Player"), 18f, dim: true, 30f, wrap: false, NameX, 330f);

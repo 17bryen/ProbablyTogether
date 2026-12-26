@@ -13,6 +13,8 @@ internal static class EscapeMenu
 {
 	internal const string InviteName = "bellun_probably_together_invite";
 
+	internal const string SteamInviteName = "bellun_probably_together_steam_invite";
+
 	internal const string InviteText = "Copy invite";
 
 	internal const string LeaveText = "Leave server";
@@ -26,6 +28,8 @@ internal static class EscapeMenu
 	internal const string LobbyName = "bellun_probably_together_to_lobby";
 
 	private static GameObject invite;
+
+	private static GameObject steamInvite;
 
 	private static GameObject manage;
 
@@ -160,6 +164,7 @@ internal static class EscapeMenu
 			}
 			ShowRow(manage, hosting, Lang.Tr("Manage Saves"));
 			ShowRow(toLobby, hosting && HostSaves.CanReturnToLobby, Lang.Tr("Return to lobby"));
+			ShowRow(steamInvite, (online || hosting) && Systems.SteamLobby.CanInvite, Lang.Tr("Invite friends"));
 			if (online)
 			{
 				Apply(esc);
@@ -187,6 +192,10 @@ internal static class EscapeMenu
 			if ((Object)(object)invite == (Object)null)
 			{
 				invite = BuildCopy(esc, InviteName, CopyInvite);
+			}
+			if ((Object)(object)steamInvite == (Object)null)
+			{
+				steamInvite = BuildCopy(esc, SteamInviteName, InviteFriends);
 			}
 		}
 		catch (Exception e)
@@ -227,7 +236,7 @@ internal static class EscapeMenu
 			return;
 		}
 		int num = 0;
-		foreach (GameObject item in new GameObject[3] { manage, toLobby, invite })
+		foreach (GameObject item in new GameObject[4] { manage, toLobby, invite, steamInvite })
 		{
 			if ((Object)(object)item != (Object)null && item.activeSelf)
 			{
@@ -248,6 +257,7 @@ internal static class EscapeMenu
 	{
 		owner = esc;
 		invite = null;
+		steamInvite = null;
 		manage = null;
 		toLobby = null;
 		rowHeight = 0f;
@@ -310,7 +320,7 @@ internal static class EscapeMenu
 		{
 			if ((Object)(object)invite != (Object)null)
 			{
-				invite.SetActive(true);
+				invite.SetActive(AddressToCopy);
 				TextMeshProUGUI val = Label(invite);
 				if ((Object)(object)val != (Object)null)
 				{
@@ -601,6 +611,15 @@ internal static class EscapeMenu
 		catch
 		{
 		}
+	}
+
+	/// Joined, or joined only, through Steam: there is no address to pass on.
+	private static bool AddressToCopy => Client.SteamHost == 0L && (!Net.LinkServer || Server.Config == null || Server.Config.ByIp);
+
+	private static void InviteFriends()
+	{
+		CloseMenu();
+		Systems.SteamLobby.Invite();
 	}
 
 	internal static void CopyInvite()

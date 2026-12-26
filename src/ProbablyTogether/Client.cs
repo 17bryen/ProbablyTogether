@@ -20,6 +20,16 @@ internal static class Client
 
 	internal static string Address = "";
 
+	/// The address, or the host's name when joined through Steam.
+	internal static string Label = "";
+
+	internal const string SteamPrefix = "steam:";
+
+	private const int SteamConnectMs = 25000;
+
+	/// The host's account while this copy is joined, or joining, through Steam; 0 by IP.
+	internal static ulong SteamHost;
+
 	internal static string ServerName = "";
 
 	internal static string ServerMod = "";
@@ -59,12 +69,21 @@ internal static class Client
 	internal static void Connect(string address, string pw, string name)
 	{
 		Disconnect("reconnecting");
-		if (!TryParse(address, out var host, out var port))
+		string host = null;
+		int port = 0;
+		ulong steam = 0uL;
+		if (address != null && address.StartsWith(SteamPrefix, StringComparison.Ordinal))
+		{
+			ulong.TryParse(address.Substring(SteamPrefix.Length), out steam);
+		}
+		if (steam == 0L && !TryParse(address, out host, out port))
 		{
 			Log.Error("client: bad server address '" + address + "' (host:port)");
 			return;
 		}
-		Address = host + ":" + port;
+		SteamHost = steam;
+		Address = (steam != 0L) ? address : (host + ":" + port);
+		Label = (steam != 0L) ? Systems.SteamLobby.NameOf(steam) : Address;
 		password = pw ?? "";
 		wantName = ChooseName(name);
 		LastRefusal = null;
@@ -78,6 +97,11 @@ internal static class Client
 		State = ClientState.Connecting;
 		int my = ++attempt;
 		Log.Info("client: connecting to " + Address + " as '" + wantName + "'");
+		if (steam != 0L)
+		{
+			ConnectSteam(steam, my);
+			return;
+		}
 		Background.Run("connect", delegate
 		{
 			TcpClient tcpClient = new TcpClient();
@@ -89,7 +113,7 @@ internal static class Client
 					throw new TimeoutException("no answer in 10 s");
 				}
 				tcpClient.EndConnect(asyncResult);
-				Conn conn = new Conn(tcpClient, serverSide: false);
+				Conn conn = new Conn(new TcpLink(tcpClient, serverSide: false), serverSide: false);
 				if (my != Volatile.Read(ref attempt))
 				{
 					tcpClient.Close();
@@ -108,6 +132,37 @@ internal static class Client
 				}
 				catch
 				{
+				}
+				Inbox.Post(new InboxItem
+				{
+					Event = InboxEvent.ConnectFailed,
+					Text = Conn.Short(e)
+				});
+			}
+		});
+	}
+
+	private static void ConnectSteam(ulong host, int my)
+	{
+		Background.Run("connect", delegate
+		{
+			try
+			{
+				SteamLink link = SteamHub.Connect(host, SteamConnectMs);
+				if (my != Volatile.Read(ref attempt))
+				{
+					link.Close();
+					return;
+				}
+				Conn conn = new Conn(link, serverSide: false);
+				Client.conn = conn;
+				conn.Start();
+			}
+			catch (Exception e)
+			{
+				if (my != Volatile.Read(ref attempt))
+				{
+					return;
 				}
 				Inbox.Post(new InboxItem
 				{

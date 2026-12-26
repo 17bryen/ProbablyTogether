@@ -479,6 +479,30 @@ internal static partial class HostPanels
 	/// The setup screen's "Require matching mods", read when it continues.
 	internal static bool SetupMustMatch;
 
+	/// The setup screen's ways to join, as ServerConfig.joinBy and steamOpen; read when it opens and set when it continues.
+	internal static string SetupJoinBy = "ip";
+
+	internal static string SetupSteamOpen = "friends";
+
+	private static readonly string[] JoinWays = new string[3] { "both", "steam", "ip" };
+
+	/// Draws on a layer of its own that can be shown and hidden.
+	private static GameObject Layer(Panel p, string name, Action draw)
+	{
+		RectTransform body = p.Body;
+		RectTransform rectTransform = NewGameUIElements.NewRect(body, "bellun_probably_together_" + name, 0f, 0f, body.rect.width, body.rect.height);
+		p.Body = rectTransform;
+		try
+		{
+			draw();
+		}
+		finally
+		{
+			p.Body = body;
+		}
+		return rectTransform.gameObject;
+	}
+
 	internal static void OpenSetup(string password, int port, Action<string, int> onContinue)
 	{
 		OpenSetup(password, port, SetupMustMatch, onContinue);
@@ -492,20 +516,49 @@ internal static partial class HostPanels
 			SetupContinue(onContinue);
 		});
 		setup = p;
-		// Read-only: the server listens on every address; this is the one LAN friends type in.
-		string text = LanAddress();
-		Label(p, "iplabel", 132f, Lang.Tr("IP Address"));
-		TMP_InputField tMP_InputField = Input(p, "ip", Left, 168f, Width, text ?? Lang.Tr("(no local network address found)"), 64);
-		tMP_InputField.readOnly = true;
-		tMP_InputField.textComponent.color = NewGameStyle.DESCRIPTION;
-		Label(p, "pwlabel", 240f, Lang.Tr("Password"));
-		Label(p, "pwhint", 240f, Lang.Tr("Leave it empty and anyone with the address can join."), 18f, dim: true, 30f, wrap: false, Left + 150f, Width - 150f);
-		Input(p, "password", Left, 276f, Width, password, 128, password: true);
-		Label(p, "portlabel", 350f, Lang.Tr("Port"));
-		Input(p, "port", Left, 386f, 200f, port.ToString(CultureInfo.InvariantCulture), 5);
-		Label(p, "porthint", 386f, Lang.Tr("Port forward this port (TCP) on your router"), 18f, dim: true, 46f, wrap: false, Left + 224f, Width - 224f);
-		Checkbox(p, "mustmatch", 462f, Lang.Tr("Require matching mods"), mustMatch);
-		Label(p, "mustmatchhint", 496f, Lang.Tr("Joining players need the same mods as you."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		GameObject byIp = Layer(p, "byip", delegate
+		{
+			// Read-only: the server listens on every address; this is the one LAN friends type in.
+			string text = LanAddress();
+			Label(p, "iplabel", 330f, Lang.Tr("IP Address"));
+			TMP_InputField tMP_InputField = Input(p, "ip", Left, 366f, Width, text ?? Lang.Tr("(no local network address found)"), 64);
+			tMP_InputField.readOnly = true;
+			tMP_InputField.textComponent.color = NewGameStyle.DESCRIPTION;
+			Label(p, "pwlabel", 438f, Lang.Tr("Password"));
+			Label(p, "pwhint", 438f, "", 18f, dim: true, 30f, wrap: false, Left + 150f, Width - 150f);
+			Input(p, "password", Left, 474f, Width, password, 128, password: true);
+			Label(p, "portlabel", 548f, Lang.Tr("Port"));
+			Input(p, "port", Left, 584f, 200f, port.ToString(CultureInfo.InvariantCulture), 5);
+			Label(p, "porthint", 584f, Lang.Tr("Port forward this port (TCP) on your router"), 18f, dim: true, 46f, wrap: false, Left + 224f, Width - 224f);
+		});
+		TextMeshProUGUI hint = byIp.transform.Find("pwhint").GetComponent<TextMeshProUGUI>();
+		Checkbox(p, "mustmatch", 238f, Lang.Tr("Require matching mods"), mustMatch);
+		Label(p, "mustmatchhint", 272f, Lang.Tr("Joining players need the same mods as you."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		const float half = 470f;
+		GameObject bySteam = Layer(p, "bysteam", delegate
+		{
+			Label(p, "steamlabel", 132f, Lang.Tr("Who can join through Steam?"), x: Left + Width - half, width: half);
+			Select(p, "steamopen", Left + Width - half, 168f, half, new string[2]
+			{
+				Lang.Tr("Open to friends"),
+				Lang.Tr("Invite only")
+			}, (SetupSteamOpen == "invited") ? 1 : 0);
+		});
+		Label(p, "joinlabel", 132f, Lang.Tr("How can players join?"), width: half);
+		Picker way = Select(p, "joinby", Left, 168f, half, new string[3]
+		{
+			Lang.Tr("Steam and IP address"),
+			Lang.Tr("Steam"),
+			Lang.Tr("IP address")
+		}, Math.Max(0, Array.IndexOf(JoinWays, SetupJoinBy)));
+		way.Changed = delegate(int i)
+		{
+			byIp.SetActive(JoinWays[i] != "steam");
+			bySteam.SetActive(JoinWays[i] != "ip");
+			hint.text = (JoinWays[i] == "both") ? Lang.Tr("For players who join by IP. Players who join through Steam don't need it.") : Lang.Tr("Leave it empty and anyone with the address can join.");
+			Note(p, "");
+		};
+		way.Changed(way.Index);
 		p.Window.Show();
 	}
 
@@ -516,6 +569,23 @@ internal static partial class HostPanels
 			return;
 		}
 		string arg = Text(setup, "password");
+		string joinBy = JoinWays[setup.Pickers["joinby"].Index];
+		if (joinBy != "ip" && !Systems.SteamLobby.Available && string.IsNullOrEmpty(Args.Data))
+		{
+			Note(setup, Lang.Tr("Steam is not running, so players can only join by IP address."));
+			return;
+		}
+		if (joinBy == "steam")
+		{
+			// The port keeps its value for the next time it is needed.
+			if (!int.TryParse(Text(setup, "port").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var kept) || kept < 1024 || kept > 65535)
+			{
+				kept = 27700;
+			}
+			TakeSetup(joinBy);
+			onContinue(arg, kept);
+			return;
+		}
 		if (!int.TryParse(Text(setup, "port").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) || result < 1024 || result > 65535)
 		{
 			Note(setup, Lang.Tr("The port must be a number from 1024 to 65535."));
@@ -526,9 +596,16 @@ internal static partial class HostPanels
 			Note(setup, Lang.Trf("Port {0} is already in use on this PC.", result.ToString(CultureInfo.InvariantCulture)));
 			return;
 		}
+		TakeSetup(joinBy);
+		onContinue(arg, result);
+	}
+
+	private static void TakeSetup(string joinBy)
+	{
 		Note(setup, "");
 		SetupMustMatch = setup.Checks.TryGetValue("mustmatch", out var value) && value.On;
-		onContinue(arg, result);
+		SetupJoinBy = joinBy;
+		SetupSteamOpen = (setup.Pickers["steamopen"].Index == 1) ? "invited" : "friends";
 	}
 
 	internal sealed class Rules

@@ -36,6 +36,21 @@ public sealed class ServerConfig
 
 	public string password = "";
 
+	/// How players join a hosted shop: ip, steam or both. A dedicated server is joined by IP only.
+	public string joinBy = "ip";
+
+	/// Who may join through Steam: friends, or only players who are invited (invited).
+	public string steamOpen = "friends";
+
+	[JsonIgnore]
+	public bool ByIp => joinBy != "steam";
+
+	[JsonIgnore]
+	public bool BySteam => joinBy != "ip";
+
+	[JsonIgnore]
+	public bool SteamInviteOnly => steamOpen == "invited";
+
 	public int maxPlayers = 4;
 
 	public int saveSlot = 1;
@@ -174,11 +189,21 @@ public sealed class ServerConfig
 		return serverConfig;
 	}
 
+	internal static string CleanJoinBy(string s)
+	{
+		return (s == "steam" || s == "both") ? s : "ip";
+	}
+
 	private void Clamp()
 	{
 		if (port < 1 || port > 65535)
 		{
 			port = 27700;
+		}
+		joinBy = CleanJoinBy(joinBy);
+		if (steamOpen != "invited")
+		{
+			steamOpen = "friends";
 		}
 		if (maxPlayers < 1)
 		{
@@ -265,6 +290,6 @@ public sealed class ServerConfig
 
 	public string Describe()
 	{
-		return "port " + port + ", name '" + name + "', " + ((password.Length > 0) ? "password set" : "no password") + ", max " + maxPlayers + " players, slot " + saveSlot + ", new run " + newRun.scenario + "/" + newRun.difficulty + (endless ? " (endless)" : "") + ", ready timeout " + readyTimeoutSeconds + " s, " + frameRate + " fps" + ((mods.Count > 0 || modsMustMatch) ? (", " + mods.Count + " Workshop mod(s) named" + (modsMustMatch ? ", players must match" : "")) : "") + ", extra customers per extra player " + extraCustomersPerPlayer.ToString("0.##", CultureInfo.InvariantCulture) + " (from " + LoadedFrom + ")";
+		return "joined by " + joinBy + (BySteam ? (" (Steam: " + steamOpen + ")") : "") + ", port " + port + ", name '" + name + "', " + ((password.Length > 0) ? "password set" : "no password") + ", max " + maxPlayers + " players, slot " + saveSlot + ", new run " + newRun.scenario + "/" + newRun.difficulty + (endless ? " (endless)" : "") + ", ready timeout " + readyTimeoutSeconds + " s, " + frameRate + " fps" + ((mods.Count > 0 || modsMustMatch) ? (", " + mods.Count + " Workshop mod(s) named" + (modsMustMatch ? ", players must match" : "")) : "") + ", extra customers per extra player " + extraCustomersPerPlayer.ToString("0.##", CultureInfo.InvariantCulture) + " (from " + LoadedFrom + ")";
 	}
 }

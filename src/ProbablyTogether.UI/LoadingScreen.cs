@@ -245,10 +245,10 @@ public static class LoadingScreen
 		{
 			return;
 		}
-		string n = (string.IsNullOrEmpty(Net.ServerName) ? Net.ServerAddress : Net.ServerName);
+		string n = (string.IsNullOrEmpty(Net.ServerName) ? Net.ServerLabel : Net.ServerName);
 		string text2 = hosting ? Lang.Trf("Starting {0}...", Kit.Name(n)) : ((starting && clientState == ClientState.Lobby) || holding || back) ? Lang.Trf("Loading {0}...", Kit.Name(n)) : clientState switch
 		{
-			ClientState.Connecting => Lang.Trf("Connecting to {0}...", Kit.Name(Net.ServerAddress)),
+			ClientState.Connecting => Lang.Trf("Connecting to {0}...", Kit.Name(Net.ServerLabel)),
 			ClientState.Handshake => Lang.Trf("Joining {0}...", Kit.Name(n)),
 			ClientState.AwaitSnapshot => Lang.Trf("Joined {0}. Getting the shop...", Kit.Name(n)),
 			_ => wasLiveThisSession ? Lang.Tr("Catching up with the shop...") : Lang.Trf("Loading {0}...", Kit.Name(n)),

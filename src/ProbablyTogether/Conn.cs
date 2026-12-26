@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -266,9 +265,9 @@ internal sealed class Conn
 
 	internal readonly bool ServerSide;
 
-	private readonly TcpClient tcp;
+	private readonly Link link;
 
-	private NetworkStream stream;
+	private Stream stream;
 
 	private readonly BlockingCollection<byte[]> outq = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>());
 
@@ -375,7 +374,7 @@ internal sealed class Conn
 	/// Host loopback connection: no socket, frames are dropped, kind-addressed sends go to HostLoop.Sys.
 	internal Conn(string loopbackName)
 	{
-		tcp = null;
+		link = null;
 		ServerSide = true;
 		limits = Wire.FromClient;
 		phase = 3;
@@ -383,22 +382,19 @@ internal sealed class Conn
 		ip = "";
 	}
 
-	internal bool IsLoopback => tcp == null;
+	internal bool IsLoopback => link == null;
 
-	internal Conn(TcpClient tcp, bool serverSide)
+	/// The player's account as Steam vouches for it; 0 over TCP.
+	internal ulong SteamId => link?.SteamId ?? 0;
+
+	internal Conn(Link link, bool serverSide)
 	{
-		this.tcp = tcp;
+		this.link = link;
 		ServerSide = serverSide;
 		limits = (serverSide ? Wire.FromClient : Wire.FromServer);
 		phase = ((!serverSide) ? 3 : 0);
-		try
-		{
-			Remote = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
-		}
-		catch
-		{
-		}
-		ip = (serverSide ? IpKey(tcp) : "");
+		Remote = link.Remote;
+		ip = (serverSide ? link.Key : "");
 	}
 
 	internal void Start()
@@ -406,28 +402,12 @@ internal sealed class Conn
 		if (ServerSide && !Admit())
 		{
 			Interlocked.Exchange(ref closed, 1);
-			try
-			{
-				tcp.Client?.Close(0);
-			}
-			catch
-			{
-			}
-			try
-			{
-				tcp.Close();
-				return;
-			}
-			catch
-			{
-				return;
-			}
+			link.Abort();
+			return;
 		}
 		try
 		{
-			tcp.NoDelay = true;
-			tcp.SendTimeout = 30000;
-			stream = tcp.GetStream();
+			stream = link.Open();
 		}
 		catch (Exception e)
 		{
@@ -603,20 +583,8 @@ internal sealed class Conn
 			Log.Warn("host: the host peer connection was closed (" + reason + ")");
 			return;
 		}
-		try
-		{
-			tcp.Client?.Shutdown(SocketShutdown.Both);
-		}
-		catch
-		{
-		}
-		try
-		{
-			tcp.Close();
-		}
-		catch
-		{
-		}
+		link.Shutdown();
+		link.Close();
 		Release();
 		Watchdog.Remove(this);
 		if (flag)
@@ -737,7 +705,7 @@ internal sealed class Conn
 				}
 				try
 				{
-					tcp.Client.Shutdown(SocketShutdown.Send);
+					link.EndSend();
 				}
 				catch
 				{
@@ -1356,31 +1324,6 @@ internal sealed class Conn
 			{
 				ips.Remove(item);
 			}
-		}
-	}
-
-	private static string IpKey(TcpClient t)
-	{
-		try
-		{
-			if (!(t.Client.RemoteEndPoint is IPEndPoint iPEndPoint))
-			{
-				return "?";
-			}
-			IPAddress iPAddress = iPEndPoint.Address;
-			if (iPAddress.IsIPv4MappedToIPv6)
-			{
-				iPAddress = iPAddress.MapToIPv4();
-			}
-			if (iPAddress.AddressFamily == AddressFamily.InterNetworkV6)
-			{
-				return BitConverter.ToString(iPAddress.GetAddressBytes(), 0, 8) + "::/64";
-			}
-			return iPAddress.ToString();
-		}
-		catch
-		{
-			return "?";
 		}
 	}
 

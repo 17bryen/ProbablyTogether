@@ -117,12 +117,14 @@ internal static class Server
 
 	internal static bool Start(ServerConfig cfg)
 	{
-		if (listening && listener != null && cfg.port == Config?.port)
+		bool bySteam = cfg.BySteam && !Args.Server;
+		bool byIp = cfg.ByIp || !bySteam;
+		if (listening && bySteam == SteamHub.Listening && byIp == (listener != null) && (!byIp || cfg.port == Config?.port))
 		{
 			// Back in the lobby with the shop's players still connected: the same listener goes on.
 			Config = cfg;
 			UpdateStatus();
-			Log.Info("server: still listening on TCP " + cfg.port + " (" + LobbyCount() + " player(s) connected)");
+			Log.Info("server: still listening" + (byIp ? (" on TCP " + cfg.port) : " through Steam") + " (" + LobbyCount() + " player(s) connected)");
 			return true;
 		}
 		Config = cfg;
@@ -131,6 +133,18 @@ internal static class Server
 		keyPassword = "";
 		PasswordKey();
 		UpdateStatus();
+		StopListening();
+		listener = null;
+		SteamHub.Listening = bySteam;
+		if (bySteam)
+		{
+			Log.Info("server: listening through Steam (" + cfg.steamOpen + ")");
+		}
+		if (!byIp)
+		{
+			listening = true;
+			return true;
+		}
 		try
 		{
 			// --br-loopback (the test rig): this PC only, so Windows asks nothing about the firewall.
@@ -153,6 +167,7 @@ internal static class Server
 			catch
 			{
 			}
+			SteamHub.Listening = false;
 			Log.Error("server: could not listen on TCP " + cfg.port);
 			Log.Error("server: the game port " + cfg.port + " is not usable (" + Conn.Short(e) + "); another program may hold it; quitting");
 			return false;
@@ -161,16 +176,17 @@ internal static class Server
 
 	private static void AcceptLoop()
 	{
-		while (listening)
+		TcpListener own = listener;
+		while (listening && own != null && own == listener)
 		{
 			TcpClient tcpClient;
 			try
 			{
-				tcpClient = listener.AcceptTcpClient();
+				tcpClient = own.AcceptTcpClient();
 			}
 			catch (Exception e)
 			{
-				if (listening)
+				if (listening && own == listener)
 				{
 					Log.Warn("server: accept failed: " + Conn.Short(e));
 				}
@@ -179,7 +195,7 @@ internal static class Server
 			}
 			try
 			{
-				new Conn(tcpClient, serverSide: true).Start();
+				new Conn(new TcpLink(tcpClient, serverSide: true), serverSide: true).Start();
 			}
 			catch (Exception e2)
 			{
@@ -220,6 +236,7 @@ internal static class Server
 	internal static void StopListening()
 	{
 		listening = false;
+		SteamHub.Listening = false;
 		try
 		{
 			listener?.Stop();
@@ -252,10 +269,16 @@ internal static class Server
 			name = Config.name,
 			nonce = peer.Nonce,
 			salt = salt,
-			passworded = (Config.password.Length > 0),
+			passworded = NeedsPassword(c),
 			players = PlayerCount,
 			maxPlayers = Config.maxPlayers
 		});
+	}
+
+	/// The password is for players who join by IP; Steam's lobby decides for the others.
+	private static bool NeedsPassword(Conn c)
+	{
+		return Config.password.Length > 0 && c.SteamId == 0L;
 	}
 
 	internal static void OnClosed(Conn c, string why)
@@ -438,6 +461,10 @@ internal static class Server
 
 	private static void Hello(Peer p, MsgHello h)
 	{
+		if (h != null && p.Conn.SteamId != 0L)
+		{
+			h.steamId = p.Conn.SteamId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		}
 		if (h == null)
 		{
 			Refuse(p, "protocol", "Bad join request.");
@@ -454,7 +481,7 @@ internal static class Server
 		{
 			Refuse(p, "game", "Game version mismatch: the server runs Probably Stolen " + Application.version + ", you run " + Text.Clip(h.game ?? "?", 40) + ". Update the game (or ask the owner to update the server).");
 		}
-		else if (Config.password.Length > 0 && !Auth.Matches(PasswordKey(), p.Nonce, h.auth))
+		else if (NeedsPassword(p.Conn) && !Auth.Matches(PasswordKey(), p.Nonce, h.auth))
 		{
 			Refuse(p, "password", "Wrong password.");
 		}

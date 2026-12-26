@@ -199,10 +199,12 @@ internal static class Core
 			Server.Stopping = true;
 			Server.Goodbye(why);
 			Server.StopListening();
+			SteamHub.LetGo(300);
 		}
 		else if (Client.Connected)
 		{
 			Client.Disconnect(why);
+			SteamHub.LetGo(300);
 		}
 	}
 }

@@ -159,6 +159,8 @@ public static class Net
 
 	public static string ServerAddress => Client.Address;
 
+	internal static string ServerLabel => Client.Label;
+
 	public static int MaxPlayers
 	{
 		get

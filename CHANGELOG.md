@@ -2,6 +2,14 @@
 
 All changes to Probably Together.
 
+## Unreleased
+
+### Added
+- Joining through Steam: friends join a hosted shop with Join Game or an invite from Steam's friends list, with no port to
+  forward and no address to type. The host's setup screen picks Steam, IP address or both; Steam can be open to friends
+  or invite only, and the password is for players who join by IP. "Invite friends" in the lobby and on the Esc menu opens
+  Steam's friends list. An invite accepted while the game is closed starts it and joins; in another shop it asks first.
+
 ## 0.11.0 - 2026-12-26
 
 Protocol 23. Every player needs it, on game version 1.0.2.
