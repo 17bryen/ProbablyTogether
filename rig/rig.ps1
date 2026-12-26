@@ -50,6 +50,9 @@ function Start-Copy([string[]]$GameArgs, [switch]$Window) {
   if (-not (Test-Path (Join-Path (Get-GameDir $rig) 'Probably Stolen.exe'))) { Sync-GameCopy $rig }
   $dir = Sync-SlotCopy $rig $slot
   $exe = Join-Path $dir 'Probably Stolen.exe'
+  # The game's developer tools are on only with dev.txt beside the exe: only for a test that sets RIG_DEV_TOOLS.
+  $devTxt = Join-Path $dir 'dev.txt'
+  if ($env:RIG_DEV_TOOLS) { if (-not (Test-Path $devTxt)) { Set-Content $devTxt '' } } elseif (Test-Path $devTxt) { Remove-Item $devTxt -Force }
   $settings = Get-SlotSettings $slot
   # The approval, the mod enabled and the game's mod warning accepted. A settings file the game had to start afresh
   # (it keeps an unreadable one aside) has lost them: it is made again from the rig's own.
