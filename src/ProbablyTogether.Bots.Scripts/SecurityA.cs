@@ -153,6 +153,21 @@ public sealed class SecurityA : SecurityClientScript
 		SameAll("cc", "sec.stolen", "sec.rep", "sec.inspLoss", "cash", "sec.fp", "sec.part");
 		SameSoft("cc", "sec.items");
 		HandOver("cc");
+		// An inspector who finds stolen goods on arrival skips his own last line for the plain one (no bribe offer):
+		// the stolen items the cc inspector left on the counter go back to the shelves before the next inspector.
+		Do("cc-take-back", delegate
+		{
+			List<GameItem> list = SecurityProbes.OnCounter();
+			Vars["tq"] = BotScript.Str(ItemsMove.AppliedCount);
+			Vars["tn"] = BotScript.Str(list.Count);
+			foreach (GameItem item in list)
+			{
+				ItemsMove.QuickMove(item, (GraphNodeStorage)(object)EmporiumEntry.Instance.invElement, all: true, -1, "bot");
+			}
+			return "items.quickMove of " + list.Count + " item(s) from the counter to the shelves: " + SecurityClientScript.Mine("sec.stolen");
+		});
+		WaitFor("cc-taken-back", 15f, () => ItemsMove.AppliedCount >= SecurityClientScript.N(Vars["tq"]) + SecurityClientScript.N(Vars["tn"]) && SecurityClientScript.Mine("sec.onCounter") == "0", () => "on the counter " + SecurityClientScript.Mine("sec.onCounter") + ", stolen " + SecurityClientScript.Mine("sec.stolen") + ", reject " + (ItemsMove.LastReject?.why ?? "-"));
+		WaitServer("cc-server-counter-clean", 15f, (IReadOnlyDictionary<string, string> v) => v.TryGetValue("sec.onCounter", out var value) && value == "0", "sec.onCounter", "sec.stolen");
 		Do("insp-before", delegate
 		{
 			Vars["c0"] = SecurityClientScript.Mine("sec.contraband");
@@ -182,6 +197,7 @@ public sealed class SecurityA : SecurityClientScript
 			Vars["b0"] = SecurityClientScript.Mine("sec.bribe");
 			return "bribe tracker " + Vars["b0"] + ", contraband " + SecurityClientScript.Mine("sec.contraband");
 		});
+		WaitServer("bribe-counter-clean", 15f, (IReadOnlyDictionary<string, string> v) => v.TryGetValue("sec.onCounter", out var value) && value == "0", "sec.onCounter", "sec.stolen", "sec.contraband");
 		Call("bribe", "securityInspector");
 		Pace("bribe-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", Bribe);
 		Check("bribe-paid", () => SecurityClientScript.N("sec.bribe") > SecurityClientScript.N(Vars["b0"]) && SecurityClientScript.N("cash") < 900, () => "bribe tracker " + Vars["b0"] + " -> " + SecurityClientScript.Mine("sec.bribe") + ", cash 900 -> " + SecurityClientScript.Mine("cash"));
@@ -390,8 +406,21 @@ public sealed class SecurityA : SecurityClientScript
 		float last = 0f;
 		int requests = 0;
 		List<string> chosen = new List<string>();
+		string missing = null;
+		int ask = -1;
 		BotStep botStep = Step(name, timeout, delegate(BotStep st)
 		{
+			if (missing != null)
+			{
+				// Fails with the server's side of the same line next to this copy's.
+				Dictionary<string, string> reply = BotProbes.TakeReply(ask);
+				if (reply == null)
+				{
+					return StepStatus.Running;
+				}
+				st.Detail = missing + "; server " + BotProbes.Format(reply, "sec.line", "sec.choices", "sec.bribeAsk") + ", here bribe/cash/multiplier " + SecurityClientScript.Mine("sec.bribeAsk");
+				return StepStatus.Fail;
+			}
 			if (done())
 			{
 				st.Detail = "after " + st.Elapsed.ToString("F1", CultureInfo.InvariantCulture) + " s, " + requests + " request(s)" + ((chosen.Count > 0) ? (", chose " + string.Join(" ", chosen)) : "");
@@ -421,8 +450,9 @@ public sealed class SecurityA : SecurityClientScript
 				int num = ((choose != null) ? choose(current) : (-1));
 				if (num < 0 || num >= current.choices.Count)
 				{
-					st.Detail = ((choose == null) ? "a choice line this step has no answer for" : "the choice this step wants is not offered") + ": '" + (current.plainText ?? "") + "' offers " + Choices(current);
-					return StepStatus.Fail;
+					missing = ((choose == null) ? "a choice line this step has no answer for" : "the choice this step wants is not offered") + ": '" + (current.plainText ?? "") + "' offers " + Choices(current);
+					ask = BotProbes.AskServer();
+					return StepStatus.Running;
 				}
 				if (DialogueSync.RequestChoose("counter", num))
 				{

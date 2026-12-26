@@ -96,6 +96,9 @@ public abstract class SecurityClientScript : BotScript
 		return WaitServer(name, timeout, (IReadOnlyDictionary<string, string> v) => v.TryGetValue("secbot.phase", out value) && int.TryParse(value, out result) && result >= n, "secbot.phase", "sec.lock", "sec.cust");
 	}
 
+	/// Resyncs this bot asked for on purpose; any other one means this copy differed from the server.
+	protected int AskedByBot;
+
 	private List<string> sampleKeys = new List<string>();
 
 	private Dictionary<string, string> sampleMine;
@@ -158,7 +161,7 @@ public abstract class SecurityClientScript : BotScript
 		{
 			Same(prefix + "-" + text.Replace("sec.", "").Replace("story.hash", "story"), text, mine, theirs);
 		}
-		Check(prefix + "-no-desync", () => Digest.ReloadsAsked == 0, () => "reloads asked for a digest mismatch: " + Digest.ReloadsAsked);
+		Check(prefix + "-no-desync", () => Digest.ReloadsAsked == 0 && Snapshot.AskCount == AskedByBot, () => "reloads asked for a digest mismatch " + Digest.ReloadsAsked + ", resyncs asked " + Snapshot.AskCount + " (by this bot " + AskedByBot + ")");
 	}
 
 	/// Compares more keys of the sample the SameAll before it took; a difference here does not stop the run.

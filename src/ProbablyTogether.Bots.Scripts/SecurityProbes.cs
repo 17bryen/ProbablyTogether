@@ -68,11 +68,19 @@ public sealed class SecurityProbes : BotProbeSet
 		BotProbes.Add("sec.inspLoss", () => PS((PlayerStore p) => p.lastInspectionLossDay + "/" + p.lastInspectionLossValue));
 		BotProbes.Add("sec.eleanor", () => PS((PlayerStore p) => (p.storeClientData == null || !p.storeClientData.eleanorArrested) ? "0" : "1"));
 		BotProbes.Add("sec.crate", () => CrateText());
+		// Stolen or contraband items an arriving inspector checks first (counters and display case).
+		BotProbes.Add("sec.onCounter", () => (!Game.ShopLoaded) ? "" : BotProbeSet.Str(OnCounter().Count));
 		BotProbes.Add("sec.dlg", delegate
 		{
 			string text = DialogueSync.CurrentFp("counter");
 			return string.IsNullOrEmpty(text) ? "none" : text;
 		});
+		BotProbes.Add("sec.choices", delegate
+		{
+			Dialogue current = DialogueSystem.Counter.Current;
+			return (current == null) ? "none" : string.Join("|", current.choices.Select(((GameItem, Dialogue, Action) c) => c.Item1?.name ?? c.Item2?.plainText ?? "?"));
+		});
+		BotProbes.Add("sec.bribeAsk", () => PS((PlayerStore p) => ContrabandHelper.GetBribeAmount() + "/" + p.playerCash + "/" + BotProbeSet.Str(Difficulty.Rules?.inspectorBribeMultiplier)));
 		BotProbes.Add("sec.line", delegate
 		{
 			Dialogue current = DialogueSystem.Counter.Current;
@@ -158,6 +166,15 @@ public sealed class SecurityProbes : BotProbeSet
 			return AllItems().Count((GameItem it) => it.IsTag(tag));
 		}
 		return GraphUtils.FindAllChildrenType<GameItem>((GraphNodeStorage)(object)EmporiumEntry.Instance.hiddenElement, (Func<GameItem, bool>)null, (Func<GameItem, bool>)null).Count((GameItem it) => it != null && it.IsTag(tag));
+	}
+
+	internal static List<GameItem> OnCounter()
+	{
+		EmporiumEntry e = EmporiumEntry.Instance;
+		return (from it in AllItems()
+			where (it.IsTag("STOLEN_TAG") || it.IsTag("CONTRABAND_ITEM_TAG")) && ((object)it.parentInventory == e.frontInvinvElement || (object)it.parentInventory == e.backInvinvElement || (object)it.parentInventory == e.showcaseElement)
+			orderby it.uniqueId
+			select it).ToList();
 	}
 
 	internal static string StolenText()

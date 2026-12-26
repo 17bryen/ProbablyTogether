@@ -133,7 +133,9 @@ public sealed class SecurityB : SecurityClientScript
 				Vars["loads"] = SecurityClientScript.Mine("sec.loads");
 				Vars["quiet"] = (ReplayQuietEffectsPatch.Skipped + QuietAudioCallSites.ReplaySkipped).ToString();
 				Vars["instant"] = ShotReplayInstantPatch.Instant.ToString();
+				int asks = Snapshot.AskCount;
 				Snapshot.RequestResync();
+				AskedByBot += Snapshot.AskCount - asks;
 				return "asked (loads so far " + Vars["loads"] + ")";
 			});
 			WaitFor("reloaded", 150f, () => SecurityClientScript.N("sec.loads") > SecurityClientScript.N(Vars["loads"]) && Steady(), () => "loads " + SecurityClientScript.Mine("sec.loads") + ", state " + Net.ClientState + ", replaying " + DayLog.Replaying);
