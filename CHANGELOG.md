@@ -2,9 +2,9 @@
 
 All changes to Probably Together.
 
-## Unreleased
+## 0.11.0 - 2026-12-26
 
-Protocol 23. Every player needs it.
+Protocol 23. Every player needs it, on game version 1.0.2.
 
 ### Added
 - Game 1.0.2.2's saves during the day work in a shared shop: the host's game saves the open shop only while every player
@@ -98,6 +98,8 @@ Protocol 23. Every player needs it.
   they are offered like any seller's; what is not bought comes back the next day, for a cut of 15% (at least 50).
 - The co-op player list shows in Rival Shops too, with each player's status and a view-only look at their display case.
   It can be dragged anywhere, and the bedtime timer and ready button now sit inside it instead of in a bar of their own.
+- The co-op player list has a background slider (Options > Co-op player list > Panel background) and a -/+ button that
+  collapses it to the server name and player count. Each player's choice is remembered.
 - Getting ready for the night goes through the sleeping bag menu in co-op and Rival Shops: End the night readies you, and
   closing the menu takes it back.
 - Hosting, joining and continuing a multiplayer shop show the game's own fade to black, as loading a save does.
@@ -118,6 +120,7 @@ Protocol 23. Every player needs it.
 - A calendar showing rent due in negative days is corrected when the shop loads.
 - A player's own leave no longer shows a disconnect notice, and players go to the menu when the host leaves, as in co-op.
 - A join or resync after a save made during the day no longer deletes the host's latest save.
+- The game can approve a new mod while Probably Together is running.
 
 ## 0.10.4 - 2026-12-17
 
