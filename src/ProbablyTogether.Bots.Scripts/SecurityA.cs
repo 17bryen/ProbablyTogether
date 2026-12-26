@@ -12,10 +12,6 @@ public sealed class SecurityA : SecurityClientScript
 {
 	private int phase;
 
-	private Dialogue choiceLine;
-
-	private float choiceSince;
-
 	public override string Name => "security-a";
 
 	private void HandOver(string tag, float timeout = 200f)
@@ -149,11 +145,10 @@ public sealed class SecurityA : SecurityClientScript
 				return "items.quickMove of uid " + val.uniqueId + " (heat " + StolenHelper.GetFoundChance(val) + ") onto the front counter: request " + num2;
 			});
 			WaitFor(t + "-applied", 15f, () => ItemsMove.AppliedCount > SecurityClientScript.N(Vars[t + "q"]) && NewStolen().Count((GameItem x) => (object)x.parentInventory == EmporiumEntry.Instance.frontInvinvElement) >= k + 1, () => "applied " + ItemsMove.AppliedCount + ", stolen " + SecurityClientScript.Mine("sec.stolen") + ", reject " + (ItemsMove.LastReject?.why ?? "-"));
-			Delay(t + "-settle", 1f);
 			Do(t + "-outcome", () => "stolen " + SecurityClientScript.Mine("sec.stolen") + ", dismissable " + SecurityClientScript.Mine("sec.dismissable") + ", dialogue " + SecurityClientScript.Mine("sec.dlg") + " '" + SecurityClientScript.Mine("sec.line") + "'");
 			SameAll(t, "sec.stolen", "sec.dismissable", "sec.items");
 		}
-		Pace("cc-inspection", 150f, () => SecurityClientScript.Mine("sec.visit") == "", 120f);
+		Pace("cc-inspection", 150f, () => SecurityClientScript.Mine("sec.visit") == "", Accept);
 		Settle("cc");
 		SameAll("cc", "sec.stolen", "sec.rep", "sec.inspLoss", "cash", "sec.fp", "sec.part");
 		SameSoft("cc", "sec.items");
@@ -174,7 +169,7 @@ public sealed class SecurityA : SecurityClientScript
 			Vars["h1"] = SecurityClientScript.Mine("sec.hidden");
 			return "contraband " + Vars["c1"] + ", hidden " + Vars["h1"];
 		});
-		Pace("insp-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", 120f);
+		Pace("insp-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", Accept);
 		Check("insp-seized", () => SecurityClientScript.N("sec.contraband") < SecurityClientScript.N(Vars["c1"]) && SecurityClientScript.N("sec.hidden") == SecurityClientScript.N(Vars["h1"]), () => "contraband " + Vars["c1"] + " -> " + SecurityClientScript.Mine("sec.contraband") + ", hidden " + Vars["h1"] + " -> " + SecurityClientScript.Mine("sec.hidden") + " (poster down: kept), loss " + SecurityClientScript.Mine("sec.inspLoss"));
 		Settle("insp");
 		SameAll("insp", "sec.contraband", "sec.hidden", "sec.rep", "sec.inspLoss", "cash", "sec.fp", "sec.part");
@@ -188,7 +183,7 @@ public sealed class SecurityA : SecurityClientScript
 			return "bribe tracker " + Vars["b0"] + ", contraband " + SecurityClientScript.Mine("sec.contraband");
 		});
 		Call("bribe", "securityInspector");
-		Pace("bribe-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", 120f, (Dialogue d) => (d.choices.Count >= 2) ? 1 : 0);
+		Pace("bribe-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", Bribe);
 		Check("bribe-paid", () => SecurityClientScript.N("sec.bribe") > SecurityClientScript.N(Vars["b0"]) && SecurityClientScript.N("cash") < 900, () => "bribe tracker " + Vars["b0"] + " -> " + SecurityClientScript.Mine("sec.bribe") + ", cash 900 -> " + SecurityClientScript.Mine("cash"));
 		Settle("bribe");
 		SameAll("bribe", "cash", "sec.bribe", "sec.contraband", "sec.rep", "sec.fp", "sec.part");
@@ -198,7 +193,7 @@ public sealed class SecurityA : SecurityClientScript
 		Cmd("fine-spawn", "spawn", "main", 3);
 		WaitFor("fine-ready", 15f, () => SecurityClientScript.Mine("cash") == "3000", () => "cash " + SecurityClientScript.Mine("cash"));
 		Call("fine", "securityInspector");
-		Pace("fine-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", 120f);
+		Pace("fine-dialogue", 150f, () => SecurityClientScript.Mine("sec.visit") == "", Accept);
 		Check("fine-paid", () => SecurityClientScript.N("cash") < 3000, () => "cash 3000 -> " + SecurityClientScript.Mine("cash") + ", contraband " + SecurityClientScript.Mine("sec.contraband") + ", rep " + SecurityClientScript.Mine("sec.rep"));
 		Settle("fine");
 		SameAll("fine", "cash", "sec.contraband", "sec.rep", "sec.inspLoss", "sec.fp", "sec.part");
@@ -231,7 +226,7 @@ public sealed class SecurityA : SecurityClientScript
 		Cmd("end-spawn", "spawn", "main", 4);
 		WaitFor("end-spawned", 15f, () => SecurityClientScript.N("sec.contraband") > 0, () => "contraband " + SecurityClientScript.Mine("sec.contraband"));
 		Call("end", "securityInspector");
-		Pace("end-dialogue", 150f, () => SecurityClientScript.Mine("sec.ended") != "0", 140f);
+		Pace("end-dialogue", 150f, () => SecurityClientScript.Mine("sec.ended") != "0", Accept);
 		WaitFor("end-arrest", 20f, () => SecurityClientScript.Mine("sec.ended") == "1:arrest", () => "ended " + SecurityClientScript.Mine("sec.ended") + ", shown " + DayNightRun.LastShown);
 		WaitServer("end-server", 20f, (IReadOnlyDictionary<string, string> v) => v.TryGetValue("sec.ended", out var value) && value == "1:arrest", "sec.ended");
 		Do("end-report-after", delegate
@@ -267,26 +262,52 @@ public sealed class SecurityA : SecurityClientScript
 			select it).LastOrDefault();
 	}
 
+	/// Waits until the server's counter is free: nobody there, nobody walking in or out (the bell is unlocked), no officers.
+	/// A customer the game sent in on its own is sent home once, when it reaches the counter.
 	private void ClearCounter(string tag)
 	{
-		float sent = -100f;
+		int id = -1;
+		string cleared = "";
+		Dictionary<string, string> last = null;
 		Step(tag + "-counter-clear", 60f, delegate(BotStep st)
 		{
-			if (SecurityClientScript.Mine("sec.visit") == "" && SecurityClientScript.Mine("sec.officers") == "0")
+			if (id < 0)
 			{
-				st.Detail = "nobody at the counter after " + st.Elapsed.ToString("F1", CultureInfo.InvariantCulture) + " s";
+				id = BotProbes.AskServer();
+				return StepStatus.Running;
+			}
+			Dictionary<string, string> dictionary = BotProbes.TakeReply(id);
+			if (dictionary == null)
+			{
+				return StepStatus.Running;
+			}
+			id = -1;
+			last = dictionary;
+			string visit = Of(dictionary, "sec.visit");
+			if (visit == "" && Of(dictionary, "sec.bell") == "0" && Of(dictionary, "sec.officers") == "0" && SecurityClientScript.Mine("sec.visit") == "" && SecurityClientScript.Mine("sec.officers") == "0")
+			{
+				st.Detail = "nobody at the counter or walking after " + st.Elapsed.ToString("F1", CultureInfo.InvariantCulture) + " s" + ((cleared != "") ? (" (sent visit " + cleared + " home)") : "");
 				return StepStatus.Pass;
 			}
-			if (SecurityClientScript.Mine("sec.arrived") == "1" && Time.realtimeSinceStartup - sent > 10f)
+			if (visit != "" && visit != cleared && Of(dictionary, "sec.arrived") == "1")
 			{
-				sent = Time.realtimeSinceStartup;
+				cleared = visit;
 				Net.ToServer("bot.sec", new SecBotCmd
 				{
 					cmd = "clear"
 				});
 			}
 			return StepStatus.Running;
-		}).TimeoutDetail = () => "cust " + SecurityClientScript.Mine("sec.cust") + ", officers " + SecurityClientScript.Mine("sec.officers");
+		}).TimeoutDetail = () => "server " + ((last == null) ? "never answered" : BotProbes.Format(last, "sec.visit", "sec.cust", "sec.bell", "sec.officers", "sec.arrived")) + "; here cust " + SecurityClientScript.Mine("sec.cust") + ", officers " + SecurityClientScript.Mine("sec.officers");
+	}
+
+	private static string Of(Dictionary<string, string> v, string key)
+	{
+		if (!v.TryGetValue(key, out var value))
+		{
+			return null;
+		}
+		return value;
 	}
 
 	private void Call(string tag, string id)
@@ -302,13 +323,12 @@ public sealed class SecurityA : SecurityClientScript
 		});
 		WaitFor(tag + "-called", 20f, () => SecurityClientScript.Mine("sec.cust") == id && SecurityClientScript.Mine("sec.lock") == BotScript.Str(Net.LocalPlayer), () => "cust " + SecurityClientScript.Mine("sec.cust") + ", counter " + SecurityClientScript.Mine("sec.lock"));
 		WaitFor(tag + "-arrived", 30f, () => SecurityClientScript.Mine("sec.arrived") == "1", () => "arrived " + SecurityClientScript.Mine("sec.arrived"));
-		Delay(tag + "-walk", 1.5f);
+		WaitFor(tag + "-talking", 30f, () => DialogueSystem.Counter.Current != null, () => "dialogue " + SecurityClientScript.Mine("sec.dlg"));
 	}
 
 	private void Settle(string tag)
 	{
 		WaitIdle(tag + "-idle", 40f);
-		Delay(tag + "-settle", 2f);
 	}
 
 	private void Shootout(string id, string tag)
@@ -330,32 +350,54 @@ public sealed class SecurityA : SecurityClientScript
 		WaitFor(tag + "-officer-arrived", 30f, () => Security.ClientOfficersHere, () => "officers " + SecurityClientScript.Mine("sec.officers"));
 		Pace(tag + "-over", 120f, () => SecurityClientScript.Mine("sec.visit") == "" && SecurityClientScript.Mine("sec.shot") == "0");
 		WaitIdle(tag + "-idle", 40f);
-		Delay(tag + "-settle", 3f);
 		SameAll(tag, "sec.aug", "cash", "sec.slips", "sec.rep", "sec.crimes", "sec.fp", "sec.part", "sec.shot", "sec.shootout");
 		SameSoft(tag, "sec.items");
 	}
 
-	private BotStep Pace(string name, float timeout, Func<bool> done, float clearAfter = -1f, Func<Dialogue, int> choose = null)
+	/// The inspector's "accept the inspection" choice.
+	private static int Accept(Dialogue d)
+	{
+		return ChoiceNamed(d, LocHelper.GetLocalizedDialogue("sec_inspection_accept_label"));
+	}
+
+	/// The shady inspector's bribe choice, for the amount the game asks today.
+	private static int Bribe(Dialogue d)
+	{
+		return ChoiceNamed(d, LocHelper.GetLocalizedDialogue("sec_inspection_bribe_label", ContrabandHelper.GetBribeAmount()));
+	}
+
+	private static int ChoiceNamed(Dialogue d, string label)
+	{
+		for (int i = 0; i < d.choices.Count; i++)
+		{
+			if (d.choices[i].Item1?.name == label)
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	private static string Choices(Dialogue d)
+	{
+		return string.Join(" | ", d.choices.Select(((GameItem, Dialogue, Action) c, int i) => i + ":'" + (c.Item1?.name ?? c.Item2?.plainText ?? "?") + "'"));
+	}
+
+	/// Moves the counter conversation on as this player until done() holds. A line with choices takes the one choose() names;
+	/// a choice line it has no answer for, or whose answer is missing, fails the step.
+	private BotStep Pace(string name, float timeout, Func<bool> done, Func<Dialogue, int> choose = null)
 	{
 		float last = 0f;
 		int requests = 0;
-		bool cleared = false;
 		List<string> chosen = new List<string>();
 		BotStep botStep = Step(name, timeout, delegate(BotStep st)
 		{
 			if (done())
 			{
-				st.Detail = "after " + st.Elapsed.ToString("F1", CultureInfo.InvariantCulture) + " s, " + requests + " request(s)" + ((chosen.Count > 0) ? (", chose " + string.Join(" ", chosen)) : "") + (cleared ? " (ended by the bot's timer dismiss)" : "");
+				st.Detail = "after " + st.Elapsed.ToString("F1", CultureInfo.InvariantCulture) + " s, " + requests + " request(s)" + ((chosen.Count > 0) ? (", chose " + string.Join(" ", chosen)) : "");
 				return StepStatus.Pass;
 			}
-			if (!cleared && clearAfter > 0f && st.Elapsed > clearAfter)
-			{
-				cleared = true;
-				Net.ToServer("bot.sec", new SecBotCmd
-				{
-					cmd = "clear"
-				});
-			}
+			// A poll rate, not a wait for anything: the server refuses a request for a line it has moved past.
 			if (Time.realtimeSinceStartup - last < 0.8f)
 			{
 				return StepStatus.Running;
@@ -363,7 +405,7 @@ public sealed class SecurityA : SecurityClientScript
 			last = Time.realtimeSinceStartup;
 			CounterChannel counter = DialogueSystem.Counter;
 			Dialogue current = counter.Current;
-			if (current == null)
+			if (current == null || !Steady())
 			{
 				return StepStatus.Running;
 			}
@@ -374,22 +416,13 @@ public sealed class SecurityA : SecurityClientScript
 					requests++;
 				}
 			}
-			else if (current.choices.Count > 0)
+			else if (counter.IsChoiceNow)
 			{
-				if (current != choiceLine)
-				{
-					choiceLine = current;
-					choiceSince = Time.realtimeSinceStartup;
-					return StepStatus.Running;
-				}
-				if (Time.realtimeSinceStartup - choiceSince < 1.5f)
-				{
-					return StepStatus.Running;
-				}
-				int num = ((choose != null) ? choose(current) : 0);
+				int num = ((choose != null) ? choose(current) : (-1));
 				if (num < 0 || num >= current.choices.Count)
 				{
-					num = 0;
+					st.Detail = ((choose == null) ? "a choice line this step has no answer for" : "the choice this step wants is not offered") + ": '" + (current.plainText ?? "") + "' offers " + Choices(current);
+					return StepStatus.Fail;
 				}
 				if (DialogueSync.RequestChoose("counter", num))
 				{
@@ -403,7 +436,7 @@ public sealed class SecurityA : SecurityClientScript
 			}
 			return StepStatus.Running;
 		});
-		botStep.TimeoutDetail = () => "cust=" + SecurityClientScript.Mine("sec.cust") + " officers=" + SecurityClientScript.Mine("sec.officers") + " arresting=" + SecurityClientScript.Mine("sec.arresting") + " shot=" + SecurityClientScript.Mine("sec.shot") + " dialogue=" + SecurityClientScript.Mine("sec.dlg") + " requests=" + requests + " refused '" + DialogueSync.LastRefused + "'";
+		botStep.TimeoutDetail = () => "cust=" + SecurityClientScript.Mine("sec.cust") + " officers=" + SecurityClientScript.Mine("sec.officers") + " arresting=" + SecurityClientScript.Mine("sec.arresting") + " shot=" + SecurityClientScript.Mine("sec.shot") + " dialogue=" + SecurityClientScript.Mine("sec.dlg") + " requests=" + requests + " refused '" + DialogueSync.LastRefused + "'" + ((DialogueSystem.Counter.Current == null) ? "" : (" line '" + DialogueSystem.Counter.Current.plainText + "' offers " + Choices(DialogueSystem.Counter.Current)));
 		return botStep;
 	}
 }

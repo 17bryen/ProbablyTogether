@@ -21,7 +21,6 @@ public sealed class SecurityB : SecurityClientScript
 	private void AfterIdle(string tag, params string[] probes)
 	{
 		WaitIdle(tag + "-idle", 60f);
-		Delay(tag + "-settle", 2f);
 		SameAll(tag, probes);
 		SameSoft(tag, "sec.items");
 	}
@@ -66,7 +65,7 @@ public sealed class SecurityB : SecurityClientScript
 				return "sent sec.report while the counter is held by player " + SecurityClientScript.Mine("sec.lock");
 			});
 			WaitFor("refused", 10f, () => Security.RefusalCount > SecurityClientScript.N(Vars["r0"]), () => "refusal '" + Security.LastRefusal + "' (" + Security.RefusalCount + ")");
-			Delay("refused-settle", 1.5f);
+			// The refusal is the server's whole answer: anything it did would have reached this copy first.
 			Check("nothing-happened", () => SecurityClientScript.Mine("sec.arresting") == "0" && SecurityClientScript.Mine("sec.wrongful") == Vars["w1"], () => "arresting " + SecurityClientScript.Mine("sec.arresting") + ", wrongful " + SecurityClientScript.Mine("sec.wrongful"));
 		});
 		Compare("wanted", delegate
@@ -137,8 +136,7 @@ public sealed class SecurityB : SecurityClientScript
 				Snapshot.RequestResync();
 				return "asked (loads so far " + Vars["loads"] + ")";
 			});
-			WaitFor("reloaded", 150f, () => SecurityClientScript.N("sec.loads") > SecurityClientScript.N(Vars["loads"]) && Net.IsLive && BotProbes.InShop, () => "loads " + SecurityClientScript.Mine("sec.loads") + ", state " + Net.ClientState);
-			Delay("replay-settle", 8f);
+			WaitFor("reloaded", 150f, () => SecurityClientScript.N("sec.loads") > SecurityClientScript.N(Vars["loads"]) && Steady(), () => "loads " + SecurityClientScript.Mine("sec.loads") + ", state " + Net.ClientState + ", replaying " + DayLog.Replaying);
 			SameAll("replayed", "sec.wrongful", "sec.wanted8", "sec.contraband", "sec.hidden", "sec.inspLoss", "sec.poster", "sec.unlocked", "sec.counter", "sec.arresting", "sec.shot", "sec.shootout", "sec.body", "sec.fp", "sec.part", "cash", "sec.rep", "sec.slips", "sec.aug", "sec.crimes", "sec.bribe", "sec.eleanor", "sec.crate", "sec.stolen");
 			SameSoft("replayed", "sec.items");
 			// Replayed shots end at once, the bodies go with their officers, and the replay is silent.

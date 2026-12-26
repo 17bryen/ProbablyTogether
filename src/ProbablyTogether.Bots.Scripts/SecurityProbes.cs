@@ -37,6 +37,8 @@ public sealed class SecurityProbes : BotProbeSet
 			return (text.Length <= 0) ? "nobody" : text;
 		});
 		BotProbes.Add("sec.arrived", () => PS((PlayerStore p) => (p.currentClientInstance == null || !p.isClientArrived) ? "0" : "1"));
+		// Customers still walking in or out: the bell stays locked until they are done.
+		BotProbes.Add("sec.bell", () => PS((PlayerStore p) => BotProbeSet.Str(p.lockNextBellFlag)));
 		BotProbes.Add("sec.dismissable", () => PS((PlayerStore p) => (p.currentClientInstance != null) ? ((!p.currentClientInstance.GetClientBlueprint().dismissable) ? "0" : "1") : "-"));
 		BotProbes.Add("sec.fp", () => (!Game.ShopLoaded) ? "" : SecurityState.Capture().fp);
 		BotProbes.Add("sec.part", () => Security.DigestPart());

@@ -16,8 +16,13 @@ public abstract class SecurityClientScript : BotScript
 	protected void Joined()
 	{
 		WaitFor("joined", 180f, () => Net.IsClient && Net.LocalPlayer > 0, () => "player " + Net.LocalPlayer);
-		WaitFor("live", 240f, () => Net.IsLive && BotProbes.InShop, () => "scene " + BotProbes.Scene + ", state " + Net.ClientState);
-		Delay("settle", 3f);
+		WaitFor("live", 240f, () => Steady(), () => "scene " + BotProbes.Scene + ", state " + Net.ClientState + ", replaying " + DayLog.Replaying);
+	}
+
+	/// This copy's shop is up and not reloading or replaying: its probes show the shop, not a load in progress.
+	protected static bool Steady()
+	{
+		return Net.IsLive && BotProbes.InShop && Game.ShopLoaded && !Snapshot.IsLoading && !DayLog.Replaying;
 	}
 
 	protected BotStep Cmd(string name, string cmd, string arg = "", int n = 0)
@@ -91,21 +96,95 @@ public abstract class SecurityClientScript : BotScript
 		return WaitServer(name, timeout, (IReadOnlyDictionary<string, string> v) => v.TryGetValue("secbot.phase", out value) && int.TryParse(value, out result) && result >= n, "secbot.phase", "sec.lock", "sec.cust");
 	}
 
+	private List<string> sampleKeys = new List<string>();
+
+	private Dictionary<string, string> sampleMine;
+
+	private Dictionary<string, string> sampleTheirs;
+
+	/// Samples the server and this copy at one moment of the server's message stream, taken only while this shop is steady.
+	/// A reload between the ask and the answer drops that answer and asks again; a real difference fails.
 	protected void SameAll(string prefix, params string[] probes)
 	{
-		AskServer(prefix + "-ask");
+		List<string> keys = new List<string>(probes) { "story.hash" };
+		Dictionary<string, string> mine = new Dictionary<string, string>(StringComparer.Ordinal);
+		Dictionary<string, string> theirs = new Dictionary<string, string>(StringComparer.Ordinal);
+		sampleKeys = keys;
+		sampleMine = mine;
+		sampleTheirs = theirs;
+		int id = -1;
+		int loads = -1;
+		int dropped = 0;
+		BotStep botStep = Step(prefix + "-ask", 60f, delegate(BotStep st)
+		{
+			if (!Steady())
+			{
+				if (id >= 0)
+				{
+					dropped++;
+				}
+				id = -1;
+				return StepStatus.Running;
+			}
+			if (id < 0)
+			{
+				loads = SecurityProbes.Loads;
+				id = BotProbes.AskServer();
+				return StepStatus.Running;
+			}
+			Dictionary<string, string> dictionary = BotProbes.TakeReply(id);
+			if (dictionary == null)
+			{
+				return StepStatus.Running;
+			}
+			id = -1;
+			if (SecurityProbes.Loads != loads)
+			{
+				dropped++;
+				return StepStatus.Running;
+			}
+			mine.Clear();
+			theirs.Clear();
+			foreach (string key in keys)
+			{
+				mine[key] = Mine(key);
+				theirs[key] = dictionary.TryGetValue(key, out var value) ? value : null;
+			}
+			st.Detail = "server " + BotProbes.Format(dictionary, "role", "scene", "day", "cash", "players") + " in " + st.Elapsed.ToString("F1", CultureInfo.InvariantCulture) + " s" + ((dropped > 0) ? (", " + dropped + " answer(s) dropped for a reload") : "");
+			return StepStatus.Pass;
+		});
+		botStep.TimeoutDetail = () => "no answer while this shop was steady (state " + Net.ClientState + ", loading " + Snapshot.IsLoading + ", replaying " + DayLog.Replaying + ")";
+		foreach (string text in keys)
+		{
+			Same(prefix + "-" + text.Replace("sec.", "").Replace("story.hash", "story"), text, mine, theirs);
+		}
+		Check(prefix + "-no-desync", () => Digest.ReloadsAsked == 0, () => "reloads asked for a digest mismatch: " + Digest.ReloadsAsked);
+	}
+
+	/// Compares more keys of the sample the SameAll before it took; a difference here does not stop the run.
+	protected void SameSoft(string prefix, params string[] probes)
+	{
+		sampleKeys.AddRange(probes);
 		foreach (string text in probes)
 		{
-			SameAsServer(prefix + "-" + text.Replace("sec.", ""), text);
+			Same(prefix + "-" + text.Replace("sec.", ""), text, sampleMine, sampleTheirs).Soft();
 		}
 	}
 
-	protected void SameSoft(string prefix, params string[] probes)
+	private BotStep Same(string name, string probe, Dictionary<string, string> mine, Dictionary<string, string> theirs)
 	{
-		foreach (string text in probes)
+		return Step(name, 0f, delegate(BotStep st)
 		{
-			SameAsServer(prefix + "-" + text.Replace("sec.", ""), text).Soft();
-		}
+			mine.TryGetValue(probe, out var value);
+			theirs.TryGetValue(probe, out var value2);
+			if (value2 == null)
+			{
+				st.Detail = "server sent no '" + probe + "'";
+				return StepStatus.Fail;
+			}
+			st.Detail = probe + " here " + value + ", server " + value2;
+			return (value == value2 && !string.IsNullOrEmpty(value)) ? StepStatus.Pass : StepStatus.Fail;
+		});
 	}
 
 	protected BotStep WaitIdle(string name, float timeout)
