@@ -542,6 +542,31 @@ public static class Versus
 
 	private static string lobbyPerks;
 
+	/// Host: the run's lobby makes way for another save; the server and the lobby's players stay.
+	internal static void DetachLobby(bool dropFolder)
+	{
+		string text = runFolder;
+		Server.RemoveHost("the host changed the save");
+		Net.Versus = false;
+		RestoreFolders();
+		Reset();
+		Rules = null;
+		Held = false;
+		RandomStarts.ForceTrade = false;
+		RandomStarts.ForcePerks = false;
+		try
+		{
+			DirectoryInfo directoryInfo = new DirectoryInfo(text ?? "");
+			if (dropFolder && directoryInfo.Exists && directoryInfo.GetFiles("save_*.es3", SearchOption.AllDirectories).Length == 0)
+			{
+				directoryInfo.Delete(recursive: true);
+			}
+		}
+		catch
+		{
+		}
+	}
+
 	/// Host: leaves the run its lobby opened, before any shop started; a new run's folder goes with it.
 	internal static void LeaveLobby(string why, bool dropFolder)
 	{

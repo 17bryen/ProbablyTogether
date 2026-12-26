@@ -1028,6 +1028,21 @@ internal static class ServerMode
 	}
 
 	/// The host leaves its lobby before the shop started: the server stops, the game stays on the menu.
+	/// The co-op lobby makes way for another save: the server keeps listening and its lobby players stay.
+	internal static void DetachLobby()
+	{
+		Server.RemoveHost("the host changed the save");
+		Hold = false;
+		phase = Phase.WaitMenu;
+		menuSince = -1f;
+		cfg = null;
+		KeepMenuChoices = false;
+		MorningFile = null;
+		Net.LocalPlayer = 0;
+		Net.Players.Clear();
+		Locks.ServerClear();
+	}
+
 	internal static void CloseLobby(string why)
 	{
 		// A server that could not listen is already stopping: it is put back all the same.

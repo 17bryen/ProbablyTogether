@@ -309,6 +309,223 @@ internal static class HostFlow
 		return null;
 	}
 
+	/// The host is picking another save from the lobby; the lobby's players wait in it.
+	private static bool swapping;
+
+	internal static bool Swapping => swapping && Active;
+
+	internal static int Swaps;
+
+	/// Change save in the lobby: the list of the hosted shops comes, its drawer and New shop included.
+	internal static void ChangeSave()
+	{
+		if (!Active || !LobbyNet.Hosting || swapping)
+		{
+			return;
+		}
+		swapping = true;
+		Lobby.Held = true;
+		HostPanels.CloseLobby();
+		Log.Info("host: Change save from the lobby; " + Server.LobbyPeers().Count + " player(s) wait in it");
+		ShowList();
+	}
+
+	/// The save the lobby holds while the host picks another.
+	internal static bool HoldsSave(int id)
+	{
+		if (!Swapping)
+		{
+			return false;
+		}
+		string text = HostRuns.FolderOf(id);
+		if (lobbyVersus)
+		{
+			return text != null && Systems.Versus.RunFolder != null && string.Equals(Path.GetFullPath(text), Path.GetFullPath(Systems.Versus.RunFolder), StringComparison.OrdinalIgnoreCase);
+		}
+		return text == null && id == Slot && Slot > 0;
+	}
+
+	/// Back from the list: the lobby comes back as it was.
+	private static void SwapBack()
+	{
+		swapping = false;
+		Lobby.Held = false;
+		pending = null;
+		versusPending = null;
+		ShowLobby();
+		Lobby.Refresh();
+		Log.Info("host: back in the lobby with its save unchanged");
+	}
+
+	/// The players connected now are more than the save takes: the reason, or null.
+	private static string TooMany(int max)
+	{
+		int count = LobbyNet.Online().Count;
+		if (count <= max)
+		{
+			return null;
+		}
+		return Lang.Trf("That save takes {0} players, and {1} are connected.", max.ToString(CultureInfo.InvariantCulture), count.ToString(CultureInfo.InvariantCulture));
+	}
+
+	private static bool Same(KeyValuePair<string, string> a, KeyValuePair<string, string> b)
+	{
+		if (a.Key.Length > 0 && a.Key != "0" && b.Key.Length > 0 && b.Key != "0")
+		{
+			return a.Key == b.Key;
+		}
+		return string.Equals(a.Value, b.Value, StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static void ListDialog(string body, Action onConfirm)
+	{
+		AccessTools.Method(typeof(LoadGameUI), "ShowDialog")?.Invoke(null, new object[4]
+		{
+			Lang.Tr("Your shops"),
+			body,
+			onConfirm,
+			onConfirm != null
+		});
+	}
+
+	/// Load on the list while changing the save: a co-op shop (an earlier morning of it too) or a Rival Shops run (an
+	/// earlier day too) opens its lobby around the players connected now. True when it took the click.
+	internal static bool SwapTo(int id, string file)
+	{
+		if (!Swapping)
+		{
+			return false;
+		}
+		NewGameUIElements.PlayClick();
+		List<KeyValuePair<string, string>> list = new List<KeyValuePair<string, string>>();
+		int max;
+		string folder = HostRuns.FolderOf(id);
+		try
+		{
+			if (folder != null)
+			{
+				string path = folder + "/run.json";
+				string text0 = (file != null && file.StartsWith(Systems.VersusDays.FilePrefix, StringComparison.Ordinal)) ? (Systems.VersusDays.DaysFolder(folder) + "/" + file.Substring(Systems.VersusDays.FilePrefix.Length) + "/run.json") : path;
+				foreach (JToken item in (JObject.Parse(File.ReadAllText(File.Exists(text0) ? text0 : path))["players"] as JArray) ?? new JArray())
+				{
+					list.Add(new KeyValuePair<string, string>(((string)item["steam"]) ?? "", ((string)item["name"]) ?? ""));
+				}
+				max = Mathf.Clamp(ServerConfig.Load().maxPlayers, 1, 4);
+			}
+			else
+			{
+				JObject jObject = Card(id) ?? new JObject();
+				foreach (JToken item2 in (jObject["members"] as JArray) ?? new JArray())
+				{
+					string text = ((string)item2["key"]) ?? "";
+					list.Add(new KeyValuePair<string, string>(text.StartsWith("steam:", StringComparison.Ordinal) ? text.Substring(6) : "", ((string)item2["name"]) ?? ""));
+				}
+				max = Mathf.Clamp(((int?)jObject["maxPlayers"]) ?? ((int?)Config()["maxPlayers"]) ?? 4, 1, 4);
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: the save's players could not be read: " + ex.Message);
+			max = 4;
+		}
+		string text2 = TooMany(max);
+		if (text2 != null)
+		{
+			Log.Info("host: Change save refused: " + text2);
+			ListDialog(text2, null);
+			return true;
+		}
+		List<KeyValuePair<string, string>> online = LobbyNet.Online();
+		List<string> missing = list.Where((KeyValuePair<string, string> s) => !online.Any((KeyValuePair<string, string> o) => Same(s, o))).Select((KeyValuePair<string, string> s) => s.Value).ToList();
+		List<string> extra = online.Where((KeyValuePair<string, string> o) => !list.Any((KeyValuePair<string, string> s) => Same(s, o))).Select((KeyValuePair<string, string> o) => o.Value).ToList();
+		Action action = delegate
+		{
+			SwapNow(id, file, folder);
+		};
+		if (list.Count > 0 && (missing.Count > 0 || extra.Count > 0))
+		{
+			List<string> list2 = new List<string> { Lang.Tr("The players of this save are not the players connected now.") };
+			if (missing.Count > 0)
+			{
+				list2.Add(Lang.Trf("Not connected: {0}.", string.Join(", ", missing)));
+			}
+			if (extra.Count > 0)
+			{
+				list2.Add(Lang.Trf("Not in this save: {0}.", string.Join(", ", extra)));
+			}
+			list2.Add(Lang.Tr("Load it anyway?"));
+			Log.Info("host: Change save: the save's players differ from those connected (not connected: " + string.Join(", ", missing) + "; not in the save: " + string.Join(", ", extra) + "): asking first");
+			ListDialog(string.Join("\n\n", list2), action);
+			return true;
+		}
+		action();
+		return true;
+	}
+
+	private static void SwapNow(int id, string file, string folder)
+	{
+		if (!Swapping)
+		{
+			return;
+		}
+		if (folder != null && !string.IsNullOrEmpty(file))
+		{
+			string text = Systems.VersusDays.Rollback(folder, file.StartsWith(Systems.VersusDays.FilePrefix, StringComparison.Ordinal) ? file.Substring(Systems.VersusDays.FilePrefix.Length) : "");
+			if (text != null)
+			{
+				Log.Warn("host: the run did not go back to " + file + ": " + text);
+				ListDialog(Lang.Tr("That save could not be loaded."), null);
+				return;
+			}
+		}
+		Detach();
+		LoadGameUI.Close();
+		string text2;
+		if (folder != null)
+		{
+			text2 = ContinueVersus(folder);
+		}
+		else
+		{
+			Slot = id;
+			MorningFile = file;
+			text2 = LobbyLoaded();
+		}
+		if (text2 != null)
+		{
+			Log.Warn("host: the other save's lobby did not open: " + text2);
+			Slot = 0;
+			MorningFile = null;
+			ShowList();
+			return;
+		}
+		Swaps++;
+		Log.Info("host: the lobby now holds " + ((folder != null) ? ("the Rival Shops run in " + folder) : ("shop " + id)) + "; " + Server.LobbyPeers().Count + " player(s) came along");
+	}
+
+	/// The lobby up makes way for the next save: its players stay connected for it.
+	private static void Detach()
+	{
+		if (!swapping)
+		{
+			return;
+		}
+		swapping = false;
+		LobbyNet.HostDetach();
+		if (lobbyVersus)
+		{
+			Systems.Versus.DetachLobby(lobbyNew);
+		}
+		else
+		{
+			ServerMode.DetachLobby();
+		}
+		Lobby.Held = false;
+		Paths.SetOverride(HostMenu.HostFolder);
+		Paths.KeepSettings = true;
+		SaveUIManager.InvalidateCache();
+	}
+
 	private static void ShowSetup()
 	{
 		JObject jObject = Config();
@@ -591,6 +808,16 @@ internal static class HostFlow
 		moving = true;
 		try
 		{
+			if (Swapping)
+			{
+				string text0 = TooMany(versus ? versusPending.Players : pending.Players);
+				if (text0 != null)
+				{
+					HostPanels.RulesNote(text0);
+					return;
+				}
+				Detach();
+			}
 			string text = versus ? ListenVersus() : ListenCoop();
 			if (text != null)
 			{
@@ -1091,6 +1318,8 @@ internal static class HostFlow
 			return;
 		}
 		Active = false;
+		swapping = false;
+		Lobby.Held = false;
 		Slot = 0;
 		MorningFile = null;
 		askingBack = false;
@@ -1179,6 +1408,10 @@ internal static class HostFlow
 				pending = null;
 				versusPending = null;
 				ShowList();
+			}
+			else if (from == ListWindow && swapping)
+			{
+				SwapBack();
 			}
 			else if (from == ListWindow)
 			{

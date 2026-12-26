@@ -81,6 +81,8 @@ internal static partial class HostPanels
 
 	private static NewGameCommonButton lobbyDifficulty;
 
+	private static NewGameCommonButton lobbyChange;
+
 	private static TextMeshProUGUI lobbyMode;
 
 	private static TextMeshProUGUI lobbyForced;
@@ -98,6 +100,11 @@ internal static partial class HostPanels
 		{
 			NewGameUIElements.PlayClick();
 			Lobby.OpenDifficulty();
+		});
+		lobbyChange = NewGameCommonButton.Build(p.Frame, p.Body, "bellun_probably_together_change_save", Left + 654f, 124f, 320f, 40f, Lang.Tr("Change save"), (UnityAction)delegate
+		{
+			NewGameUIElements.PlayClick();
+			HostFlow.ChangeSave();
 		});
 		Checkbox(p, "forcetrade", 180f, Lang.Tr("Force random trades"), on: false, Left + 330f, 300f);
 		Checkbox(p, "forceperks", 180f, Lang.Tr("Force random perks"), on: false, Left + 654f, 320f);
@@ -288,6 +295,10 @@ internal static partial class HostPanels
 		p.Frame.headerTitle.text = string.IsNullOrEmpty(m.name) ? Lang.Tr("Your shop") : m.name;
 		lobbyMode.text = (m.versus ? Lang.Tr("Rival Shops") : Lang.Tr("Co-op")) + (m.loaded ? (" | " + Lang.Tr("A saved shop")) : "");
 		bool flag = !host || m.loaded;
+		if (lobbyChange != null)
+		{
+			lobbyChange.button.gameObject.SetActive(host && HostFlow.Active);
+		}
 		p.Checks["forcetrade"].Set(m.forceTrade);
 		p.Checks["forceperks"].Set(m.forcePerks);
 		p.Checks["forcetrade"].Lock(flag);
