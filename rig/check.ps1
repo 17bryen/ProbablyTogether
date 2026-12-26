@@ -4,7 +4,7 @@
 #   check.ps1 -Only bays,specs                   exactly these
 #   check.ps1 -Tag ownership                     everything carrying a tag (several tags = any of them)
 #   check.ps1 -Tag 0.4 -Skip members             a tag minus some tests
-#   check.ps1 -All                               everything except tests tagged 'later' or 'known' (add -IncludeKnown for those)
+#   check.ps1 -All                               every test; a failing test tagged 'known' is listed as known
 #   add -InstallBuild to copy the current build from src\bin into this checkout's game folder first
 #
 # Results go to the console and to rig\results-check.txt; the exit code is 1 when a test fails or the game's mod scanner
@@ -14,7 +14,7 @@
 # (-NoRetry: not). The run takes the rig's LOCK and waits for it while another checkout runs (-LockWaitMin; -NoLock
 # runs without it). "known" marks tests whose bots fail the same way on the upstream
 # mod 0.2.8 (their checks were written for an older version).
-param([string[]]$Only = @(), [string[]]$Tag = @(), [string[]]$Skip = @(), [switch]$All, [switch]$IncludeKnown, [switch]$List, [switch]$InstallBuild, [int]$Parallel = 8, [switch]$Worker, [switch]$NoRetry, [switch]$NoLock, [double]$LockWaitMin = 60)
+param([string[]]$Only = @(), [string[]]$Tag = @(), [string[]]$Skip = @(), [switch]$All, [switch]$List, [switch]$InstallBuild, [int]$Parallel = 8, [switch]$Worker, [switch]$NoRetry, [switch]$NoLock, [double]$LockWaitMin = 60)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 # (the closure only keeps what is local to this function, so the rig folder is copied into a local first)
@@ -103,7 +103,7 @@ $unknown = @($Only + $Skip | Where-Object { $_ -and ($tests.name -notcontains $_
 if ($unknown.Count) { "No such test: " + ($unknown -join ', ') + ". See check.ps1 -List."; return }
 $chosen = $tests | Where-Object {
   $t = $_
-  (($All -and ($t.tags -notcontains 'later') -and ($IncludeKnown -or $t.tags -notcontains 'known')) -or ($Only -contains $t.name) -or (@($Tag | Where-Object { $t.tags -contains $_ }).Count -gt 0)) -and ($Skip -notcontains $t.name)
+  ($All -or ($Only -contains $t.name) -or (@($Tag | Where-Object { $t.tags -contains $_ }).Count -gt 0)) -and ($Skip -notcontains $t.name)
 }
 if (@($chosen).Count -eq 0) { "Nothing selected."; return }
 

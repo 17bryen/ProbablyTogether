@@ -35,7 +35,7 @@ settings folder (`AppData\LocalLow\Questing Goose Rig<nnn>`): no two running cop
 made again by themselves after `setup.ps1` updates the copy.
 
 Tests run eight at a time, longest first, each on its own port (`-Parallel N` to change it, `-Parallel 1` for one after
-another); `-All` leaves out tests tagged `known` unless `-IncludeKnown`. The run ends with one line per test (failures
+another); `-All` runs every test; a failing test tagged `known` is listed as `known`, not `FAIL`. The run ends with one line per test (failures
 first, with their first failing step) and a count; the exit code is 1 when a test fails. Everything the tests printed goes
 to `rig\results-check.txt`; each copy's log is in `rig\logs`, and a failed attempt's logs are kept in `rig\logs\failed\<test>-<time>`.
 
