@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -85,6 +85,12 @@ public static class MachinesLab
 			obj = ((contentWindow != null) ? contentWindow.child : null);
 		}
 		return (GameInventory)((obj is GameInventory) ? obj : null);
+	}
+
+	private static GameGridInventory BagGrid(string name)
+	{
+		GameInventory inner = Inner(Item(name));
+		return (inner as GameGridInventory) ?? throw new InvalidOperationException(name + " has no grid inside (" + (inner?.GetType().Name ?? "no content window") + ")");
 	}
 
 	public static string Box(string k)
@@ -287,6 +293,17 @@ public static class MachinesLab
 		List<string> list = new List<string>();
 		using (Net.Apply())
 		{
+			// The layout needs all of this room: the new run's starting stock is taken out first.
+			int cleared = 0;
+			foreach (GameGridInventory g in array)
+			{
+				foreach (GameItem it in GraphUtils.FindAllChildrenType<GameItem>((GraphNodeStorage)(object)g, (Func<GameItem, bool>)null, (Func<GameItem, bool>)null).Where((GameItem c) => (object)c.parentInventory == g).ToList())
+				{
+					it.Destroy();
+					cleared++;
+				}
+			}
+			list.Add("cleared " + cleared + " starting item(s)");
 			string[] sets = Sets;
 			foreach (string text in sets)
 			{
@@ -377,8 +394,9 @@ public static class MachinesLab
 				}
 				Fx[text3 + ".bottle"] = Ids.Of(val6);
 				Spawn(text3 + ".turbo", "turbo_booster", array, list);
-				GameGridInventory[] array3 = array;
-				GameGridInventory[] array4 = array;
+				// A hopper moves what lies beside its intake to its outlet's container: intake and scrap in bag A, outlet in bag B.
+				GameGridInventory[] array3 = new GameGridInventory[1] { BagGrid(text3 + ".bagA") };
+				GameGridInventory[] array4 = new GameGridInventory[1] { BagGrid(text3 + ".bagB") };
 				GameItem val8 = Spawn(text3 + ".in", "intake_hopper", array3, list);
 				GameItem val9 = Spawn(text3 + ".out", "outlet_hopper", array4, list);
 				for (int m = 1; m <= 3; m++)
@@ -454,8 +472,10 @@ public static class MachinesLab
 			notes.Add(kind + "@" + ((val2 == EmporiumEntry.Instance.invElement) ? "inv" : ((val2 == EmporiumEntry.Instance.hirelingInv) ? "hireling" : ((val2 == EmporiumEntry.Instance.backInvinvElement) ? "back" : "bag"))));
 			return val;
 		}
+		string room = string.Join("; ", into.Where((GameGridInventory g) => g != null).Select((GameGridInventory g) => ((g == EmporiumEntry.Instance.invElement) ? "inv" : ((g == EmporiumEntry.Instance.hirelingInv) ? "hireling" : ((g == EmporiumEntry.Instance.backInvinvElement) ? "back" : "bag"))) + " " + g.inventoryShape.width + "x" + g.inventoryShape.height + ", " + GraphUtils.FindAllChildrenType<GameItem>((GraphNodeStorage)(object)g, (Func<GameItem, bool>)null, (Func<GameItem, bool>)null).Count((GameItem c) => (object)c.parentInventory == g) + " item(s)"));
+		string size = val.modifiedShape.width + "x" + val.modifiedShape.height;
 		val.Destroy();
-		throw new InvalidOperationException("no free cell for " + kind + " (" + name + ")");
+		throw new InvalidOperationException("no free cell for " + kind + " (" + name + ", " + size + ") in " + room + "; placed so far: " + string.Join(", ", notes));
 	}
 
 	private static bool Place(GameItem it, GameGridInventory inv)

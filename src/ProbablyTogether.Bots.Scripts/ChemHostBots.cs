@@ -158,26 +158,36 @@ public sealed class ChemH : DayNightBotBase
 			temp0 = ChemLab.Temp(ChemLab.Bottle);
 			return ChemLab.T(temp0) + " C with the plate off (mode " + ChemLab.Mode(ChemLab.Plate) + ")";
 		});
-		Delay("plate-off", 5f);
-		Check("nothing-heats-while-off", () => ChemLab.Temp(ChemLab.Bottle) <= temp0 + 0.5, () => ChemLab.T(ChemLab.Temp(ChemLab.Bottle)) + " C (was " + ChemLab.T(temp0) + ")");
+		// The room's 26 C pulls the bottle up or down on the game's clock; the plate adds nothing while off.
+		Step("plate-off", 60f, delegate(BotStep st)
+		{
+			double num = ChemLab.Temp(ChemLab.Bottle);
+			peak = Math.Max(peak, num);
+			st.Detail = "highest " + ChemLab.T(peak) + " C in " + st.GameElapsed.ToString("F1", CultureInfo.InvariantCulture) + " game s (started " + ChemLab.T(temp0) + ", room 26.0)";
+			if (peak > Math.Max(temp0, 26.0) + 0.1)
+			{
+				return StepStatus.Fail;
+			}
+			return (st.GameElapsed >= 5f) ? StepStatus.Pass : StepStatus.Running;
+		});
 		Do("low", delegate
 		{
 			temp1 = ChemLab.Temp(ChemLab.Bottle);
-			lowAt = Time.realtimeSinceStartup;
+			lowAt = Time.time;
 			Radio(1);
 			return "the host switches the plate to Low at " + ChemLab.T(temp1) + " C, AT HOME (shop " + DayNightBotBase.State + ", nobody out: " + !Outings.AnyOut + ")";
 		});
 		WaitFor("mode-low", 10f, () => ChemLab.Mode(ChemLab.Plate) == 1, () => "mode " + ChemLab.Mode(ChemLab.Plate));
-		Delay("ten-seconds-at-home", 10f);
+		GameDelay("ten-seconds-at-home", 10f);
 		Check("heats-one-second-per-second-at-home", delegate
 		{
-			int num = Mathf.RoundToInt(Time.realtimeSinceStartup - lowAt);
+			int num = Mathf.RoundToInt(Time.time - lowAt);
 			double num2 = ChemLab.Temp(ChemLab.Bottle);
 			return num2 >= ChemLab.After(temp1, num - 3, volume) && num2 <= ChemLab.After(temp1, num + 2, volume);
 		}, delegate
 		{
-			int num = Mathf.RoundToInt(Time.realtimeSinceStartup - lowAt);
-			return ChemLab.T(ChemLab.Temp(ChemLab.Bottle)) + " C after " + num + " real second(s) on Low; the game's arithmetic gives " + ChemLab.T(ChemLab.After(temp1, num - 3, volume)) + " to " + ChemLab.T(ChemLab.After(temp1, num + 2, volume)) + " C for " + (num - 3) + " to " + (num + 2) + " game seconds; once-a-second functions run here " + Machines.ServerTicks + ", held back " + Machines.SuppressedTicks + "; pushes sent " + Machines.TicksSent;
+			int num = Mathf.RoundToInt(Time.time - lowAt);
+			return ChemLab.T(ChemLab.Temp(ChemLab.Bottle)) + " C after " + num + " game second(s) on Low; the game's arithmetic gives " + ChemLab.T(ChemLab.After(temp1, num - 3, volume)) + " to " + ChemLab.T(ChemLab.After(temp1, num + 2, volume)) + " C for " + (num - 3) + " to " + (num + 2) + " game seconds; once-a-second functions run here " + Machines.ServerTicks + ", held back " + Machines.SuppressedTicks + "; pushes sent " + Machines.TicksSent;
 		});
 		Delay("b-watches", 8f);
 		Do("off", delegate
@@ -186,14 +196,14 @@ public sealed class ChemH : DayNightBotBase
 			return "the host switches the plate off";
 		});
 		WaitFor("mode-off", 10f, () => ChemLab.Mode(ChemLab.Plate) == 0, () => "mode " + ChemLab.Mode(ChemLab.Plate));
-		Delay("last-heat-lands", 2f);
+		GameDelay("last-heat-lands", 2f);
 		Do("peak", delegate
 		{
 			peak = ChemLab.Temp(ChemLab.Bottle);
 			return "peak " + ChemLab.T(peak) + " C";
 		});
-		Delay("cooling", 10f);
-		Check("cools-at-home", () => ChemLab.Temp(ChemLab.Bottle) < peak - 0.5, () => ChemLab.T(ChemLab.Temp(ChemLab.Bottle)) + " C ten seconds after the peak of " + ChemLab.T(peak));
+		GameDelay("cooling", 10f);
+		Check("cools-at-home", () => ChemLab.Temp(ChemLab.Bottle) < peak - 0.5, () => ChemLab.T(ChemLab.Temp(ChemLab.Bottle)) + " C ten game seconds after the peak of " + ChemLab.T(peak));
 		Delay("b-finishes", 30f);
 	}
 }

@@ -388,12 +388,38 @@ public static class Negotiation
 		return null;
 	}
 
+	/// Answers the server gave this player's requests (deals applied here, refusals, confirm questions).
+	public static int Answers;
+
+	public static string LastAnswer = "";
+
+	private static void Answered(string what)
+	{
+		Answers++;
+		LastAnswer = what;
+	}
+
 	internal static void Mirror<T>(string kind, T m, Func<string> check, Action act) where T : NegoMsg
 	{
 		if (!Net.IsClient || m == null)
 		{
 			return;
 		}
+		try
+		{
+			MirrorApply(kind, m, check, act);
+		}
+		finally
+		{
+			if (m.player == Net.LocalPlayer)
+			{
+				Answered(kind + " done");
+			}
+		}
+	}
+
+	private static void MirrorApply<T>(string kind, T m, Func<string> check, Action act) where T : NegoMsg
+	{
 		if (!ShopUp)
 		{
 			Mismatch(kind + ": the shop is not loaded here");
@@ -499,6 +525,7 @@ public static class Negotiation
 		{
 			return;
 		}
+		Answered(r.kind + " " + r.what);
 		if (r.what == "confirm")
 		{
 			ConfirmsAsked++;
@@ -1408,7 +1435,8 @@ public static class Negotiation
 				bargainInfo = Array.ConvertAll(bargainFields, (string n) => AccessTools.Field(typeof(BargainUIManager), n));
 			}
 			object value = bargainTracked.GetValue(instance3);
-			text = ((value == null) ? "none" : ((value == val) ? "current" : "other")) + ":" + string.Join(",", Array.ConvertAll(bargainInfo, (FieldInfo f) => (f == null) ? "?" : Convert.ToString(f.GetValue(instance3))));
+			// As in Hash: the panel's leftovers from a customer no longer at the counter are not shop state.
+			text = (val == null || value != val) ? "idle" : ("current:" + string.Join(",", Array.ConvertAll(bargainInfo, (FieldInfo f) => (f == null) ? "?" : Convert.ToString(f.GetValue(instance3)))));
 		}
 		ulong h = 14695981039346656037uL;
 		foreach (string item2 in list)

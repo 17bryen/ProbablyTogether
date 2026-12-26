@@ -5,13 +5,10 @@
 param([switch]$InstallBuild, [switch]$MenusOnly, [string]$Out = "", [int]$Port = 27733, [int]$Width = 1600, [int]$Height = 900)
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
+. "$rig\lib.ps1"
 if (-not $Out) { $Out = "$rig\shots" }
 & "$rig\rig.ps1" stop | Out-Null
-if ($InstallBuild) {
-  $bin = Join-Path (Split-Path -Parent $rig) "src\bin\Release\netstandard2.1"
-  Copy-Item "$bin\ProbablyTogether.dll" "$rig\game\Mods\ProbablyTogether\ProbablyTogether.dll" -Force
-  Copy-Item "$bin\manifest.xml" "$rig\game\Mods\ProbablyTogether\manifest.xml" -Force
-}
+if ($InstallBuild) { Sync-GameCopy $rig; Install-Build $rig }
 if (Test-Path $Out) { Remove-Item "$Out\*.png" -Force -ErrorAction SilentlyContinue } else { New-Item -ItemType Directory -Path $Out -Force | Out-Null }
 $root = "$rig\data\shots"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 foreach ($d in 'account-h', 'account-b', 'host') { New-Item -ItemType Directory -Path "$root\$d" -Force | Out-Null; Set-Content "$root\$d\probably-together-lab.txt" "rig" }

@@ -142,6 +142,18 @@ public static class Production
 
 	public static string LastDone { get; private set; } = "";
 
+	private static readonly Dictionary<long, string> doneOn = new Dictionary<long, string>();
+
+	/// The last production action applied on this machine here (LastDone is whichever machine came last).
+	public static string LastDoneOn(long machineId)
+	{
+		if (!doneOn.TryGetValue(machineId, out var value))
+		{
+			return "";
+		}
+		return value;
+	}
+
 	internal static bool ServerDay
 	{
 		get
@@ -627,6 +639,7 @@ public static class Production
 		};
 		AppliedCount++;
 		LastDone = op.ToString() + " " + Describe(m) + " by " + Net.PlayerName(actor) + (ran ? "" : " (nothing to do)");
+		doneOn[mid] = LastDone;
 		Net.ToAll("production.done", msg);
 	}
 
@@ -826,6 +839,7 @@ public static class Production
 			val = UnlockedMachine(op);
 		}
 		LastDone = op.ToString() + " " + Describe(val) + " by " + Net.PlayerName(d.actor);
+		doneOn[d.m] = LastDone;
 		PlayerStore store = Game.Store;
 		if (d.seed != null && d.uidAfter > 0 && store != null && store.currentUniqueId != d.uidAfter)
 		{

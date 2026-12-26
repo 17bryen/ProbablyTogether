@@ -831,7 +831,8 @@ public static class DayNight
 		List<int> list = new List<int>();
 		foreach (Server.Peer value in Server.ByPlayer.Values)
 		{
-			if (value.State == Server.PeerState.Ready && value.Info != null)
+			// A player reloading the shop (a resync) is still in it and still has a say; one still on their first load is not yet.
+			if (value.Info != null && (value.State == Server.PeerState.Ready || (value.State == Server.PeerState.Syncing && value.ReadyMs > 0)))
 			{
 				list.Add(value.Info.Id);
 			}

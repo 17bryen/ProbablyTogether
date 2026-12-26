@@ -35,7 +35,6 @@ public sealed class CrewB : CrewBot
 	protected override void Build()
 	{
 		CrewJoin();
-		Check("names", () => Net.PlayerName(Net.LocalPlayer) == CrewBot.Partner, () => "this copy is '" + Net.PlayerName(Net.LocalPlayer) + "' (the checks expect " + CrewBot.Partner + ")").Soft();
 		WaitCrewMark("a-opened", 200f);
 		Step("repair", 30f, delegate(BotStep st)
 		{

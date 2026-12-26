@@ -84,6 +84,7 @@ public sealed class FullDayA : FullDayBot
 			seller = BotProbes.Read("fd.head");
 			return "queue head " + seller + " of " + BotProbes.Read("fd.queue") + "; " + FullDayBot.Shop();
 		});
+		NoteDialogue("before-call");
 		CallStep("call", standIn: false);
 		Same("called", FullDayBot.All.Concat(new string[4] { "fd.holder", "fd.customer", "fd.visit", "fd.queue" }).ToArray());
 		Mark("a-at-counter");
@@ -184,11 +185,15 @@ public sealed class FullDayA : FullDayBot
 		}).TimeoutDetail = () => "no answer to the haggle: " + FullDayBot.DlgText() + "; notes " + string.Join(" / ", FullDayLab.Notes);
 		Talk("haggle-dialogue", 40f, (Dialogue d) => 0, () => FullDayBot.NoDialogue).Soft();
 		Same("haggled", FullDayBot.All.Concat(new string[1] { "fd.counter" }).ToArray());
+		// The haggle is a roll: a customer who walks out on it is followed by the next seller.
+		FindSeller("seller-after-haggle", 150f);
+		ToBack("to-back-after-haggle");
+		Same("seller-for-sale", FullDayBot.All.Concat(new string[3] { "fd.holder", "fd.customer", "fd.counter" }).ToArray());
 		Step("buy", 30f, delegate(BotStep st)
 		{
-			if (customerLeftOnHaggle || FullDayLab.CurrentId() == "none")
+			if (FullDayLab.CurrentId() == "none")
 			{
-				st.Detail = "no sale: the customer left after the haggle";
+				st.Detail = "no sale: nobody at the counter";
 				return StepStatus.Fail;
 			}
 			if (!Vars.ContainsKey("bought"))
@@ -316,7 +321,7 @@ public sealed class FullDayA : FullDayBot
 			cash0 = FullDayBot.Ps.playerCash;
 			return "day " + day0 + ", cash " + cash0 + ", snapshots loaded " + loads0;
 		});
-		Delay("after-close-timers", 6f);
+		GameDelay("after-close-timers", 4.5f);
 		ReadyStep("ready", () => ended0);
 		WaitFor("morning-2", 300f, () => FullDayBot.Live && FullDayLab.Loads > loads0 && FullDayBot.Day == day0 + 1 && FullDayBot.State == "MORNING", () => FullDayBot.Shop() + ", snapshots loaded " + FullDayLab.Loads + ", night " + BotProbes.Read("fd.night"));
 		Same("morning-2", 30f, FullDayBot.All.Concat(new string[7] { "fd.upgrades", "fd.counter", "fd.queue", "fd.head", "fd.holder", "fd.events", "fd.phone" }).ToArray());
@@ -332,6 +337,7 @@ public sealed class FullDayA : FullDayBot
 		Same("opened-2");
 		Talk("morning-visitor-2", 90f, (Dialogue d) => 0, () => FullDayLab.CurrentId() == "none" || (FullDayBot.Ps.lockNextBellFlag == 0 && FullDayBot.NoDialogue && FullDayBot.Ps.IsClientDimissable())).Soft();
 		DismissUntilGone("morning-visitor-2-gone", 60f).Soft();
+		NoteDialogue("before-call-2");
 		CallStep("call-2", standIn: true);
 		Same("called-2", FullDayBot.All.Concat(new string[2] { "fd.holder", "fd.customer" }).ToArray());
 		Talk("dialogue-2", 60f, (Dialogue d) => 0, () => FullDayBot.NoDialogue && DialogueSync.Seq("counter") > Dlg0).Soft();
@@ -396,18 +402,35 @@ public sealed class FullDayA : FullDayBot
 			return PollMark(st, "b-rejoined");
 		});
 		Same("b-back", 30f, FullDayBot.All.Concat(new string[4] { "fd.holder", "fd.customer", "fd.counter", "fd.upgrades" }).ToArray());
+		bool haggled2 = false;
 		Do("haggle-2", delegate
 		{
-			cash0 = FullDayBot.Ps.playerCash;
-			bool num = BargainUIManager.Instance.CanDemandBuyingDiscount();
-			if (num)
+			haggled2 = BargainUIManager.Instance.CanDemandBuyingDiscount();
+			if (haggled2)
 			{
 				BargainUIManager.Instance.DemandBuyingDiscount(10);
 			}
-			return (!num) ? ("no haggle possible here (" + FullDayLab.CurrentId() + ")") : "DemandBuyingDiscount(10) with B back in the shop";
+			return (!haggled2) ? ("no haggle possible here (" + FullDayLab.CurrentId() + ")") : "DemandBuyingDiscount(10) with B back in the shop";
 		});
-		Delay("haggle-2-answer", 3f);
+		Step("haggle-2-answer", 25f, delegate(BotStep st)
+		{
+			bool flag = FullDayLab.CurrentId() == "none" || (int)FullDayBot.Ps.currentClientInstance.GetClientBlueprint().clientIntent == 5;
+			if (!haggled2 || BargainUIManager.Instance.BuyingDiscountOffered || flag)
+			{
+				st.Detail = ((!haggled2) ? "no haggle" : (Negotiation.HasFeatureOnCounter("bargainBuyingDiscount") ? "accepted" : (flag ? "the customer walks out (rolled)" : "refused, stays"))) + "; " + FullDayLab.Counter();
+				return StepStatus.Pass;
+			}
+			return StepStatus.Running;
+		}).TimeoutDetail = () => "no answer to the haggle: " + FullDayBot.DlgText() + "; notes " + string.Join(" / ", FullDayLab.Notes);
 		Talk("haggle-2-dialogue", 40f, (Dialogue d) => 0, () => FullDayBot.NoDialogue).Soft();
+		Same("haggled-2", FullDayBot.All.Concat(new string[2] { "fd.customer", "fd.counter" }).ToArray());
+		FindSeller("seller-after-haggle-2", 150f);
+		ToBack("to-back-after-haggle-2");
+		Do("note-cash-2", delegate
+		{
+			cash0 = FullDayBot.Ps.playerCash;
+			return "cash " + cash0 + "; " + FullDayLab.Counter();
+		});
 		Step("buy-2", 30f, delegate(BotStep st)
 		{
 			if (!Vars.ContainsKey("b2"))
@@ -482,7 +505,7 @@ public sealed class FullDayA : FullDayBot
 		ToBack("leave-visit-to-back");
 		Same("before-leaving", FullDayBot.All.Concat(new string[3] { "fd.holder", "fd.customer", "fd.counter" }).ToArray());
 		Mark("a-leaving");
-		Delay("before-leaving", 2f);
+		Step("a-leaving-seen", 30f, (BotStep st) => PollMark(st, "a-leaving"));
 		Do("leave-mid-deal", delegate
 		{
 			string text2 = FullDayBot.Shop();

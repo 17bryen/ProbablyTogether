@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using ProbablyTogether.Systems;
@@ -25,8 +26,12 @@ public sealed class CounterServer : CounterBot
 		Step("cig-placed", 0f, delegate(BotStep st)
 		{
 			st.Detail = Customers.BotDo("sell", "fake_cigarette");
+			if (!st.Detail.StartsWith("the customer's ", StringComparison.Ordinal))
+			{
+				return StepStatus.Fail;
+			}
 			Customers.BotMarkNames.Add("s:cig");
-			return st.Detail.Contains("on the counter") ? StepStatus.Pass : StepStatus.Fail;
+			return StepStatus.Pass;
 		});
 		WaitFor("a-wants-talk", 300f, () => Customers.BotMarkNames.Contains("a:want-talk"), () => "marks " + string.Join(",", Customers.BotMarkNames));
 		Step("talk-ready", 0f, delegate(BotStep st)

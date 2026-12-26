@@ -29,6 +29,21 @@ internal abstract class DialogueChannel
 
 	internal MonoBehaviour LastManager;
 
+	/// Runs a line's end action after its delay in game time, as the game's own timer (MetaHelper.WaitAndDo) does.
+	internal void ServerEndActionAfter(float seconds, MonoBehaviour m, Dialogue node)
+	{
+		ModHelper.StartCoroutine(Mod.Id, EndActionAfter(seconds, m, node));
+	}
+
+	private System.Collections.IEnumerator EndActionAfter(float seconds, MonoBehaviour m, Dialogue node)
+	{
+		yield return new WaitForSeconds(seconds);
+		if ((Object)(object)m != (Object)null)
+		{
+			DialogueSystem.ServerEndActionTimer(this, node);
+		}
+	}
+
 	internal int SeqNow
 	{
 		get

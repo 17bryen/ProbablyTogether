@@ -132,6 +132,8 @@ public sealed class DnUiA : DayNight3Base
 			return "pressed the plate's button";
 		});
 		WaitFor("vote-counted", 15f, () => DayNightRun.NewRunVotes.Contains(Net.LocalPlayer) && NewRun.Text.StartsWith("Start a new run: 1/2 voted", StringComparison.Ordinal) && NewRun.Text.EndsWith("| Take my vote back", StringComparison.Ordinal), () => "votes " + string.Join(",", DayNightRun.NewRunVotes) + ", plate '" + NewRun.Text + "'");
+		// B votes only after this, so the 1/2 plate is there to be seen whatever the game speed.
+		Do("cue-counted", () => (!Chat.Send(DnUi.CueCounted)) ? "chat not sent" : ("said '" + DnUi.CueCounted + "'"));
 		NewRunUp("new-run", 120f);
 		Check("by-everyone", () => DayNightRun.LastNewRunWhy.StartsWith("everyone voted (2)", StringComparison.Ordinal), () => "why: " + DayNightRun.LastNewRunWhy);
 		Check("plate-gone", () => !NewRun.Visible && !DayNight3Base.PanelUp, () => "plate " + NewRun.Visible + ", panel " + DayNight3Base.PanelUp);

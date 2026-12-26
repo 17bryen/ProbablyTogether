@@ -25,8 +25,19 @@ public abstract class PerksBotBase : DayNightBotBase
 	}
 }
 
+/// The host's probe "perks.checked": 1 once the host has checked its own pick, before the other player picks.
+public sealed class PerksProbes : BotProbeSet
+{
+	public override void Register()
+	{
+		BotProbes.Add("perks.checked", () => (!Net.IsServer) ? "" : (PerksH.Checked ? "1" : "0"));
+	}
+}
+
 public sealed class PerksH : PerksBotBase
 {
+	internal static bool Checked;
+
 	private int cash0;
 
 	private int rent0;
@@ -47,6 +58,7 @@ public sealed class PerksH : PerksBotBase
 
 	protected override void Build()
 	{
+		Checked = false;
 		WaitFor("shop", 240f, () => Net.IsLive && Items.Ready && Me == 1 && Bays.BayOf(1) != null, () => "state " + Net.ClientState + ", seat " + Me);
 		Check("i-have-not-picked", () => !Perks.Picked(1) && Perks.Enabled, () => State);
 		Do("before", delegate
@@ -83,6 +95,7 @@ public sealed class PerksH : PerksBotBase
 		Do("before-theirs", delegate
 		{
 			cash1 = DayNightBotBase.Ps.playerCash;
+			Checked = true;
 			return State;
 		});
 		WaitFor("the-other-player-picked", 300f, () => OtherSeat > 1 && Perks.Picked(OtherSeat), () => State);
@@ -111,6 +124,8 @@ public sealed class PerksB : PerksBotBase
 		WaitFor("live", 240f, () => Net.IsLive && Items.Ready, () => "state " + Net.ClientState);
 		WaitFor("my-bay", 60f, () => Me > 1 && Bays.BayOf(Me) != null, () => State);
 		WaitFor("the-founder-picked", 120f, () => Perks.Picked(1) && Perks.Has(1, "alert"), () => State);
+		// The founder checks its own pick's cash and rent first; mine would add to them.
+		WaitServer("the-founder-checked", 60f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "perks.checked") == "1", "perks.checked");
 		Do("the-game's-screens-ask-me", delegate
 		{
 			PerkScreens.LabOn = true;

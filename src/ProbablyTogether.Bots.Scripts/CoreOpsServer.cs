@@ -471,7 +471,35 @@ public sealed class CoreOpsServer : BotScript
 
 	private string stamp;
 
+	private string kickName = "";
+
+	private int kickId;
+
+	// suite.ps1 starts copy B with this Steam id.
+	private const ulong CopyBSteam = 76561190000007002uL;
+
 	public override string Name => "coreops-server";
+
+	private static PlayerInfo CopyB()
+	{
+		return ProbablyTogether.Server.PlayerList().FirstOrDefault((PlayerInfo p) => p.SteamId == CopyBSteam);
+	}
+
+	private static string Roster()
+	{
+		return string.Join(",", ProbablyTogether.Server.PlayerList().Select((PlayerInfo p) => p.Id.ToString(CultureInfo.InvariantCulture) + ":" + p.Name));
+	}
+
+	private static string Ids(JObject o)
+	{
+		JToken obj = ((o != null) ? o["players"] : null);
+		JArray val = (JArray)(object)((obj is JArray) ? obj : null);
+		if (val == null)
+		{
+			return "(none)";
+		}
+		return string.Join(",", ((IEnumerable<JToken>)val).Select((JToken x) => ((object)x[(object)"id"])?.ToString()));
+	}
 
 	public override BotRole Role => BotRole.Server;
 
@@ -583,10 +611,10 @@ public sealed class CoreOpsServer : BotScript
 
 	private BotStep Cmd(string name, string line, Func<string, bool> ok, float timeout = 15f)
 	{
-		return Raw(name, line + "\n", 1, ok, timeout);
+		return Raw(name, () => line + "\n", 1, ok, timeout);
 	}
 
-	private BotStep Raw(string name, string text, int lines, Func<string, bool> ok, float timeout = 15f, bool bom = false)
+	private BotStep Raw(string name, Func<string> text, int lines, Func<string, bool> ok, float timeout = 15f, bool bom = false)
 	{
 		int before = 0;
 		return Step(name, timeout, delegate(BotStep st)
@@ -603,7 +631,7 @@ public sealed class CoreOpsServer : BotScript
 		}, delegate
 		{
 			before = PanelLink.CommandsRun;
-			byte[] array = Utf8NoBom.GetBytes(text);
+			byte[] array = Utf8NoBom.GetBytes(text());
 			if (bom)
 			{
 				array = new byte[3] { 239, 187, 191 }.Concat(array).ToArray();
@@ -682,7 +710,10 @@ public sealed class CoreOpsServer : BotScript
 			day0 = Game.Day;
 			return "day " + day0 + ", slot " + Game.Store.saveSlotId + ", data " + PanelLink.DataFolder;
 		});
-		StatusIs("status-start", 20f, (JObject o) => S(o, "state") == "running" && Count(o) == 0 && I(o, "day") == day0 && I(o, "cash") == Game.Store.playerCash && S(o, "scenario") == Game.Store.startType.ToString() && S(o, "ending") == "" && L(o, "lastSave") > 1700000000 && S(o, "version") == "0.2.8" && I(o, "protocol") == 2 && S(o, "gameVersion") == Application.version && S(o, "data") == PanelLink.DataFolder && System.IO.Directory.Exists(S(o, "data")) && I(o, "maxPlayers") == ProbablyTogether.Server.Config.maxPlayers && S(o, "name") == ProbablyTogether.Server.Config.name);
+		StatusIs("status-start", 20f, (JObject o) => S(o, "state") == "running" && Names(o) == Roster() && I(o, "day") == day0 && I(o, "cash") == Game.Store.playerCash && S(o, "scenario") == Game.Store.startType.ToString() && S(o, "ending") == "" && L(o, "lastSave") > 1700000000 && S(o, "version") == Mod.Version && I(o, "protocol") == 2 && S(o, "gameVersion") == Application.version && S(o, "data") == PanelLink.DataFolder && System.IO.Directory.Exists(S(o, "data")) && I(o, "maxPlayers") == ProbablyTogether.Server.Config.maxPlayers && S(o, "name") == ProbablyTogether.Server.Config.name);
+		WaitFor("two-live", 300f, () => ProbablyTogether.Server.ByPlayer.Count == 2 && ProbablyTogether.Server.ByPlayer.Keys.All(Net.IsPlayerLive), () => "players " + string.Join(",", Net.Players.Values.Select((PlayerInfo p) => p.Name + "#" + p.Id + " steam " + p.SteamId)));
+		Check("copy-b-found", () => CopyB() != null, () => "copy B (Steam id " + CopyBSteam + "): " + (CopyB()?.Name ?? "no such player"));
+		StatusIs("status-join", 15f, (JObject o) => Count(o) == 2 && Names(o) == Roster() && S(o, "state") == "running");
 		Step("status-port", 10f, delegate(BotStep st)
 		{
 			JObject o = AskStatus();
@@ -699,14 +730,18 @@ public sealed class CoreOpsServer : BotScript
 			};
 			List<string> list = source.Where((string k) => o[k] == null).ToList();
 			List<string> list2 = new string[2] { "data", "lastSave" }.Where((string k) => o[k] != null).ToList();
-			List<string> list3 = source.Where((string k) => o[k] != null && f[k] != null && o[k].ToString((Formatting)0, Array.Empty<JsonConverter>()) != f[k].ToString((Formatting)0, Array.Empty<JsonConverter>())).ToList();
+			List<string> list3 = source.Where((string k) => k != "players" && o[k] != null && f[k] != null && o[k].ToString((Formatting)0, Array.Empty<JsonConverter>()) != f[k].ToString((Formatting)0, Array.Empty<JsonConverter>())).ToList();
+			// A passworded server answers the port with player ids only.
+			bool flag2 = Ids(o) == Ids(f) && ((ProbablyTogether.Server.Config.password ?? "").Length > 0) == !((JArray)o["players"]).Any((JToken x) => x[(object)"name"] != null);
+			if (!flag2)
+			{
+				list3.Add("players (" + Names(o) + " vs " + Names(f) + ")");
+			}
 			st.Detail += ((list.Count > 0) ? ("; MISSING " + string.Join(",", list)) : "");
 			st.Detail += ((list2.Count > 0) ? ("; LEAKS " + string.Join(",", list2) + " (ruling 16)") : "");
 			st.Detail += ((list3.Count > 0) ? ("; differs from status.json: " + string.Join(",", list3)) : "; same fields as status.json");
 			return (list.Count == 0 && list2.Count == 0 && list3.Count == 0 && S(o, "state") == "running") ? StepStatus.Pass : StepStatus.Fail;
 		});
-		WaitFor("two-live", 300f, () => ProbablyTogether.Server.ByPlayer.Count == 2 && ProbablyTogether.Server.ByPlayer.Keys.All(Net.IsPlayerLive), () => "players " + string.Join(",", Net.Players.Values.Select((PlayerInfo p) => p.Name + "#" + p.Id)));
-		StatusIs("status-join", 15f, (JObject o) => Count(o) == 2 && Names(o).Contains(":bot1") && Names(o).Contains(":bot2") && S(o, "state") == "running");
 		Cmd("cmd-say", "say Hello from the panel " + stamp, (string r) => r.StartsWith("sent to 2 players", StringComparison.Ordinal));
 		Do("save-before", delegate
 		{
@@ -721,11 +756,17 @@ public sealed class CoreOpsServer : BotScript
 		Cmd("cmd-newrun-running", "newrun", (string r) => r.StartsWith("refused: the run is still going", StringComparison.Ordinal));
 		Cmd("cmd-unknown", "frobnicate the shop", (string r) => r == "unknown command");
 		Cmd("cmd-kick-nobody", "kick nobody-here", (string r) => r.StartsWith("no such player", StringComparison.Ordinal));
-		Raw("cmd-bom-crlf", "say external line " + stamp + "\r\nsay second line\r\n", 2, (string r) => r.StartsWith("sent to 2 players", StringComparison.Ordinal), 15f, bom: true);
+		Raw("cmd-bom-crlf", () => "say external line " + stamp + "\r\nsay second line\r\n", 2, (string r) => r.StartsWith("sent to 2 players", StringComparison.Ordinal), 15f, bom: true);
 		Delay("clients-see-chat", 4f);
-		Cmd("cmd-kick", "kick bot2", (string r) => r.StartsWith("kicked bot2", StringComparison.Ordinal));
-		WaitFor("kicked-gone", 20f, () => ProbablyTogether.Server.PlayerCount == 1, () => "players " + ProbablyTogether.Server.PlayerCount);
-		StatusIs("status-leave", 15f, (JObject o) => Count(o) == 1 && Names(o).Contains(":bot1") && !Names(o).Contains(":bot2"));
+		Do("copy-b", delegate
+		{
+			kickName = CopyB()?.Name ?? "";
+			kickId = CopyB()?.Id ?? 0;
+			return "copy B is " + kickName + " (player " + kickId + ")";
+		});
+		Raw("cmd-kick", () => "kick " + kickName + "\n", 1, (string r) => r.StartsWith("kicked " + kickName + " (player " + kickId + ")", StringComparison.Ordinal));
+		WaitFor("kicked-gone", 20f, () => ProbablyTogether.Server.PlayerCount == 1 && !Net.Players.ContainsKey(kickId), () => "players " + ProbablyTogether.Server.PlayerCount);
+		StatusIs("status-leave", 15f, (JObject o) => Count(o) == 1 && Names(o) == Roster() && !Ids(o).Split(',').Contains(kickId.ToString(CultureInfo.InvariantCulture)));
 		WaitFor("day-open", 180f, () => Game.ShopLoaded && (int)Game.Store.storeState == 1, () => "state " + (Game.Store?.storeState).ToString());
 		Cmd("cmd-save-day", "save", (string r) => r.StartsWith("queued", StringComparison.Ordinal));
 		WaitFor("night", 240f, () => Game.ShopLoaded && Game.Day == day0 + 1 && (int)Game.Store.storeState == 2, () => "day " + Game.Day + ", " + (Game.Store?.storeState).ToString());

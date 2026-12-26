@@ -22,6 +22,8 @@ internal static class DnUi
 
 	internal const string CueNight = "night ending agreed";
 
+	internal const string CueCounted = "a saw its vote counted";
+
 	internal const string KGated = "test.gated";
 
 	internal static int GatedReached;

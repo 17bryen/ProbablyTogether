@@ -333,6 +333,19 @@ public abstract class FullDayBot : BotScript
 		return "dialogue step " + DialogueSync.Seq("counter") + ", line " + ((counter.Current == null) ? "none" : (counter.LineUnfinished ? "typing" : (counter.IsChoiceNow ? (counter.Current.choices.Count + " choices") : "shown"))) + ", refused " + DialogueSync.RefusedCount + ((DialogueSync.LastRefused.Length > 0) ? (" (" + DialogueSync.LastRefused + ")") : "");
 	}
 
+	/// Notes the counter's dialogue step before a call, so a dialogue that starts and ends quickly still counts.
+	protected void NoteDialogue(string name)
+	{
+		Do(name, delegate
+		{
+			Dlg0 = DialogueSync.Seq("counter");
+			dlgNoted = true;
+			return "counter dialogue step " + Dlg0;
+		});
+	}
+
+	private bool dlgNoted;
+
 	protected BotStep Talk(string name, float timeout, Func<Dialogue, int> choose, Func<bool> done)
 	{
 		float lastNudge = 0f;
@@ -377,7 +390,11 @@ public abstract class FullDayBot : BotScript
 			return StepStatus.Running;
 		}, delegate
 		{
-			Dlg0 = DialogueSync.Seq("counter");
+			if (!dlgNoted)
+			{
+				Dlg0 = DialogueSync.Seq("counter");
+			}
+			dlgNoted = false;
 			TalkStart = Now;
 		});
 		botStep.TimeoutDetail = () => "not done: " + DlgText() + "; typewriter " + shown + ", Space " + spaces + ", chose " + picks + "; " + Shop();

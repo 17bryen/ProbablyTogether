@@ -12,8 +12,6 @@ namespace ProbablyTogether.Bots.Scripts;
 
 public sealed class DayNightA : DayNightBotBase
 {
-	private float readyAt;
-
 	private int searches;
 
 	private int cashBefore;
@@ -43,8 +41,10 @@ public sealed class DayNightA : DayNightBotBase
 		});
 		WaitFor("opened", 30f, () => DayNightBotBase.State == "OPEN", () => "state " + DayNightBotBase.State);
 		Agree("same-open", 20f, "dn.state", "day", "cash", "dn.queue", "dn.front", "dn.digest", "dn.outing");
+		MarkServer("a-compared-open");
 		WaitFor("closed-by-b", 120f, () => DayNightBotBase.State == "CLOSED", () => "state " + DayNightBotBase.State);
-		Delay("past-close-timers", 5f);
+		// The game's own close timers (hide the front, see the customer out) run on its clock.
+		GameDelay("past-close-timers", 4.5f);
 		Agree("same-close", 20f, "dn.state", "dn.visit", "dn.queue", "dn.client", "dn.front", "dn.digest");
 		int asks = 0;
 		int goOuts = 0;
@@ -123,10 +123,19 @@ public sealed class DayNightA : DayNightBotBase
 		});
 		WaitFor("door-refused", 15f, () => DayNight.LastRefusedWhat == "goOut", () => "refused " + DayNight.LastRefusedWhat + ": " + DayNight.LastRefusedWhy);
 		WaitServer("both-live-before-ready", 60f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.I(v, "dn.live") >= 2, "dn.live");
+		Do("no-timeout-1", delegate
+		{
+			Net.ToServer("dayNight.bot", new MsgDnBot
+			{
+				op = "timeout:3600"
+			});
+			return "tonight starts only when everyone is ready (lab op timeout:3600)";
+		});
 		Ready("ready-1");
 		WaitFor("ready-seen", 15f, () => DayNight.IsReady(Net.LocalPlayer), () => "ready " + string.Join(",", DayNight.ReadyPlayers) + ", waiting " + string.Join(",", DayNight.WaitingPlayers));
-		Delay("barrier-holds", 3f);
+		WaitMark("wait-b-saw-barrier", "b-saw-barrier", 60f);
 		Check("no-night-without-b", () => DayNightBotBase.Day == day0 && DayNightBotBase.State == "CLOSED", () => "day " + DayNightBotBase.Day + " (" + day0 + "), " + DayNightBotBase.State);
+		MarkServer("a-saw-barrier");
 		WaitFor("night-1", 150f, () => DayNightBotBase.Live && DayNightBotBase.Day == day0 + 1 && DayNightBotBase.State == "MORNING", () => "day " + DayNightBotBase.Day + ", " + DayNightBotBase.State + ", live " + DayNightBotBase.Live);
 		Agree("same-night-1", 30f, "day", "cash", "dn.state", "dn.digest", "dn.outing", "dn.ready");
 		Do("open-2", delegate
@@ -183,15 +192,18 @@ public sealed class DayNightA : DayNightBotBase
 		});
 		WaitFor("home-2", 20f, () => DayNightOuting.LocationId == "" && DayNightBotBase.Ps.visitLeftTonight == 0);
 		Agree("same-after-jackson", 20f, "dn.loc", "dn.front", "dn.client", "dn.visit", "dn.outing", "dn.digest");
-		Ready("ready-2");
-		Do("ready-2-time", delegate
+		Do("timeout-2", delegate
 		{
-			readyAt = Time.realtimeSinceStartup;
-			return "t " + readyAt.ToString("F1", CultureInfo.InvariantCulture);
+			Net.ToServer("dayNight.bot", new MsgDnBot
+			{
+				op = "timeout:20"
+			});
+			return "lab op timeout:20 (B stays unready tonight)";
 		});
+		Ready("ready-2");
 		WaitFor("countdown-seen", 15f, () => DayNight.IsReady(Net.LocalPlayer) && DayNight.ReadySecondsLeft >= 0, () => "seconds left " + DayNight.ReadySecondsLeft);
 		WaitFor("night-2-by-timeout", 120f, () => DayNightBotBase.Live && DayNightBotBase.Day == day0 + 2 && DayNightBotBase.State == "MORNING", () => "day " + DayNightBotBase.Day + ", " + DayNightBotBase.State);
-		Check("waited-for-timeout", () => Time.realtimeSinceStartup - readyAt >= 15f, () => "night came " + (Time.realtimeSinceStartup - readyAt).ToString("F1", CultureInfo.InvariantCulture) + " s after ready (timeout 20 s, B never ready)");
+		Check("ended-by-timeout", () => DayNight.LastDayEndedWhy.StartsWith("ready timeout", StringComparison.Ordinal), () => "the day ended: " + DayNight.LastDayEndedWhy);
 		Agree("same-night-2", 30f, "day", "cash", "dn.state", "dn.digest");
 		Do("open-3", delegate
 		{
@@ -237,7 +249,7 @@ public sealed class DayNightA : DayNightBotBase
 			});
 			return "services " + num + ", cash " + cashBefore + " -> 0 on the server";
 		});
-		Delay("cash-applied", 1f);
+		WaitServer("cash-applied", 10f, (IReadOnlyDictionary<string, string> v) => Vars["cantpay"] == "skip" || DayNightBotBase.I(v, "cash") == 0, "cash");
 		Step("cant-pay-indicator", 10f, delegate(BotStep st)
 		{
 			if (Vars["cantpay"] == "skip")
@@ -327,7 +339,8 @@ public sealed class DayNightA : DayNightBotBase
 		});
 		WaitFor("ending-shown", 30f, () => DayNightRun.RunOver && (Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing, () => "run over " + DayNightRun.RunOver + " (" + DayNightRun.Ending + "), panel " + ((Object)(object)GameOverUIManager.Instance != (Object)null && GameOverUIManager.Instance.IsShowing));
 		Agree("same-ended", 20f, "dn.runover");
-		WaitServer("slot-moved-aside", 20f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "dn.slot").StartsWith("0/", StringComparison.Ordinal) && DayNightBotBase.V(v, "dn.slot") != "0/0", "dn.slot", "dn.runover");
+		// The ended run's file stays in its slot so it can be continued; only a new run moves it aside.
+		WaitServer("slot-kept", 20f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "dn.runover").StartsWith("ended", StringComparison.Ordinal) && DayNightBotBase.V(v, "dn.slot") == "1/0", "dn.slot", "dn.runover");
 		Do("gated", delegate
 		{
 			DayNight.LastRefusedWhat = "";
@@ -348,7 +361,7 @@ public sealed class DayNightA : DayNightBotBase
 			return "voted for a new run (B does not vote)";
 		});
 		WaitFor("vote-counted", 15f, () => DayNightRun.NewRunVotes.Contains(Net.LocalPlayer) && DayNightRun.NewRunNeeded == 2, () => "votes " + string.Join(",", DayNightRun.NewRunVotes) + ", needed " + DayNightRun.NewRunNeeded);
-		Delay("vote-holds", 2f);
+		Agree("vote-holds", 15f, "dn.runover", "dn.votes");
 		Check("still-over", () => DayNightRun.RunOver, () => "run over " + DayNightRun.RunOver);
 		Do("new-run", delegate
 		{
@@ -362,7 +375,7 @@ public sealed class DayNightA : DayNightBotBase
 		WaitFor("new-run-loaded", 150f, () => DayNightBotBase.Live && DayNightProbes.Loads > loadsBefore && !DayNightRun.RunOver && DayNightBotBase.Day == 1 && DayNightBotBase.State == "MORNING", () => "loads " + DayNightProbes.Loads + " (" + loadsBefore + "), run over " + DayNightRun.RunOver + ", day " + DayNightBotBase.Day + ", " + DayNightBotBase.State);
 		Check("panel-gone", () => (Object)(object)GameOverUIManager.Instance != (Object)null && !GameOverUIManager.Instance.IsShowing);
 		Agree("same-new-run", 30f, "day", "cash", "dn.state", "dn.digest", "dn.runover");
-		WaitServer("slot-saved-again", 20f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "dn.slot").StartsWith("1/", StringComparison.Ordinal), "dn.slot", "dn.runover");
+		WaitServer("old-run-moved-aside", 20f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "dn.slot") == "1/1", "dn.slot", "dn.runover");
 		Do("open-4", delegate
 		{
 			StoreShutterButton.Instance.OnClick();
@@ -397,11 +410,10 @@ public sealed class DayNightA : DayNightBotBase
 			});
 			return "lab op nightend:aug";
 		});
-		Delay("armed", 1f);
 		Ready("ready-4");
 		WaitFor("night-ending", 120f, () => DayNightBotBase.Live && DayNightRun.RunOver && DayNightRun.Ending == "aug" && GameOverUIManager.Instance.IsShowing && DayNightBotBase.Day == 2, () => "run over " + DayNightRun.RunOver + " (" + DayNightRun.Ending + "), panel " + GameOverUIManager.Instance.IsShowing + ", day " + DayNightBotBase.Day + ", live " + DayNightBotBase.Live);
 		Agree("same-night-ending", 30f, "day", "cash", "dn.state", "dn.digest", "dn.runover");
-		WaitServer("slot-moved-again", 20f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "dn.slot") == "0/2", "dn.slot", "dn.runover");
+		WaitServer("slot-kept-again", 20f, (IReadOnlyDictionary<string, string> v) => DayNightBotBase.V(v, "dn.runover").StartsWith("ended", StringComparison.Ordinal) && DayNightBotBase.V(v, "dn.slot") == "1/1", "dn.slot", "dn.runover");
 		Do("loads-after-ending", delegate
 		{
 			loadsBefore = DayNightProbes.Loads;

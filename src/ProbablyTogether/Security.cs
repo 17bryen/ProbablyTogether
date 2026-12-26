@@ -958,7 +958,19 @@ public static class Security
 				stolenArrestVisit = text;
 				if (store.ArrestCurrentClientForStolenGoods())
 				{
-					store.storeClientData.eleanorArrested = true;
+					// The same three fields the game's trap sets on the server.
+					StoreClientData storeClientData = store.storeClientData;
+					storeClientData.eleanorArrested = true;
+					storeClientData.eleanorArrestDay = Game.Day;
+					int num = SecEleanorTrapPatch.VisitOf(val2);
+					if (num > 0)
+					{
+						storeClientData.eleanorArrestVisit = num;
+					}
+					else
+					{
+						Log.Warn("client: no crate trap visit known for '" + val2?.identifier + "'; the story's arrest visit stays " + storeClientData.eleanorArrestVisit);
+					}
 					break;
 				}
 				stolenArrestVisit = "";
