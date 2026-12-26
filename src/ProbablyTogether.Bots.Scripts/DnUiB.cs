@@ -56,6 +56,7 @@ public sealed class DnUiB : DayNight3Base
 		Check("ending-shown-once", () => DayNightRun.ShownCount == shown0 + 1 && DayNight3Base.EndedLineShown, () => "shown " + (DayNightRun.ShownCount - shown0) + ", ended line " + DayNight3Base.EndedLineShown);
 		WaitFor("a-voted", 120f, () => DayNightRun.NewRunVotes.Any((int p) => p != Net.LocalPlayer) && NewRun.Text.StartsWith("Start a new run: 1/2 voted", StringComparison.Ordinal), () => "votes " + string.Join(",", DayNightRun.NewRunVotes) + ", plate '" + NewRun.Text + "'");
 		Check("plate-shows-a", () => NewRun.Text.Contains(" voted") && NewRun.Text.Contains("not yet") && NewRun.Text.EndsWith("| Start a new run", StringComparison.Ordinal), () => "plate '" + NewRun.Text + "'");
+		WaitFor("a-saw-count", 60f, () => Chat.Lines.Any((Chat.Line l) => l.Player != Net.LocalPlayer && l.Text == DnUi.CueCounted), () => "lines " + string.Join(" | ", Chat.Lines.Select((Chat.Line l) => l.Text)));
 		Do("press", delegate
 		{
 			NewRun.Press();
