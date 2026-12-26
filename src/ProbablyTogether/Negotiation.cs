@@ -388,12 +388,38 @@ public static class Negotiation
 		return null;
 	}
 
+	/// Answers the server gave this player's requests (deals applied here, refusals, confirm questions).
+	public static int Answers;
+
+	public static string LastAnswer = "";
+
+	private static void Answered(string what)
+	{
+		Answers++;
+		LastAnswer = what;
+	}
+
 	internal static void Mirror<T>(string kind, T m, Func<string> check, Action act) where T : NegoMsg
 	{
 		if (!Net.IsClient || m == null)
 		{
 			return;
 		}
+		try
+		{
+			MirrorApply(kind, m, check, act);
+		}
+		finally
+		{
+			if (m.player == Net.LocalPlayer)
+			{
+				Answered(kind + " done");
+			}
+		}
+	}
+
+	private static void MirrorApply<T>(string kind, T m, Func<string> check, Action act) where T : NegoMsg
+	{
 		if (!ShopUp)
 		{
 			Mismatch(kind + ": the shop is not loaded here");
@@ -499,6 +525,7 @@ public static class Negotiation
 		{
 			return;
 		}
+		Answered(r.kind + " " + r.what);
 		if (r.what == "confirm")
 		{
 			ConfirmsAsked++;
