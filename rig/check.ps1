@@ -85,8 +85,10 @@ $tests = @(
   @{ name = 'ping';        tags = 'old','ui';                        about = 'pointing'; run = (Old 'ping' 'ping-server' 'ping-a' 'ping-b') }
   @{ name = 'core-state';  tags = 'old','core';                      about = 'snapshots and resyncs'; run = (Old 'core-state' 'core-state-server' 'core-state-a' 'core-state-b') }
   @{ name = 'counterhelp'; tags = 'old','counter';                   about = 'helping at the counter'; run = (Old 'counterhelp' 'counterhelp-server' 'counterhelp-a' 'counterhelp-b') }
-  @{ name = 'daynight';    tags = 'old','outings','known','later';   about = 'group trip and the night. PARKED: to be rebuilt for every night model (group, individual, several trips a night); see design/04'; run = (Old 'daynight' 'daynight-server' 'daynight-a' 'daynight-b') }
-  @{ name = 'fullday';     tags = 'old','known';                     about = 'a whole day (known: one step, buy-2)'; run = (Old 'fullday' 'fullday-server' 'fullday-a' 'fullday-b') }
+  @{ name = 'daynight';    tags = 'old','outings';                   about = 'the night in both outing models: a group trip, the ready barrier, two nights and the run''s endings; then individual trips, both players out at once, no night while anyone is out, the other player opens the next morning'; run = {
+        & "$rig\suite.ps1" -Name daynight -Server daynight-server -A daynight-a -B daynight-b -TimeoutSec 480
+        & "$rig\suite.ps1" -Name daynight-solo -Server daynight-server -A daynight-solo-a -B daynight-solo-b -Individual -TimeoutSec 480 } }
+  @{ name = 'fullday';     tags = 'old';                             about = 'a whole day for two players: the counter, the back room, what the other may not do, the night, a leave and rejoin mid-day, the next day''s sale'; run = (Old 'fullday' 'fullday-server' 'fullday-a' 'fullday-b') }
   @{ name = 'crew';        tags = 'old';                             about = 'crew tally'; run = (Old 'crew' 'crew-server' 'crew-a' 'crew-b') }
   @{ name = 'carry';       tags = 'old','ui';                        about = 'dragged items'; run = (Old 'carry' 'carry-server' 'carry-a' 'carry-b') }
   @{ name = 'coreops';     tags = 'old','core';                      about = 'server status and chat'; run = (Old 'coreops' 'coreops-server' 'coreops-a' 'coreops-b') }

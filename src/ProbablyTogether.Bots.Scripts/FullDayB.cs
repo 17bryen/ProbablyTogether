@@ -344,6 +344,7 @@ public sealed class FullDayB : FullDayBot
 		Mark("b-backroom-done");
 		WaitMark("wait-a-done-counter", "a-done-counter", 400f);
 		WaitServer("counter-free", 30f, (IReadOnlyDictionary<string, string> d) => FullDayBot.V(d, "fd.holder") == "-1" && FullDayBot.V(d, "fd.customer") == "none", "fd.holder", "fd.customer", "fd.queue").Soft();
+		NoteDialogue("before-call");
 		CallStep("call", standIn: true);
 		Same("b-called", FullDayBot.All.Concat(new string[4] { "fd.holder", "fd.customer", "fd.visit", "fd.queue" }).ToArray());
 		Talk("b-dialogue", 60f, (Dialogue d) => 0, () => FullDayBot.NoDialogue && DialogueSync.Seq("counter") > Dlg0).Soft();
@@ -401,7 +402,7 @@ public sealed class FullDayB : FullDayBot
 			ended0 = FullDayLab.DaysEnded;
 			return "day " + day0 + ", snapshots loaded " + loads0;
 		});
-		Delay("after-close-timers", 6f);
+		GameDelay("after-close-timers", 4.5f);
 		ReadyStep("ready", () => ended0);
 		WaitFor("morning-2", 300f, () => FullDayBot.Live && FullDayLab.Loads > loads0 && FullDayBot.Day == day0 + 1 && FullDayBot.State == "MORNING", () => FullDayBot.Shop() + ", snapshots loaded " + FullDayLab.Loads + ", night " + BotProbes.Read("fd.night"));
 		Same("morning-2", 30f, FullDayBot.All.Concat(new string[7] { "fd.upgrades", "fd.counter", "fd.queue", "fd.head", "fd.holder", "fd.events", "fd.phone" }).ToArray());
@@ -603,7 +604,7 @@ public sealed class FullDayB : FullDayBot
 			ended0 = FullDayLab.DaysEnded;
 			return "day " + day0 + ", cash " + FullDayBot.Ps.playerCash + ", snapshots loaded " + loads0;
 		});
-		Delay("after-close-timers-2", 6f);
+		GameDelay("after-close-timers-2", 4.5f);
 		ReadyStep("ready-2", () => ended0);
 		WaitFor("morning-3", 300f, () => FullDayBot.Live && FullDayLab.Loads > loads0 && FullDayBot.Day == day0 + 1 && FullDayBot.State == "MORNING", () => FullDayBot.Shop() + ", snapshots loaded " + FullDayLab.Loads);
 		Same("morning-3", 30f, FullDayBot.All.Concat(new string[7] { "fd.upgrades", "fd.counter", "fd.queue", "fd.head", "fd.holder", "fd.services", "fd.events" }).ToArray());
@@ -616,6 +617,7 @@ public sealed class FullDayB : FullDayBot
 		Same("opened-3", FullDayBot.All.Concat(new string[2] { "fd.state", "fd.events" }).ToArray());
 		Talk("morning-visitor-3", 90f, (Dialogue d) => 0, () => FullDayLab.CurrentId() == "none" || (FullDayBot.Ps.lockNextBellFlag == 0 && FullDayBot.NoDialogue && FullDayBot.Ps.IsClientDimissable())).Soft();
 		DismissUntilGone("morning-visitor-3-gone", 60f).Soft();
+		NoteDialogue("before-call-3");
 		CallStep("call-3", standIn: true);
 		Same("called-3", FullDayBot.All.Concat(new string[4] { "fd.holder", "fd.customer", "fd.visit", "fd.queue" }).ToArray());
 		Talk("dialogue-3", 60f, (Dialogue d) => 0, () => FullDayBot.NoDialogue && DialogueSync.Seq("counter") > Dlg0).Soft();

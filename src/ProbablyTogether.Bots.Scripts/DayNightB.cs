@@ -40,17 +40,16 @@ public sealed class DayNightB : DayNightBotBase
 			}
 			return "shutter flag " + flagAtClick + ((flagAtClick > 0) ? ": clicked" : ": already settled, not clicked");
 		});
-		Delay("after-click", 0.5f);
 		Check("click-ignored", () => DayNightBotBase.State == "OPEN" && DayNightBotBase.SentOf("dayNight.close") == 0, () => "state " + DayNightBotBase.State + ", dayNight.close sent " + DayNightBotBase.SentOf("dayNight.close"));
 		WaitFor("shutter-settled", 15f, () => DayNightBotBase.Ps.lockShutterButtonFlag == 0, () => "flag " + DayNightBotBase.Ps.lockShutterButtonFlag);
-		Delay("let-a-compare", 6f);
+		WaitMark("wait-a-compared-open", "a-compared-open", 60f);
 		Do("b-close", delegate
 		{
 			StoreShutterButton.Instance.EndAndClose();
 			return "dayNight.close sent " + DayNightBotBase.SentOf("dayNight.close");
 		});
 		WaitFor("closed", 20f, () => DayNightBotBase.State == "CLOSED", () => "state " + DayNightBotBase.State);
-		Delay("past-close-timers", 5f);
+		GameDelay("past-close-timers", 4.5f);
 		Agree("same-close", 20f, "dn.state", "dn.visit", "dn.queue", "dn.client", "dn.front", "dn.digest");
 		WaitFor("map-open", 120f, () => DayNightOuting.MapOpen, () => "map " + DayNightOuting.MapOpen);
 		Agree("same-map", 20f, "dn.map", "dn.front", "dn.digest");
@@ -83,10 +82,10 @@ public sealed class DayNightB : DayNightBotBase
 			other = DayNight.ReadyPlayers.First((int p) => p != Net.LocalPlayer);
 			return "player " + other + " is ready, " + DayNight.ReadySecondsLeft + " s left";
 		});
-		Delay("barrier-holds", 2f);
+		Agree("server-waits-for-me", 20f, "dn.ready", "day", "dn.state");
 		Check("waiting-for-me", () => DayNightBotBase.Day == day0 && DayNight.WaitingPlayers.Contains(Net.LocalPlayer), () => "day " + DayNightBotBase.Day + ", waiting " + string.Join(",", DayNight.WaitingPlayers));
-		// A checks 3 s after its own ready that the night has not started, so wait longer than that.
-		Delay("a-checks-the-barrier", 6f);
+		MarkServer("b-saw-barrier");
+		WaitMark("wait-a-saw-barrier", "a-saw-barrier", 60f);
 		Check("night-still-waits-for-me", () => DayNightBotBase.Day == day0 && DayNightBotBase.State == "CLOSED" && DayNight.WaitingPlayers.Contains(Net.LocalPlayer), () => "day " + DayNightBotBase.Day + ", " + DayNightBotBase.State + ", waiting " + string.Join(",", DayNight.WaitingPlayers));
 		Do("b-ready", delegate
 		{
