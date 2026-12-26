@@ -30,10 +30,14 @@ Protocol 23. Every player needs it.
   buyout, then to the one that joined first.
 - In a Rival Shops run the buyout costs the same for every shop on the same day, a player who joined late included.
 - The Rival Shops score counts what a shop has gained since its start: cash, owned items at half their value and contraband
-  at a quarter, less debt, less everything the shop started with at full value.
+  at a quarter, half of what it spent on Joe Wild's upgrades, and a bought-out property at its full price, less debt, less
+  everything the shop started with at full value.
+- Buying out the shop in a Highest Score run no longer ends the run.
 - A board over the shop ranks every player, with each rival's day, trade, cash, stock, debt, reputation and state.
 - Rival Shops bedtime: every shop goes to sleep together once all are ready, or when the host's bedtime timer runs out; a
-  shop still open then is closed.
+  shop still open then is closed. Soft chimes mark the timer's start, its last minute and its last five seconds. While any
+  shop has a customer the day can't end on, the timer holds in red at one minute. A night the timer starts pays only the
+  services the shop can afford, down the list. Story visitors still waiting come back the next morning.
 - The host keeps a checked copy of every player's latest save.
 - On the hosted shops' list, clicking a shop opens a drawer of its earlier saves, as in single player, for co-op shops and
   Rival Shops runs alike. Loading an earlier day of a Rival Shops run puts every shop and the run's market, requests,
@@ -44,10 +48,10 @@ Protocol 23. Every player needs it.
 - Return to lobby on the host's Esc menu takes the host and every player, still connected, back to the shop's lobby on
   the menu, behind the loading screen; the host's Start opens the shop again for everyone. The host is asked first
   before Return to lobby, and before Main menu or Exit, which disconnect every player.
-- The Fixer, in every player's phone book in a Rival Shops run, hires out jobs against a rival, each behind a standing with a
-  faction and a price: a vandal, a petty thief, a burglar or a crew (Black Market); a tip, a formal complaint or a
-  watchlist (Security); a discount hunter, time-wasters or a poached regular (Lower Levels); false advertisement, a
-  poached patron or a false informant (Upper Levels); a power cut or a raid (Revolution). The buyer pays up front.
+- The Back Channel, in every player's phone book in a Rival Shops run, hires out jobs against a rival, each behind a standing
+  with a faction and a price: a vandal, a petty thief, a burglar, a crew or a false informant (Black Market); a tip, a
+  formal complaint or a watchlist (Security); a discount hunter, time-wasters or a poached regular (Lower Levels);
+  aggressive advertising or a poached patron (Upper Levels); a power cut or a raid (Revolution). The buyer pays up front.
   Nobody can be targeted in their first 3 days or while not connected, one job per rival a day, each job once a week.
 - Stolen goods from a hired theft arrive on the buyer's counter at their next opening, marked stolen; insurance
   replaces them for the victim at their next opening, and an alarm, cartel protection or Alert can stop the thieves. Thieves never take a
@@ -61,28 +65,36 @@ Protocol 23. Every player needs it.
   ended; an unfinished run continues from its entry, and any run can be deleted there.
 - On each shop's first day a go-between comes to the counter and leaves the fixer's number.
 - Customers sometimes gossip about rivals' doings; a shop hit by a fixer job may hear who ordered it from customers of a faction that likes it, from the second day on.
-- The morning after a fixer job, an information dealer offers the shop the name of whoever ordered it, for a price.
-  Information dealers in Rival Shops also sell intel on rivals: their figures, trade and perks, recent hires and open requests.
-  A False informant job makes the next intel its target buys false.
+- The morning after a Back Channel job, an information dealer offers the shop the name of whoever ordered it, for a price.
+  Information dealers in Rival Shops also sell word of who hired the Back Channel against whom. A false informant job makes
+  the next intel its target buys false, and the truth comes out on the day the market event starts.
 - In Rival Shops the city's market events are the same for every shop on the same lobby day.
 - With the Marketplace Requests upgrade, players can post requests on their PC board for rivals to fill. The offer and a
   daily tax are paid up front; the offer comes back if the request runs out, and the items reach the poster's counter.
+- The request window finds any item by name. An item only one trade supplies can't be requested while nobody in the run
+  holds that trade; the window shows it greyed out and names the trade.
+- Water bottles and jugs can be requested empty or full of Basewater, High Quality or Pure water; only full, correctly
+  labelled bottles of that grade or better fill a water request.
+- A broker fills a request at the poster's next opening for a steep price that rises with each order in the week, when no
+  rival should have to.
+- Marketplace Additions on the Rival Shops setup, on by default: without it there are no faction orders and no broker.
 - A cheated customer in Rival Shops walks out for the rival their faction likes most, whether refunded or not, and for a week
   one customer of that faction a day goes there instead.
 - A Scoreboard tab on the calendar screen in Rival Shops lists each shop's cash, starting trade, perks, yesterday's profit
   and score.
 - A district mood in Rival Shops: feuds between shops push the district toward turmoil, good trade toward prosperity. While in turmoil
   or prosperity, prices for every shop move each day by 10 to 25%, more the further the mood has gone; many thefts bring a crackdown, a run of raids makes the Revolution bolder. The
-  city news in the morning report and the newspaper tells of it, never naming who hired the fixer.
-- Competing faction orders in Rival Shops: two opposed orders on every shop's request board; the first filled wins, the other
-  is called off, a market event follows and the news reports it.
-- Insider Trading (Upper Levels) and Outsider Trading (Lower Levels) at the fixer: a price surge or a boycott on goods
+  city news in the morning report and the newspaper tells of it, never naming who hired the Back Channel.
+- Competing faction orders in Rival Shops: two opposed orders, one card each on every shop's request board, posted only when two
+  shops with Marketplace Requests can each supply one side, by trade or by owning the machine that makes the goods. The first
+  filled wins, the other is called off, a market event follows and the news reports it.
+- Insider Trading (Upper Levels) and Outsider Trading (Lower Levels) at the Back Channel: a price surge or a boycott on goods
   chosen on the phone, starting two days later; the day before, a dealer offers the other shops the tip.
 - In Rival Shops every player plays on the host's difficulty without the difficulty screen, and endless mode is not offered.
 - A Rival Shops run has a shortest day (5 minutes unless the host sets it): the bedtime timer cannot end a day sooner than
   that after its morning.
 - A shop started again after its run ended early starts on the lobby's current day, in its old save slot.
-- The fixer's parcel service, from day 1: a courier takes goods with your asking prices to a rival's next opening, where
+- The Back Channel's parcel service, from day 1: a courier takes goods with your asking prices to a rival's next opening, where
   they are offered like any seller's; what is not bought comes back the next day, for a cut of 15% (at least 50).
 - The co-op player list shows in Rival Shops too, with each player's status and a view-only look at their display case.
   It can be dragged anywhere, and the bedtime timer and ready button now sit inside it instead of in a bar of their own.
@@ -92,7 +104,19 @@ Protocol 23. Every player needs it.
 - Random trade and Random perks work in Rival Shops runs: each player's own game draws for their shop, and For All Players
   deals them to everyone who joins. Two shops may have the same trade.
 
+- Chat works in Rival Shops. The host's /visit <player> appraisal books the appraisal board's representative for a player.
+- Customers talk of a rival's shop as it grows, once at each of four milestones. Only the game's ordinary customers gossip
+  or walk out; story characters and augs keep to their own lines.
+- On the hosted shops' list the host can duplicate a shop or rename it by clicking its name; in the lobby the host can
+  change the save, keeping every connected player.
+
 ### Fixed
+- Goods put on the counter at an opening count as delivered only once the game saves them, so a reload brings them again.
+- Parcels and requests take scratchers and bottled water.
+- The Back Channel reads a faction's standing as the game shows it.
+- A duplicated Rival Shops run keeps each shop's start value.
+- A calendar showing rent due in negative days is corrected when the shop loads.
+- A player's own leave no longer shows a disconnect notice, and players go to the menu when the host leaves, as in co-op.
 - A join or resync after a save made during the day no longer deletes the host's latest save.
 
 ## 0.10.4 - 2026-12-17
