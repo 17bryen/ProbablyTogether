@@ -88,9 +88,9 @@ $tests = @(
   @{ name = 'daynight';    tags = 'old','outings','known','later';   about = 'group trip and the night. PARKED: to be rebuilt for every night model (group, individual, several trips a night); see design/04'; run = (Old 'daynight' 'daynight-server' 'daynight-a' 'daynight-b') }
   @{ name = 'fullday';     tags = 'old','known';                     about = 'a whole day (known: one step, buy-2)'; run = (Old 'fullday' 'fullday-server' 'fullday-a' 'fullday-b') }
   @{ name = 'crew';        tags = 'old','known';                     about = 'crew tally (known: bot names)'; run = (Old 'crew' 'crew-server' 'crew-a' 'crew-b') }
-  @{ name = 'carry';       tags = 'old','ui','known';                about = 'dragged items (known: written for the old icon box)'; run = (Old 'carry' 'carry-server' 'carry-a' 'carry-b') }
+  @{ name = 'carry';       tags = 'old','ui';                        about = 'dragged items'; run = (Old 'carry' 'carry-server' 'carry-a' 'carry-b') }
   @{ name = 'coreops';     tags = 'old','core','known';              about = 'server status and chat (known: two steps)'; run = (Old 'coreops' 'coreops-server' 'coreops-a' 'coreops-b') }
-  @{ name = 'dnui';        tags = 'old','ui','known';                about = 'day/night screens (known: one step)'; run = (Old 'dnui' 'dnui-server' 'dnui-a' 'dnui-b') }
+  @{ name = 'dnui';        tags = 'old','ui';                        about = 'day/night screens'; run = (Old 'dnui' 'dnui-server' 'dnui-a' 'dnui-b') }
   @{ name = 'dialogue-live'; tags = 'old','dialogue','known';        about = 'dialogue sync (known: one step)'; run = (Old 'dialogue-live' 'dialogue-live-server' 'dialogue-live-a' 'dialogue-live-b') }
 )
 
