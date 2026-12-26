@@ -769,6 +769,11 @@ public static class DayNightRun
 
 	internal static bool Allowed(string kind)
 	{
+		// A copy's settled report is no action, so it is not refused.
+		if (kind == "save.state")
+		{
+			return true;
+		}
 		if (!kind.StartsWith("dayNight.", StringComparison.Ordinal) && !kind.StartsWith("chat.", StringComparison.Ordinal) && !kind.StartsWith("voice.", StringComparison.Ordinal) && !kind.StartsWith("presence.", StringComparison.Ordinal) && !kind.StartsWith("bot.", StringComparison.Ordinal))
 		{
 			return kind.StartsWith("selftest.", StringComparison.Ordinal);

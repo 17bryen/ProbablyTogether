@@ -18,8 +18,6 @@ internal static class Overlay
 
 	internal static RectTransform ChatArea;
 
-	internal static RectTransform ReadyArea;
-
 	internal static RectTransform NewRunArea;
 
 	internal static RectTransform InputRoot;
@@ -67,28 +65,21 @@ internal static class Overlay
 		ChatArea = Kit.Rect("chat_area", (Transform)(object)Root);
 		Kit.Pin(ChatArea, new Vector2(0f, 0f), new Vector2(16f, 16f));
 		ChatArea.sizeDelta = new Vector2(540f, 360f);
-		RectTransform val2 = Kit.Rect("bellun_probably_together_presence_ready", (Transform)(object)layerRoot);
-		Kit.Stretch(val2);
-		((Transform)val2).SetSiblingIndex(1);
-		ReadyArea = Kit.Rect("ready_area", (Transform)(object)val2);
-		Kit.Pin(ReadyArea, new Vector2(0.5f, 1f), new Vector2(0f, -16f));
-		ReadyArea.sizeDelta = new Vector2(10f, 10f);
 		RectTransform val3 = Kit.Rect("bellun_probably_together_presence_newrun", (Transform)(object)layerRoot);
 		Kit.Stretch(val3);
-		((Transform)val3).SetSiblingIndex(2);
+		((Transform)val3).SetSiblingIndex(1);
 		NewRunArea = Kit.Rect("newrun_area", (Transform)(object)val3);
 		Kit.Pin(NewRunArea, new Vector2(1f, 0f), new Vector2(-16f, 16f));
 		NewRunArea.sizeDelta = new Vector2(10f, 10f);
 		InputRoot = Kit.Rect("bellun_probably_together_presence_chatinput", (Transform)(object)layerRoot);
 		Kit.Pin(InputRoot, new Vector2(0f, 0f), new Vector2(16f, 16f));
 		InputRoot.sizeDelta = new Vector2(540f, 44f);
-		((Transform)InputRoot).SetSiblingIndex(3);
+		((Transform)InputRoot).SetSiblingIndex(2);
 		LoadingRoot = Kit.Rect("bellun_probably_together_presence_loading", (Transform)(object)layerRoot);
 		Kit.Stretch(LoadingRoot);
 		((Transform)LoadingRoot).SetAsLastSibling();
 		((Component)LoadingRoot).gameObject.SetActive(false);
 		((Component)Root).gameObject.SetActive(false);
-		((Component)val2).gameObject.SetActive(false);
 		((Component)val3).gameObject.SetActive(false);
 		((Component)InputRoot).gameObject.SetActive(false);
 		Presence.OnOverlayBuilt();
@@ -100,33 +91,36 @@ internal static class Overlay
 		return true;
 	}
 
+	private static void SetActive(RectTransform r, bool on)
+	{
+		if ((Object)(object)r != (Object)null && ((Component)r).gameObject.activeSelf != on)
+		{
+			((Component)r).gameObject.SetActive(on);
+		}
+	}
+
 	internal static void Tick()
 	{
 		if (Ensure())
 		{
 			bool shopOnline = Ui.ShopOnline;
-			if (((Component)Root).gameObject.activeSelf != shopOnline)
+			bool chatOnline = Ui.ChatOnline;
+			// Rival Shops: the player list and chat show; cursors and lock labels belong to a shared shop.
+			bool flag = chatOnline || VersusPanel.Up;
+			if (((Component)Root).gameObject.activeSelf != flag)
 			{
-				((Component)Root).gameObject.SetActive(shopOnline);
+				((Component)Root).gameObject.SetActive(flag);
 			}
-			GameObject gameObject = ((Component)((Transform)ReadyArea).parent).gameObject;
-			bool flag = shopOnline && ReadyBar.Visible && !NewRun.Visible;
-			if (gameObject.activeSelf != flag)
-			{
-				gameObject.SetActive(flag);
-			}
-			float num = ((flag && DayNightOuting.MapOpen) ? (-84f) : (-16f));
-			if (Mathf.Abs(ReadyArea.anchoredPosition.y - num) > 0.5f)
-			{
-				ReadyArea.anchoredPosition = new Vector2(0f, num);
-			}
+			SetActive(Cursors, shopOnline);
+			SetActive(Labels, shopOnline);
+			SetActive(ChatArea, chatOnline);
 			GameObject gameObject2 = ((Component)((Transform)NewRunArea).parent).gameObject;
 			bool flag2 = shopOnline && NewRun.Visible;
 			if (gameObject2.activeSelf != flag2)
 			{
 				gameObject2.SetActive(flag2);
 			}
-			bool flag3 = shopOnline && Chat.IsOpen;
+			bool flag3 = chatOnline && Chat.IsOpen;
 			if (((Component)InputRoot).gameObject.activeSelf != flag3)
 			{
 				((Component)InputRoot).gameObject.SetActive(flag3);

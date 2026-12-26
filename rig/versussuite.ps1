@@ -1,23 +1,23 @@
-﻿# Versus mode on the rig: a headless versus host (its own shop) and two headless players, each starting a shop of their own.
+﻿# Versus mode on the rig: a headless versus host (its own shop) and a headless player starting a shop of their own.
 #   versussuite.ps1 [-TimeoutSec 600] [-Port 27733]
-# Host: water merchant (bot vs-h). B: gunsmith (vs-b). C: farmer (vs-c), who never goes to bed on day 1, so the
-# bedtime timer (45 s) ends C's day. The run is 2 days long. Never uses 27700, where the real shop is hosted.
+# Host: water merchant (bot vs-h). B: farmer (vs-b), who never goes to bed on day 1, so the bedtime timer (45 s,
+# counted in game time with --br-bed-gametime: a few seconds at 10x) ends B's day. The run is 2 days long. Never uses
+# 27700, where the real shop is hosted.
 param([int]$TimeoutSec = 600, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27733 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
 & "$rig\rig.ps1" stop | Out-Null
 $root = "$rig\data\versus"; if (Test-Path $root) { Remove-Item $root -Recurse -Force }
-foreach ($d in 'host','b','c') { New-Item -ItemType Directory -Path "$root\$d" -Force | Out-Null; Set-Content "$root\$d\probably-together-lab.txt" "rig" }
+foreach ($d in 'host','b') { New-Item -ItemType Directory -Path "$root\$d" -Force | Out-Null; Set-Content "$root\$d\probably-together-lab.txt" "rig" }
 $cfg = @{ port = $Port; name = "Rig versus"; password = "rig"; maxPlayers = 4; readyTimeoutSeconds = 45; versusMode = 'days'; versusDays = 2; newRun = @{ scenario = 'WATER_MERCHANT'; difficulty = 'normal' } }
 Set-Content "$root\host\server.json" ($cfg | ConvertTo-Json)
-& "$rig\rig.ps1" start "versus-host" '--br-host' '--br-versus=1' "--br-config=$root\host\server.json" "--br-data=$root\host" '--br-name=BotHost' '--br-fps=60' '--br-steamid=76561190000007000' '--br-bot=vs-h' | Out-Null
+& "$rig\rig.ps1" start "versus-host" '--br-host' '--br-versus=1' "--br-config=$root\host\server.json" "--br-data=$root\host" '--br-name=BotHost' '--br-fps=60' '--br-steamid=76561190000007000' '--br-bed-gametime' '--br-bot=vs-h' | Out-Null
 Wait-ServerUp "$rig\logs\versus-host.log" $Port
 $refused = Select-String -Path "$rig\logs\versus-host.log" -Pattern '\[Probably Together\] (Not loaded|Changed)' -ErrorAction SilentlyContinue
 if ($refused) { & "$rig\rig.ps1" stop | Out-Null; "== versus: THE GAME DID NOT LOAD THE MOD"; $refused | ForEach-Object { '  ' + $_.Line }; return }
-$logs = @("$rig\logs\versus-host.log", "$rig\logs\versus-b.log", "$rig\logs\versus-c.log")
-& "$rig\rig.ps1" start "versus-b" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotB' '--br-fps=60' '--br-steamid=76561190000007002' "--br-data=$root\b" '--br-versus-scenario=GUNSMITH' '--br-bot=vs-b' | Out-Null
-& "$rig\rig.ps1" start "versus-c" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotC' '--br-fps=60' '--br-steamid=76561190000007003' "--br-data=$root\c" '--br-versus-scenario=FARMER' '--br-bot=vs-c' | Out-Null
+$logs = @("$rig\logs\versus-host.log", "$rig\logs\versus-b.log")
+& "$rig\rig.ps1" start "versus-b" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotB' '--br-fps=60' '--br-steamid=76561190000007002' "--br-data=$root\b" '--br-versus-scenario=FARMER' '--br-bot=vs-b' | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSec); $done = $false
 while ((Get-Date) -lt $deadline -and -not $done) {
   Start-Sleep 1

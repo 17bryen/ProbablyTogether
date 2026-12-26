@@ -24,6 +24,9 @@ internal static class BotTimeScale
 		return scale > 0f;
 	}
 
+	/// The game clock's factor on a bot copy, else 1.
+	internal static float Factor => (BotRunner.Enabled && Prepare()) ? scale : 1f;
+
 	private static void Postfix()
 	{
 		if (BotRunner.Enabled && Time.timeScale != scale)

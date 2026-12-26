@@ -31,6 +31,19 @@ public static class Ui
 		}
 	}
 
+	/// Chat works in a shared shop and, over the run's link, in Rival Shops.
+	internal static bool ChatOnline
+	{
+		get
+		{
+			if (ShopOnline)
+			{
+				return true;
+			}
+			return Net.Versus && (Net.LinkHost || (Net.LinkOnline && Client.Connected)) && InShop;
+		}
+	}
+
 	[SystemInit]
 	internal static void Init()
 	{
@@ -124,7 +137,10 @@ public static class Ui
 			Chat.ClientReset();
 			NewRun.Reset();
 			Notices.ClientReset();
-			JoinMenu.OnDisconnected(why);
+			if (!Net.ToLobby)
+			{
+				JoinMenu.OnDisconnected(why);
+			}
 		}
 	}
 
@@ -218,6 +234,7 @@ public static class Ui
 		RosterView.Tick();
 		Chat.Tick();
 		ReadyBar.Tick();
+		BedMenu.Tick();
 		NewRun.Tick();
 		if (ShopOnline)
 		{

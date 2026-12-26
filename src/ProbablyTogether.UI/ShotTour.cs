@@ -26,14 +26,6 @@ internal static class ShotTour
 
 	private static bool random;
 
-	private static bool plainShot;
-
-	private static bool plainPerksShot;
-
-	private static bool ticked;
-
-	private static bool perksTicked;
-
 	private static int step;
 
 	private static float at;
@@ -200,98 +192,37 @@ internal static class ShotTour
 				{
 					Flow("RulesDone", r);
 				});
-				if (random)
-				{
-					SelectScenario("DRUG_DEALER");
-				}
 				Next();
 			}
 			break;
 		case 8:
-			if (Since > 2f && random && !plainShot)
+			if (Since > 2f)
 			{
-				// Unticked first: the row of boxes next to a long description.
-				plainShot = true;
-				Shot("new-shop-trade-unticked");
-				at = Time.realtimeSinceStartup;
-			}
-			else if (Since > 1f && random && plainShot && !ticked)
-			{
-				// A picture is taken at the end of the frame: tick a step after it.
-				ticked = true;
-				RandomBoxes.LabTick(trade: true, force: false);
-				RandomBoxes.LabTick(trade: true, force: true);
-				RandomBoxes.LabOpenSelect(trade: true);
-				at = Time.realtimeSinceStartup;
-			}
-			else if (Since > 2f)
-			{
-				Shot("new-shop-trade");
+				Shot("new-shop-lobby");
 				Next();
 			}
 			break;
 		case 9:
 			if (Since > 1f)
 			{
-				string want = Args.Get("--br-ui-host-scenario") ?? "GUNSMITH";
-				StartingScenario startingScenario = StartingScenario.GetVisible().First((StartingScenario x) => string.Equals(x.startType.ToString(), want, StringComparison.OrdinalIgnoreCase));
-				instance2.startType = startingScenario.startType;
-				instance2.startScenarioId = startingScenario.id;
-				NewGameSpecializationUI.Close();
-				instance.OpenPerkInterface();
-				foreach (string item in (Args.Get("--br-ui-host-perks") ?? "saving,alert").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-				{
-					StartingPerk startingPerk = Perks.Def(item.Trim());
-					if (startingPerk != null)
-					{
-						instance2.startingPerks.Add(startingPerk);
-					}
-				}
-				PerkScreens.Unlock();
+				List<string> list = (Args.Get("--br-ui-host-perks") ?? "saving,alert").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select((string q) => q.Trim()).ToList();
+				LobbyNet.SetChoice(Args.Get("--br-ui-host-scenario") ?? "GUNSMITH", list, random, random);
+				LobbyNet.SetReady(ready: true);
 				Next();
 			}
 			break;
 		case 10:
-			if (Since > 2f && random && !plainPerksShot)
+			if (Since > 2f)
 			{
-				plainPerksShot = true;
-				Shot("new-shop-perks-unticked");
-				at = Time.realtimeSinceStartup;
-			}
-			else if (Since > 1f && random && plainPerksShot && !perksTicked)
-			{
-				perksTicked = true;
-				RandomBoxes.LabTick(trade: false, force: false);
-				RandomBoxes.LabTick(trade: false, force: true);
-				at = Time.realtimeSinceStartup;
-			}
-			else if (Since > 2f)
-			{
-				Shot("new-shop-perks");
+				Shot("new-shop-lobby-ready");
 				Next();
 			}
 			break;
 		case 11:
 			if (Since > 1f)
 			{
-				NewGamePerksUI.CloseWithoutReturning();
-				instance.OnPerksContinue();
-				Next();
-			}
-			break;
-		case 12:
-			if (Since > 2f)
-			{
-				Shot("new-shop-difficulty");
-				Next();
-			}
-			break;
-		case 13:
-			if (Since > 1f)
-			{
-				instance2.difficultyId = "normal";
-				NewGameDifficultyUI.CloseWithoutReturning();
-				instance.OnPerkFinishedClick();
+				HostFlow.LobbyStart();
+				step = 13;
 				Next();
 			}
 			break;

@@ -91,8 +91,8 @@ public sealed class DayNightB : DayNightBotBase
 		{
 			ReadyBar.View view = DayNight.ReadyView();
 			Vars["rv"] = "active " + view.Active + ", ready " + string.Join(",", view.Ready) + ", needed " + view.Needed + ", " + view.SecondsLeft + " s, can press " + view.CanPress;
-			ReadyBar.Press(ready: true);
-			return "the ready indicator's button pressed (view: " + Vars["rv"] + "); dayNight.ready sent " + DayNightBotBase.SentOf("dayNight.ready");
+			string text = BedMenu.BotEndNight();
+			return text + " (view: " + Vars["rv"] + "); dayNight.ready sent " + DayNightBotBase.SentOf("dayNight.ready");
 		});
 		Check("indicator-view", () => Vars["rv"].StartsWith("active True, ready " + other + ", needed 2, ", StringComparison.Ordinal) && Vars["rv"].EndsWith("can press True", StringComparison.Ordinal), () => Vars["rv"]);
 		WaitFor("night-1", 150f, () => DayNightBotBase.Live && DayNightBotBase.Day == day0 + 1 && DayNightBotBase.State == "MORNING", () => "day " + DayNightBotBase.Day + ", " + DayNightBotBase.State + ", live " + DayNightBotBase.Live);

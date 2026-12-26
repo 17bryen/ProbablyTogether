@@ -90,6 +90,11 @@ public static class Specs
 
 	internal static int OfferedCount => offered.Count;
 
+	internal static string OfferedId(int index)
+	{
+		return (index >= 0 && index < offered.Count) ? offered[index].Key : null;
+	}
+
 	internal static bool ChooseOffered(int index)
 	{
 		if (index < 0 || index >= offered.Count)
@@ -154,7 +159,71 @@ public static class Specs
 
 	public static bool Holds(int seat, string id)
 	{
-		return seat > 0 && TakenBy(id) == seat;
+		if (seat <= 0 || string.IsNullOrEmpty(id))
+		{
+			return false;
+		}
+		Member member = Members.BySeat(seat);
+		if (member == null)
+		{
+			return false;
+		}
+		if (member.x.TryGetValue("spec", out var value) && string.Equals(value, id, StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+		return member.x.TryGetValue(MoreFact, out var value2) && value2.Split(',').Any((string t) => string.Equals(t, id, StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// Apprentice and Rock Bottom: any number of players hold them, and their machines are everyone's.
+	public static bool Shareable(string id)
+	{
+		return string.Equals(id, "APPRENTICE", StringComparison.OrdinalIgnoreCase) || string.Equals(id, "ROCK_BOTTOM", StringComparison.OrdinalIgnoreCase);
+	}
+
+	/// The seat holding this trade as theirs alone (0: nobody, or a trade anyone may hold).
+	public static int HeldBy(string id)
+	{
+		return Shareable(id) ? 0 : TakenBy(id);
+	}
+
+	/// The machine kinds of a trade, as Joe Wild's entries give them.
+	internal static IEnumerable<string> MachinesOf(string trade)
+	{
+		List<string> list = new List<string>();
+		if (trade != null && tradeMachines.TryGetValue(trade, out var value))
+		{
+			list.AddRange(value);
+		}
+		if (trade != null && extraTools.TryGetValue(trade, out var value2))
+		{
+			list.AddRange(value2.Where((string t) => !list.Contains(t)));
+		}
+		return list;
+	}
+
+	/// The trade whose machine this kind is (null: nobody's).
+	internal static string TradeOfMachine(string identifier)
+	{
+		if (string.IsNullOrEmpty(identifier))
+		{
+			return null;
+		}
+		foreach (KeyValuePair<string, string[]> tradeMachine in tradeMachines)
+		{
+			if (Array.IndexOf(tradeMachine.Value, identifier) >= 0)
+			{
+				return tradeMachine.Key;
+			}
+		}
+		foreach (KeyValuePair<string, string[]> extraTool in extraTools)
+		{
+			if (Array.IndexOf(extraTool.Value, identifier) >= 0)
+			{
+				return extraTool.Key;
+			}
+		}
+		return null;
 	}
 
 	private static readonly Dictionary<string, string> wildTrades = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -399,6 +468,10 @@ public static class Specs
 
 	public static string WildNote(string upgradeId)
 	{
+		if (Net.Versus)
+		{
+			return VersusTrades.WildRefusal(upgradeId) ?? "";
+		}
 		string text = WildTrade(upgradeId);
 		if (text == null || !Net.IsOnline || !Bays.Enabled || !Game.ShopLoaded)
 		{
@@ -456,7 +529,7 @@ public static class Specs
 		List<KeyValuePair<string, string>> list = new List<KeyValuePair<string, string>>();
 		foreach (KeyValuePair<string, string> item in ServerMode.PlayableScenarioList())
 		{
-			if (!string.Equals(item.Key, "ROCK_BOTTOM", StringComparison.OrdinalIgnoreCase) && TakenBy(item.Key) == 0)
+			if (HeldBy(item.Key) == 0)
 			{
 				list.Add(item);
 			}
@@ -942,12 +1015,12 @@ public static class Specs
 			Refuse(from, "This shop deals trades at random.");
 			return;
 		}
-		if (!ServerMode.PlayableScenarioList().Any((KeyValuePair<string, string> s) => string.Equals(s.Key, id, StringComparison.OrdinalIgnoreCase)) || (id == "ROCK_BOTTOM" && !dealt))
+		if (!ServerMode.PlayableScenarioList().Any((KeyValuePair<string, string> s) => string.Equals(s.Key, id, StringComparison.OrdinalIgnoreCase)))
 		{
 			Refuse(from, "That is not a specialization this shop offers.");
 			return;
 		}
-		int num2 = TakenBy(id);
+		int num2 = HeldBy(id);
 		if (num2 != 0)
 		{
 			Refuse(from, Members.NameOf(num2) + " already has that specialization.");
@@ -979,6 +1052,10 @@ public static class Specs
 		}
 		Kits++;
 		Net.ToAll("spec.kit", msgSpecKit);
+		if (Shareable(id))
+		{
+			machines = "";
+		}
 		Members.SetFacts(num, new Dictionary<string, string>
 		{
 			{ "spec", id },
@@ -1204,6 +1281,12 @@ public static class Specs
 		{
 			// Fallback for when the game's own trade screen cannot be used.
 			window = null;
+			OpenWindow();
+		}
+		else if (window != null && WindowUp && !Choices().Select((KeyValuePair<string, string> c) => c.Key).SequenceEqual(offered.Select((KeyValuePair<string, string> c) => c.Key)))
+		{
+			// A pick's member facts can land after its kit: put the window up again with what is left.
+			CloseWindow();
 			OpenWindow();
 		}
 	}

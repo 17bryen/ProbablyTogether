@@ -65,19 +65,28 @@ public static class RandomStarts
 		return new Random(seed);
 	}
 
-	/// Trades nobody holds, Rock Bottom included.
+	/// The founder's trade and perks, dealt already in the lobby; the founding draw takes them instead of drawing.
+	internal static string FounderTrade;
+
+	internal static List<string> FounderPerks;
+
+	/// Trades nobody holds, Rock Bottom included; Apprentice and Rock Bottom are always free.
 	/// founding: a shop not loaded yet, where nobody holds anything.
 	internal static List<string> TradePool(bool founding = false)
 	{
 		return (from s in ServerMode.PlayableScenarioList()
-			where founding || Specs.TakenBy(s.Key) == 0
+			where founding || Specs.HeldBy(s.Key) == 0
 			select s.Key).ToList();
 	}
 
 	internal static string DrawTrade(int seat, bool founding = false)
 	{
-		List<string> list = TradePool(founding);
-		if (list.Count == 0)
+		return DrawFrom(TradePool(founding), seat);
+	}
+
+	internal static string DrawFrom(List<string> list, int seat)
+	{
+		if (list == null || list.Count == 0)
 		{
 			return null;
 		}
@@ -86,17 +95,22 @@ public static class RandomStarts
 		return text;
 	}
 
+	/// Bots only: these perks lead every shuffle of the draw, when this player may take them.
+	internal static List<string> ForceFirst;
+
 	/// A set the game's perk screen would accept: within 3 points and the slots, no two that exclude each other,
 	/// none locked for this player. Aims for exactly 3 points with good and bad perks mixed.
+	/// A perk that adds slots (the game's maxSlot: Colorful Character, Specialist) has the set fill every slot.
 	internal static List<string> DrawPerks(int seat, Func<string, string> lockOf)
 	{
 		Random random = Dice(seat);
 		List<string> list = Perks.Known.Where((string id) => Perks.Def(id) != null && lockOf(id) == null).OrderBy((string id) => id, StringComparer.Ordinal).ToList();
+		List<string> first = (ForceFirst ?? new List<string>()).Where(list.Contains).ToList();
 		List<string> list2 = null;
 		int num = int.MinValue;
 		for (int i = 0; i < 400; i++)
 		{
-			List<string> list3 = list.OrderBy((string _) => random.Next()).ToList();
+			List<string> list3 = first.Concat(list.Except(first).OrderBy((string _) => random.Next())).ToList();
 			int num2 = random.Next(2, 5);
 			List<string> list4 = new List<string>();
 			foreach (string id in list3)
@@ -110,11 +124,15 @@ public static class RandomStarts
 					continue;
 				}
 				StartingPerk startingPerk = Perks.Def(id);
+				if (list4.Count + 1 >= num2 && startingPerk.maxSlot == 0 && Perks.Points(list4) + startingPerk.cost > 3)
+				{
+					// The last slot takes a perk that keeps the set within 3 points.
+					continue;
+				}
 				list4.Add(id);
 				if (startingPerk.maxSlot > 0)
 				{
-					// Colorful Character's slots may be filled with more perks.
-					num2 += random.Next(1, startingPerk.maxSlot + 1);
+					num2 = Perks.Slots(list4);
 				}
 			}
 			int num3 = Perks.Points(list4);
@@ -147,7 +165,7 @@ public static class RandomStarts
 		founderTell = true;
 		if (trade)
 		{
-			string text = DrawTrade(1, founding: true);
+			string text = FounderTrade ?? DrawTrade(1, founding: true);
 			if (text != null && Enum.TryParse<NewGameData.StartType>(text, ignoreCase: true, out var result))
 			{
 				SetScenario(ngd, result);
@@ -156,7 +174,30 @@ public static class RandomStarts
 		}
 		if (perks)
 		{
-			SetPerks(ngd, DrawPerks(1, (string _) => null));
+			SetPerks(ngd, FounderPerks ?? DrawPerks(1, (string _) => null));
+		}
+		FounderTrade = null;
+		FounderPerks = null;
+	}
+
+	/// Versus: this copy deals its own player's trade and perks for a shop of their own, and shows them once it is up.
+	internal static void DealOwn(NewGameData ngd, bool trade, bool perks)
+	{
+		if (trade)
+		{
+			// Uniquely Qualified across the run: only trades nobody else in it has.
+			string text = DrawFrom(VersusTrades.FreeTrades(), Math.Max(1, Net.LocalPlayer));
+			if (text != null && Enum.TryParse<NewGameData.StartType>(text, ignoreCase: true, out var result))
+			{
+				SetScenario(ngd, result);
+				ShowTrade = text;
+			}
+		}
+		if (perks)
+		{
+			List<string> list = DrawPerks(Math.Max(1, Net.LocalPlayer), (string _) => null);
+			ngd.startingPerks = list.Select(Perks.Def).Where((StartingPerk p) => p != null).ToList();
+			ShowPerks = list;
 		}
 	}
 
@@ -385,7 +426,7 @@ public static class RandomStarts
 			carried.Remove(item);
 			if (keyValuePair.Key != null && Specs.Of(item) == null)
 			{
-				string id = (Specs.TakenBy(keyValuePair.Key) == 0) ? keyValuePair.Key : DrawTrade(item);
+				string id = (Specs.HeldBy(keyValuePair.Key) == 0) ? keyValuePair.Key : DrawTrade(item);
 				if (id != null)
 				{
 					Specs.PickFor(num, id, dealt: true, tell: id != keyValuePair.Key);

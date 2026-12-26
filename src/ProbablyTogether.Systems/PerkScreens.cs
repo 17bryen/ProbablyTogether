@@ -306,7 +306,7 @@ public static class PerkScreens
 		}
 		string key = selected.startType.ToString();
 		bool flag = Offered(selected);
-		int num = Specs.TakenBy(key.ToUpperInvariant());
+		int num = Specs.Holds(Members.LocalSeat, key) ? Members.LocalSeat : Specs.HeldBy(key.ToUpperInvariant());
 		if (!flag && (Object)(object)component.warning != (Object)null)
 		{
 			component.warning.text = (num > 0 && num == Members.LocalSeat) ? Lang.Tr("This is your trade now. Pick another one, or go back to keep it.") : ((num > 0) ? Lang.Trf("{0} is this shop's {1}.", Members.NameOf(num), selected.GetTitle()) : Lang.Tr("Not a trade for a shared shop."));
@@ -513,11 +513,12 @@ public static class PerkScreens
 	/// What locks a perk: the game's answer, else the shop's.
 	internal static StartingPerk LockedBy(StartingPerk perk)
 	{
-		if (perk == null || !PerksOpen)
+		if (perk == null || (!PerksOpen && !Lobby.PickingPerks))
 		{
 			return null;
 		}
-		string text = Perks.LockReason(Members.LocalSeat, perk.id);
+		// From the lobby: what the other players there chose.
+		string text = Lobby.PickingPerks ? LobbyNet.PerkLock(LobbyNet.View, perk.id, LobbyNet.Me) : Perks.LockReason(Members.LocalSeat, perk.id);
 		if (text == null)
 		{
 			return null;
@@ -683,7 +684,7 @@ public static class PerkScreens
 			}
 			string text = (string.IsNullOrEmpty(Net.ServerName) ? Lang.Tr("This shop") : Net.ServerName);
 			// A new run: the server deals this player last run's draw again.
-			if (flag2 || (flag && Bays.BayOf(localSeat) == null) || (flag && RandomStarts.Redealing(localSeat, trade: true)) || (!flag && flag3 && RandomStarts.Redealing(localSeat, trade: false)))
+			if (flag2 || (flag && Bays.BayOf(localSeat) == null) || (flag && RandomStarts.Redealing(localSeat, trade: true)) || (!flag && flag3 && RandomStarts.Redealing(localSeat, trade: false)) || (flag && LobbyNet.Awaiting(localSeat, trade: true)) || (!flag && flag3 && LobbyNet.Awaiting(localSeat, trade: false)))
 			{
 				ShowCover(Lang.Trf("{0}: your place in the shop is being set up...", text));
 				return;
@@ -786,7 +787,8 @@ public static class PerkScreens
 	}
 }
 
-/// A trade somebody has cannot be continued with on the game's trade screen.
+/// A trade somebody has cannot be continued with on the game's trade screen: in a shop, in the lobby, in a
+/// Rival Shops run.
 [HarmonyPatch(typeof(StartingScenario), "CanStart")]
 internal static class PerkScreensCanStartPatch
 {
@@ -798,6 +800,10 @@ internal static class PerkScreensCanStartPatch
 			{
 				string key = __instance.startType.ToString();
 				__result = Specs.Choices().Any((KeyValuePair<string, string> c) => string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase));
+			}
+			else if (__result && __instance != null && (Lobby.PickingTrade || Versus.Picking))
+			{
+				__result = Lobby.TradeLock(__instance.startType.ToString()) == null;
 			}
 		}
 		catch

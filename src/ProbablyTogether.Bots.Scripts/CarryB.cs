@@ -74,11 +74,11 @@ public sealed class CarryB : CarryBotBase
 		return "no cursor for player " + player + " yet";
 	}
 
-	// The overlay's own buttons (the roster's collapse) take clicks; cursors, tags and ghosts must not.
+	// The overlay's buttons and the roster's header (its drag handle) take clicks; cursors, tags and ghosts must not.
 	private static string Blockers()
 	{
 		return string.Join(", ", from g in ((Component)Overlay.Root).GetComponentsInChildren<Graphic>(true)
-			where g.raycastTarget && (Object)(object)((Component)g).GetComponent<Selectable>() == (Object)null
+			where g.raycastTarget && (Object)(object)((Component)g).GetComponent<Selectable>() == (Object)null && ((Object)g).name != "header_row"
 			select ((Object)g).name);
 	}
 

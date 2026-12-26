@@ -618,8 +618,8 @@ internal static class HostMenu
 		CloseDialog();
 	}
 
-	/// Headless test: --br-ui-host --br-ui-hostflow walks the host flow; --br-ui-host-slot=new (--br-ui-host-scenario=<ID>,
-	/// --br-ui-host-perks=a,b) or =<n> (--br-ui-host-morning=<file>); --br-ui-host-go presses Host.
+	/// Headless test: --br-ui-host --br-ui-hostflow walks the host flow to the lobby and starts from it;
+	/// --br-ui-host-slot=new (--br-ui-host-scenario=<ID>, --br-ui-host-perks=a,b) or =<n> (--br-ui-host-morning=<file>).
 	private static void FlowTest()
 	{
 		try
@@ -643,7 +643,6 @@ internal static class HostMenu
 			Log.Info("ui: host flow test: list " + (LoadGameUI.IsOpen ? "up" : "NOT up") + "; shops [" + string.Join(" | ", list) + "]");
 			MainMenuUIController instance = MainMenuUIController.Instance;
 			NewGameData instance2 = NewGameData.Instance;
-			CustomUIManager instance3 = CustomUIManager.Instance;
 			string text = Args.Get("--br-ui-host-slot") ?? "new";
 			if (text == "new")
 			{
@@ -658,34 +657,30 @@ internal static class HostMenu
 				{
 					typeof(HostFlow).GetMethod("RulesDone", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, new object[1] { r });
 				});
+				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up"));
 				string want = Args.Get("--br-ui-host-scenario") ?? "WATER_MERCHANT";
-				StartingScenario startingScenario = StartingScenario.GetVisible().FirstOrDefault((StartingScenario x) => string.Equals(x.startType.ToString(), want, StringComparison.OrdinalIgnoreCase));
-				Log.Info("ui: host flow test: trade screen " + ((instance3.GetWindow("new_game_specialization") != null && instance3.GetWindow("new_game_specialization").IsAlive) ? "up" : "NOT up") + "; scenario " + ((startingScenario != null) ? startingScenario.id : "not found"));
-				if (startingScenario == null)
+				List<string> perks = (Args.Get("--br-ui-host-perks") ?? "").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select((string q) => q.Trim()).ToList();
+				string text3 = Lobby.LabPick(want, perks);
+				Log.Info("ui: host flow test: the trade and perks " + ((text3 == null) ? "picked on the game's screens from the lobby" : ("NOT picked on the game's screens: " + text3)));
+				if (text3 != null)
 				{
-					return;
+					ProbablyTogether.Systems.LobbyNet.SetChoice(want, perks, randomTrade: false, randomPerks: false);
 				}
-				instance2.startType = startingScenario.startType;
-				instance2.startScenarioId = startingScenario.id;
-				NewGameSpecializationUI.Close();
-				instance.OpenPerkInterface();
-				bool flag2 = instance3.GetWindow("new_game_perks") != null && instance3.GetWindow("new_game_perks").IsAlive;
-				foreach (string item in (Args.Get("--br-ui-host-perks") ?? "").Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
+				Log.Info("ui: host flow test: in the lobby as " + ProbablyTogether.Systems.LobbyNet.Describe(ProbablyTogether.Systems.LobbyNet.Mine) + "; its Start hosts the shop");
+				HostFlow.LobbyStart();
+			}
+			else if (!string.IsNullOrEmpty(Args.Get("--br-ui-host-drawer")))
+			{
+				int id = (text == "run") ? SaveUIManager.GetOrderedSlotIds().FirstOrDefault(HostRuns.Is) : int.Parse(text, CultureInfo.InvariantCulture);
+				if (!string.IsNullOrEmpty(Args.Get("--br-ui-host-copy")))
 				{
-					StartingPerk startingPerk = ProbablyTogether.Systems.Perks.Def(item.Trim());
-					if (startingPerk != null)
-					{
-						instance2.startingPerks.Add(startingPerk);
-					}
+					CopyRenameTest(id, Args.Get("--br-ui-host-copy"));
 				}
-				Log.Info("ui: host flow test: perk screen " + (flag2 ? "up" : "NOT up") + "; picked [" + string.Join(",", instance2.startingPerks.Select((StartingPerk q) => q.id)) + "]");
-				NewGamePerksUI.CloseWithoutReturning();
-				instance.OnPerksContinue();
-				bool flag3 = instance3.GetWindow("new_game_difficulty") != null && instance3.GetWindow("new_game_difficulty").IsAlive;
-				Log.Info("ui: host flow test: difficulty screen " + (flag3 ? "up" : "NOT up") + "; its Start hosts the shop");
-				instance2.difficultyId = "normal";
-				NewGameDifficultyUI.CloseWithoutReturning();
-				instance.OnPerkFinishedClick();
+				DrawerTest(id, Args.Get("--br-ui-host-drawer"));
+				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up") + " after the drawer's Load");
+				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
+				HostFlow.LobbyStart();
 			}
 			else
 			{
@@ -693,6 +688,9 @@ internal static class HostMenu
 				instance2.saveFile = Args.Get("--br-ui-host-morning");
 				LoadGameUI.Close();
 				instance.StartNewGameClick();
+				Log.Info("ui: host flow test: lobby " + (HostPanels.LobbyOpen ? "up" : "NOT up") + " for shop " + text);
+				ProbablyTogether.Systems.LobbyNet.SetReady(ready: true);
+				HostFlow.LobbyStart();
 			}
 			Log.Info("ui: host flow test: hosted " + HostFlow.Reached + " time(s) from the flow; role " + Net.Role);
 		}
@@ -700,6 +698,85 @@ internal static class HostMenu
 		{
 			Log.Error("ui: host flow test threw: " + ex);
 		}
+	}
+
+	/// Headless test: --br-ui-host-drawer=credit:<n>|newest|oldest opens the drawer of shop <slot> (or of the Rival Shops run,
+	/// --br-ui-host-slot=run) on the list and presses Load on that earlier save.
+	private static object BoundPlate(int id)
+	{
+		if (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("bound").GetValue() is System.Collections.IDictionary dictionary)
+		{
+			foreach (object value in dictionary.Values)
+			{
+				if (HarmonyLib.Traverse.Create(value).Field("slotId").GetValue() is int num && num == id)
+				{
+					return value;
+				}
+			}
+		}
+		return null;
+	}
+
+	/// Headless test: --br-ui-host-copy=<name> presses Duplicate on the shop, then renames the copy on its name:
+	/// a first click selects it, a second opens the game's name field.
+	private static void CopyRenameTest(int id, string name)
+	{
+		List<int> list = SaveUIManager.GetOrderedSlotIds().ToList();
+		HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "OnDuplicateClicked").Invoke(null, new object[1] { id });
+		int num = SaveUIManager.GetOrderedSlotIds().FirstOrDefault((int i) => !list.Contains(i));
+		object obj = BoundPlate(num);
+		Log.Info("ui: host flow test: Duplicate on " + id + " made " + num + " ('" + (SaveUIManager.GetPreview(num)?.GetDisplayName() ?? "?") + "')" + ((obj == null) ? "; its plate is NOT on the list" : ""));
+		if (obj == null)
+		{
+			return;
+		}
+		System.Reflection.MethodInfo methodInfo = HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "BeginRename");
+		methodInfo.Invoke(null, new object[1] { obj });
+		bool flag = HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("renamingPlate").GetValue() != null;
+		// Selecting rebuilds the list's plates: the second click lands on the new one.
+		obj = BoundPlate(num) ?? obj;
+		methodInfo.Invoke(null, new object[1] { obj });
+		TMP_InputField tMP_InputField = HarmonyLib.Traverse.Create(obj).Field("rename").GetValue() as TMP_InputField;
+		bool flag2 = HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("renamingPlate").GetValue() != null && (Object)(object)tMP_InputField != (Object)null;
+		Log.Info("ui: host flow test: the first click on the copy's name " + (flag ? "RENAMES" : "selects") + "; the second " + (flag2 ? "opens the name field" : "does NOT open the name field"));
+		if (!flag2)
+		{
+			return;
+		}
+		tMP_InputField.text = name;
+		HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "EndRename").Invoke(null, new object[1] { false });
+		Log.Info("ui: host flow test: the copy is now '" + (SaveUIManager.GetPreview(num)?.GetDisplayName() ?? "?") + "'");
+	}
+
+	private static void DrawerTest(int id, string pick)
+	{
+		object plate = null;
+		if (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("bound").GetValue() is System.Collections.IDictionary dictionary)
+		{
+			foreach (object value in dictionary.Values)
+			{
+				if (HarmonyLib.Traverse.Create(value).Field("slotId").GetValue() is int num && num == id)
+				{
+					plate = value;
+				}
+			}
+		}
+		object index = HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("expandedIndex").GetValue();
+		object index2 = (plate != null) ? HarmonyLib.Traverse.Create(plate).Field("index").GetValue() : null;
+		if (plate != null && !Equals(index, index2))
+		{
+			HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "ToggleExpanded").Invoke(null, new object[1] { plate });
+		}
+		List<SaveHistoryEntry> list = (HarmonyLib.Traverse.Create(typeof(LoadGameUI)).Field("expandedHistory").GetValue() as List<SaveHistoryEntry>) ?? new List<SaveHistoryEntry>();
+		Log.Info("ui: host flow test: drawer of " + id + " " + ((plate != null) ? "open" : "NOT found") + " with " + list.Count + " earlier save(s): " + string.Join(" | ", list.Select((SaveHistoryEntry h) => h.file + " day " + h.dayCount + " credit " + h.credit)));
+		SaveHistoryEntry saveHistoryEntry = pick.StartsWith("credit:", StringComparison.Ordinal) ? list.FirstOrDefault((SaveHistoryEntry h) => h.credit.ToString(CultureInfo.InvariantCulture) == pick.Substring(7)) : ((pick == "newest") ? list.FirstOrDefault() : list.LastOrDefault());
+		if (saveHistoryEntry == null)
+		{
+			Log.Error("ui: host flow test: no earlier save in the drawer for '" + pick + "'");
+			return;
+		}
+		Log.Info("ui: host flow test: Load on " + saveHistoryEntry.file + " (day " + saveHistoryEntry.dayCount + ")");
+		HarmonyLib.AccessTools.Method(typeof(LoadGameUI), "OnLoadClicked").Invoke(null, new object[3] { id, saveHistoryEntry.file, saveHistoryEntry.version });
 	}
 
 	/// Headless test: --br-ui-host opens the window, --br-ui-host-slot=new|<n> and --br-ui-host-scenario=<ID> choose,

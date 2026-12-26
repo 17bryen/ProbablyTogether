@@ -31,6 +31,8 @@ public static class BotRunner
 
 	private static bool stepBegun;
 
+	private static readonly List<KeyValuePair<string, float>> stepTimes = new List<KeyValuePair<string, float>>();
+
 	public const string LabRoot = "C:\\ProgramData\\SSLabs\\";
 
 	internal static bool WasStarted => started;
@@ -291,6 +293,7 @@ public static class BotRunner
 
 	private static void End(BotStep step, bool ok)
 	{
+		stepTimes.Add(new KeyValuePair<string, float>(step.Name, step.Elapsed));
 		if (step.Quiet && ok)
 		{
 			BotLog.Info(current.Name, step.Name + " " + step.Detail);
@@ -322,14 +325,14 @@ public static class BotRunner
 	{
 		float num = Time.realtimeSinceStartup - scriptStart;
 		int num2 = current.Steps.Count((BotStep s) => !s.Quiet);
-		string text = num.ToString("F1", CultureInfo.InvariantCulture);
+		string text = num.ToString("F1", CultureInfo.InvariantCulture) + " s" + Slowest();
 		if (failed == 0 && counted == num2)
 		{
-			BotLog.Pass(current.Name, "done", passed + " steps passed in " + text + " s");
+			BotLog.Pass(current.Name, "done", passed + " steps passed in " + text);
 		}
 		else
 		{
-			BotLog.Fail(current.Name, "done", failed + (num2 - counted) + " of " + num2 + " steps failed or not run (first: " + (firstFail ?? "-") + ") in " + text + " s");
+			BotLog.Fail(current.Name, "done", failed + (num2 - counted) + " of " + num2 + " steps failed or not run (first: " + (firstFail ?? "-") + ") in " + text);
 		}
 		if (BotProbes.Resends > 0 || BotProbes.Held > 0)
 		{
@@ -338,6 +341,15 @@ public static class BotRunner
 		BotProbes.ForgetAsks();
 		current = null;
 		AllDone();
+	}
+
+	// The three longest steps, so a run's time can be traced to its waits.
+	private static string Slowest()
+	{
+		IEnumerable<string> top = stepTimes.Where((KeyValuePair<string, float> p) => p.Value >= 1f).OrderByDescending((KeyValuePair<string, float> p) => p.Value).Take(3)
+			.Select((KeyValuePair<string, float> p) => p.Key + " " + p.Value.ToString("F1", CultureInfo.InvariantCulture));
+		string list = string.Join(", ", top);
+		return (list.Length > 0) ? (" (longest: " + list + ")") : "";
 	}
 
 	private static void AllDone()

@@ -44,6 +44,24 @@ public sealed class ServerConfig
 
 	public int readyTimeoutSeconds = 120;
 
+	/// Each player runs their own shop and they compete (Systems.Versus); readyTimeoutSeconds is the bedtime timer.
+	public bool versus;
+
+	/// A versus run ends at the bedtime of this day at the latest.
+	public int versusDays = 14;
+
+	/// buyout: the first shop owned outright wins, settled at a bedtime; days: the best score at the last day's bedtime.
+	public string versusMode = "buyout";
+
+	/// A versus day lasts at least this long from its morning before the bedtime timer can end it (0: no minimum).
+	public int versusMinDayMinutes;
+
+	/// Rival Shops: faction orders and the broker on the request board.
+	public bool versusMarketAdditions = true;
+
+	/// Rival Shops: story visitors the host books on a player's shop once, "<steam id>:<visitor>" (visitor: appraisal).
+	public List<string> versusBookVisitors = new List<string>();
+
 	[JsonIgnore]
 	public string[] adminSteamIds = new string[0];
 
@@ -201,6 +219,14 @@ public sealed class ServerConfig
 		if (readyTimeoutSeconds < 5)
 		{
 			readyTimeoutSeconds = 5;
+		}
+		if (versusDays < 1)
+		{
+			versusDays = 1;
+		}
+		if (versusDays > 365)
+		{
+			versusDays = 365;
 		}
 		if (double.IsNaN(extraCustomersPerPlayer) || double.IsInfinity(extraCustomersPerPlayer))
 		{

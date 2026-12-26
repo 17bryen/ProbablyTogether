@@ -50,7 +50,9 @@ to `rig\results-check.txt`; each copy's log is in `rig\logs`, and a failed attem
 `rig.ps1 stop` stops this checkout's copies; `rig.ps1 stopall` (or `STOP-RIG.bat`) stops those of every checkout.
 
 The copies run the game's clock faster (`--br-timescale`, 10 by default). `RIG_TIMESCALE=1` runs them at normal
-speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected. Every test runs at
+speed; any other value from 2 to 20 sets the factor. The mod's own timing is real time and is not affected, except that
+a Rival Shops host started with `--br-bed-gametime` counts its bedtime timer and shortest day at that factor, so a test
+of the timer takes seconds (bot copies only; players' games always count real time). Every test runs at
 that speed and checks events and states, never how long something takes. The `realtime` tag runs a test at normal
 speed, for chasing a bug; no test carries it.
 
@@ -66,4 +68,4 @@ While a rig copy runs, Steam reports the game as already running: stop the rig b
 - `memberssuite.ps1`, `bayssuite.ps1`, `specssuite.ps1`, `newrunsuite.ps1`, `pickwinsuite.ps1`, `hostflowsuite.ps1`,
   `versus*.ps1`: tests with restarts, three players or the game's menus.
 - `rig.ps1`: starts and stops copies. `lib.ps1`: the waits the tests share. `setup.ps1`: makes the copy. `approval.py`: carries your approval of the mod into the copies' settings folders. `scannersuite.ps1`: the scanner test. `firewall.ps1`: the slots' firewall rules.
-- `shots.ps1`, `crop-shots.ps1`: screenshots of the mod's menus. `savekit.py`: reads and edits save files for tests.
+- `shots.ps1`, `crop-shots.ps1`: screenshots of the mod's menus. `versusendshots.ps1 [-Mode buyout|days]`: pictures of every page of the Rival Shops end screens (rig\shots\end-<mode>). `savekit.py`: reads and edits save files for tests.

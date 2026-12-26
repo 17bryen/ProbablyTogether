@@ -1462,6 +1462,8 @@ public static class JoinMenu
 		case "left":
 		case "reconnecting":
 		case "mod disabled":
+		case "back on the menu":
+		case "closed the new-game screens":
 			return true;
 		}
 	}

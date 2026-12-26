@@ -241,7 +241,7 @@ public static class Regulars
 		KeyValuePair<string, Standing.Good> best = default(KeyValuePair<string, Standing.Good>);
 		foreach (StoreClient item in mgr.clientStack.ToList())
 		{
-			if (item == null || string.IsNullOrEmpty(item.identifier) || string.IsNullOrEmpty(item.clientFaction) || item.mainDialogue == null || !item.IsClientBuying() || item.isSecurity || TradeVisits.SeatFor(item.identifier) != 0)
+			if (item == null || string.IsNullOrEmpty(item.identifier) || string.IsNullOrEmpty(item.clientFaction) || item.mainDialogue == null || !item.IsClientBuying() || item.isSecurity || item.isAug || TradeVisits.SeatFor(item.identifier) != 0)
 			{
 				continue;
 			}

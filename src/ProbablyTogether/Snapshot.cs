@@ -129,6 +129,9 @@ public static class Snapshot
 
 	internal static int Loads { get; private set; }
 
+	/// Why the server sent the last snapshot loaded here.
+	internal static string LastReason { get; private set; } = "";
+
 	internal static DayLog.ReplayStats LastReplay { get; private set; }
 
 	internal static bool SessionOpen
@@ -245,6 +248,7 @@ public static class Snapshot
 		PlayerStore store = Game.Store;
 		Ids.Normalize();
 		CaptureError = null;
+		CaptureKeep captureKeep = CaptureKeep.Take(store);
 		Capturing = true;
 		long ms = Clock.Ms;
 		try
@@ -258,6 +262,7 @@ public static class Snapshot
 		finally
 		{
 			Capturing = false;
+			captureKeep.Restore(store);
 		}
 		if (CaptureError != null)
 		{
@@ -795,8 +800,7 @@ public static class Snapshot
 				}
 				Game.ResetShopStatics();
 			}
-			EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-			SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+			Game.LoadShopScene();
 		}
 		else if (Game.ShopLoaded && Game.Store.saveSlotId == 990077)
 		{
@@ -858,6 +862,7 @@ public static class Snapshot
 		Security.AfterLoad();
 		ProbablyTogether.UI.WindowMemory.AfterLoad();
 		Loads++;
+		LastReason = msgSnapshot.reason ?? "";
 		loadedMs = Clock.Ms;
 		LastReplay = replayStats;
 		MsgDigest msgDigest = Digest.Compute();

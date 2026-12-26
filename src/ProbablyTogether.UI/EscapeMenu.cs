@@ -21,7 +21,17 @@ internal static class EscapeMenu
 
 	internal const string CopiedLine = "Server address copied. Send it to a friend. The password is not included: tell them yourself if there is one.";
 
+	internal const string ManageName = "bellun_probably_together_manage_saves";
+
+	internal const string LobbyName = "bellun_probably_together_to_lobby";
+
 	private static GameObject invite;
+
+	private static GameObject manage;
+
+	private static GameObject toLobby;
+
+	private static float rowHeight;
 
 	private static RectTransform stackBox;
 
@@ -112,6 +122,24 @@ internal static class EscapeMenu
 
 	internal static float Grown { get; private set; }
 
+	internal static bool ManageShown => (Object)(object)manage != (Object)null && manage.activeInHierarchy;
+
+	internal static bool LobbyShown => (Object)(object)toLobby != (Object)null && toLobby.activeInHierarchy;
+
+	internal static string ManageLabel => RowLabel(manage);
+
+	internal static string LobbyLabel => RowLabel(toLobby);
+
+	private static string RowLabel(GameObject go)
+	{
+		if (!((Object)(object)go != (Object)null) || !go.activeSelf)
+		{
+			return "";
+		}
+		TextMeshProUGUI obj = Label(go);
+		return ((obj != null) ? ((TMP_Text)obj).text : null) ?? "";
+	}
+
 	internal static void OnOpened(EscapeUIManager esc)
 	{
 		if (!((Object)(object)esc == (Object)null) && !((Object)(object)esc.menuPanel == (Object)null))
@@ -124,7 +152,15 @@ internal static class EscapeMenu
 			{
 				Find(esc);
 			}
-			if (Net.HasLocalPlayer && Net.IsOnline)
+			bool online = Net.HasLocalPlayer && Net.IsOnline;
+			bool hosting = HostSaves.Hosting;
+			if (online || hosting)
+			{
+				EnsureRows(esc);
+			}
+			ShowRow(manage, hosting, Lang.Tr("Manage Saves"));
+			ShowRow(toLobby, hosting && HostSaves.CanReturnToLobby, Lang.Tr("Return to lobby"));
+			if (online)
 			{
 				Apply(esc);
 			}
@@ -132,6 +168,79 @@ internal static class EscapeMenu
 			{
 				Restore();
 			}
+			Fit();
+		}
+	}
+
+	private static void EnsureRows(EscapeUIManager esc)
+	{
+		try
+		{
+			if ((Object)(object)manage == (Object)null)
+			{
+				manage = BuildCopy(esc, ManageName, HostSaves.OpenInGame);
+			}
+			if ((Object)(object)toLobby == (Object)null)
+			{
+				toLobby = BuildCopy(esc, LobbyName, HostSaves.AskReturnToLobby);
+			}
+			if ((Object)(object)invite == (Object)null)
+			{
+				invite = BuildCopy(esc, InviteName, CopyInvite);
+			}
+		}
+		catch (Exception e)
+		{
+			UiErrors.Report("escape menu rows", e);
+		}
+	}
+
+	private static void ShowRow(GameObject go, bool on, string label)
+	{
+		if ((Object)(object)go == (Object)null)
+		{
+			return;
+		}
+		go.SetActive(on);
+		TextMeshProUGUI val = Label(go);
+		if (on && (Object)(object)val != (Object)null)
+		{
+			SetGameText(val, label);
+		}
+	}
+
+	/// A fixed-height box grows one row for every row of ours that shows.
+	private static void Fit()
+	{
+		if ((Object)(object)stackBox == (Object)null || (Object)(object)stackRow == (Object)null || (Object)(object)((Component)stackBox).GetComponent<ContentSizeFitter>() != (Object)null)
+		{
+			return;
+		}
+		if (rowHeight <= 1f)
+		{
+			VerticalLayoutGroup component = ((Component)stackBox).GetComponent<VerticalLayoutGroup>();
+			Rect rect = stackRow.rect;
+			rowHeight = rect.height + (((Object)(object)component != (Object)null) ? ((HorizontalOrVerticalLayoutGroup)component).spacing : 0f);
+		}
+		if (rowHeight <= 1f)
+		{
+			return;
+		}
+		int num = 0;
+		foreach (GameObject item in new GameObject[3] { manage, toLobby, invite })
+		{
+			if ((Object)(object)item != (Object)null && item.activeSelf)
+			{
+				num++;
+			}
+		}
+		float num2 = (float)num * rowHeight - Grown;
+		if (Mathf.Abs(num2) > 0.5f)
+		{
+			stackBox.sizeDelta += new Vector2(0f, num2);
+			Grown += num2;
+			grownBox = (Grown > 0.5f) ? stackBox : null;
+			LayoutRebuilder.ForceRebuildLayoutImmediate(stackBox);
 		}
 	}
 
@@ -139,6 +248,10 @@ internal static class EscapeMenu
 	{
 		owner = esc;
 		invite = null;
+		manage = null;
+		toLobby = null;
+		rowHeight = 0f;
+		Grown = 0f;
 		mainLabel = null;
 		footer = null;
 		mainOriginal = null;
@@ -156,7 +269,7 @@ internal static class EscapeMenu
 		Button[] componentsInChildren = ((Component)transform).GetComponentsInChildren<Button>(true);
 		foreach (Button val in componentsInChildren)
 		{
-			if (!((Object)(object)val == (Object)null) && !(((Object)((Component)val).gameObject).name == "bellun_probably_together_invite") && Calls(val, "OnMainMenu") && (Object)(object)mainLabel == (Object)null)
+			if (!((Object)(object)val == (Object)null) && !((Object)((Component)val).gameObject).name.StartsWith("bellun_probably_together_", StringComparison.Ordinal) && Calls(val, "OnMainMenu") && (Object)(object)mainLabel == (Object)null)
 			{
 				mainLabel = ((Component)val).GetComponentInChildren<TextMeshProUGUI>(true);
 				TextMeshProUGUI obj = mainLabel;
@@ -195,17 +308,9 @@ internal static class EscapeMenu
 	{
 		try
 		{
-			if ((Object)(object)invite == (Object)null)
-			{
-				invite = BuildInvite(esc);
-			}
 			if ((Object)(object)invite != (Object)null)
 			{
 				invite.SetActive(true);
-				if ((Object)(object)grownBox == (Object)null && (Object)(object)stackBox != (Object)null)
-				{
-					Grow(stackBox, stackRow);
-				}
 				TextMeshProUGUI val = Label(invite);
 				if ((Object)(object)val != (Object)null)
 				{
@@ -241,13 +346,6 @@ internal static class EscapeMenu
 			if ((Object)(object)invite != (Object)null)
 			{
 				invite.SetActive(false);
-			}
-			if ((Object)(object)grownBox != (Object)null)
-			{
-				RectTransform obj = grownBox;
-				obj.sizeDelta -= new Vector2(0f, Grown);
-				LayoutRebuilder.ForceRebuildLayoutImmediate(grownBox);
-				grownBox = null;
 			}
 			foreach (Behaviour item in silenced)
 			{
@@ -320,7 +418,7 @@ internal static class EscapeMenu
 		Kit.FitFont(t);
 	}
 
-	private static GameObject BuildInvite(EscapeUIManager esc)
+	private static GameObject BuildCopy(EscapeUIManager esc, string name, Action onClick)
 	{
 		Transform transform = esc.menuPanel.transform;
 		Button val = null;
@@ -328,7 +426,7 @@ internal static class EscapeMenu
 		Button[] componentsInChildren = ((Component)transform).GetComponentsInChildren<Button>(true);
 		foreach (Button val3 in componentsInChildren)
 		{
-			if (!((Object)(object)val3 == (Object)null) && !(((Object)((Component)val3).gameObject).name == "bellun_probably_together_invite"))
+			if (!((Object)(object)val3 == (Object)null) && !((Object)((Component)val3).gameObject).name.StartsWith("bellun_probably_together_", StringComparison.Ordinal))
 			{
 				if (Calls(val3, "OnOption"))
 				{
@@ -342,18 +440,18 @@ internal static class EscapeMenu
 		}
 		if ((Object)(object)val == (Object)null || (Object)(object)val2 == (Object)null)
 		{
-			Log.Warn("ui: escape menu: no Options or Main Menu button to copy; no Copy invite");
+			Log.Warn("ui: escape menu: no Options or Main Menu button to copy; no " + name);
 			return null;
 		}
 		Transform val4 = StackChild(transform, ((Component)val).transform);
 		Transform val5 = StackChild(transform, ((Component)val2).transform);
 		if ((Object)(object)val4 == (Object)null || (Object)(object)val5 == (Object)null)
 		{
-			Log.Warn("ui: escape menu: buttons are not in one stack; no Copy invite");
+			Log.Warn("ui: escape menu: buttons are not in one stack; no " + name);
 			return null;
 		}
 		GameObject val6 = Object.Instantiate<GameObject>(((Component)val4).gameObject, val4.parent);
-		((Object)val6).name = "bellun_probably_together_invite";
+		((Object)val6).name = name;
 		MonoBehaviour[] componentsInChildren2 = val6.GetComponentsInChildren<MonoBehaviour>(true);
 		foreach (MonoBehaviour val7 in componentsInChildren2)
 		{
@@ -373,7 +471,7 @@ internal static class EscapeMenu
 			catch
 			{
 			}
-			CopyInvite();
+			onClick();
 		});
 		val6.transform.SetSiblingIndex(val5.GetSiblingIndex());
 		Transform parent = val4.parent;
@@ -391,7 +489,7 @@ internal static class EscapeMenu
 			stackRow = (RectTransform)(object)((val4 is RectTransform) ? val4 : null);
 		}
 		Layout = (flag ? ("in the menu's layout group (" + ((object)((Component)parent).GetComponent<LayoutGroup>()).GetType().Name + (((Object)(object)stackBox != (Object)null) ? ", fixed-height box: grows one row while it shows" : ", sized by its fitter") + ")") : ("placed by hand: " + Layout)) + "; copied from '" + ((Object)val4).name + "', above '" + ((Object)val5).name + "'";
-		Log.Info("ui: escape menu: Copy invite added " + Layout);
+		Log.Info("ui: escape menu: " + name + " added " + Layout);
 		return val6;
 	}
 
@@ -433,23 +531,6 @@ internal static class EscapeMenu
 			val3.sizeDelta += new Vector2(0f, num);
 		}
 		Layout = "row " + num.ToString("F0", CultureInfo.InvariantCulture) + " px";
-	}
-
-	private static void Grow(RectTransform box, RectTransform row)
-	{
-		if (!((Object)(object)box == (Object)null) && !((Object)(object)row == (Object)null) && !((Object)(object)((Component)box).GetComponent<ContentSizeFitter>() != (Object)null))
-		{
-			VerticalLayoutGroup component = ((Component)box).GetComponent<VerticalLayoutGroup>();
-			Rect rect = row.rect;
-			float num = rect.height + (((Object)(object)component != (Object)null) ? ((HorizontalOrVerticalLayoutGroup)component).spacing : 0f);
-			if (!(num <= 1f))
-			{
-				box.sizeDelta += new Vector2(0f, num);
-				Grown = num;
-				grownBox = box;
-				LayoutRebuilder.ForceRebuildLayoutImmediate(box);
-			}
-		}
 	}
 
 	private static Transform StackChild(Transform panel, Transform t)
@@ -506,6 +587,20 @@ internal static class EscapeMenu
 		{
 		}
 		return false;
+	}
+
+	internal static void CloseMenu()
+	{
+		try
+		{
+			if ((Object)(object)owner != (Object)null)
+			{
+				owner.CloseEscapeMenu();
+			}
+		}
+		catch
+		{
+		}
 	}
 
 	internal static void CopyInvite()

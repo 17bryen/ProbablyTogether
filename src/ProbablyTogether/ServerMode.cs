@@ -66,6 +66,9 @@ internal static class ServerMode
 	/// Continue once from this earlier morning file of the shop.
 	internal static string MorningFile;
 
+	/// The host is in its lobby: the server listens, and the shop waits for Release.
+	internal static bool Hold;
+
 	internal static int savesSeen;
 
 	internal static ServerConfig Config => cfg;
@@ -142,7 +145,7 @@ internal static class ServerMode
 		}
 	}
 
-	private static string HostName()
+	internal static string HostName()
 	{
 		try
 		{
@@ -157,7 +160,7 @@ internal static class ServerMode
 		return Args.Name ?? "Host";
 	}
 
-	private static ulong HostSteamId()
+	internal static ulong HostSteamId()
 	{
 		if (Args.Bot != null && ulong.TryParse(Args.Get("--br-steamid") ?? "", out var result))
 		{
@@ -218,7 +221,11 @@ internal static class ServerMode
 		switch (phase)
 		{
 		case Phase.WaitMenu:
-			if (Boot.Scene == "EmporiumMenu" && (Object)(object)NewGameData.Instance != (Object)null)
+			if (Hold)
+			{
+				menuSince = -1f;
+			}
+			else if (Boot.Scene == "EmporiumMenu" && (Object)(object)NewGameData.Instance != (Object)null)
 			{
 				if (menuSince < 0f)
 				{
@@ -297,6 +304,7 @@ internal static class ServerMode
 		bool keep = KeepMenuChoices;
 		KeepMenuChoices = false;
 		instance.saveFile = (!newRun && !string.IsNullOrEmpty(morning) && System.IO.File.Exists(Paths.Under(morning))) ? morning : null;
+		fromEarlier = instance.saveFile != null;
 		instance.isLoadFromMainMenu = false;
 		if (!newRun)
 		{
@@ -424,6 +432,8 @@ internal static class ServerMode
 			o["rentPercentPerPlayer"] = new Newtonsoft.Json.Linq.JValue((long)cfg.rentPercentPerPlayer);
 			o["forceRandomTrade"] = new Newtonsoft.Json.Linq.JValue(cfg.forceRandomTrade);
 			o["forceRandomPerks"] = new Newtonsoft.Json.Linq.JValue(cfg.forceRandomPerks);
+			o["difficulty"] = new Newtonsoft.Json.Linq.JValue(store.difficultyId ?? "");
+			o["members"] = MembersCard();
 			if (Systems.DayNightRun.RunOver)
 			{
 				o["ended"] = new Newtonsoft.Json.Linq.JValue(Systems.DayNightRun.Ending ?? "");
@@ -447,6 +457,43 @@ internal static class ServerMode
 		{
 			Log.Warn("server: shop card not written: " + ex.Message);
 		}
+	}
+
+	/// The shop's players with their trade and perks, for the lobby of a loaded save.
+	private static Newtonsoft.Json.Linq.JArray MembersCard()
+	{
+		Newtonsoft.Json.Linq.JArray jArray = new Newtonsoft.Json.Linq.JArray();
+		try
+		{
+			Dictionary<int, string> dictionary = new Dictionary<int, string>();
+			// Perks' record is "seat=picked|ids|counters;...": read raw, so the card has no effect on it.
+			foreach (string item in Systems.Perks.Raw.Split(new char[1] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+			{
+				int num = item.IndexOf('=');
+				string[] array = (num > 0) ? item.Substring(num + 1).Split('|') : new string[0];
+				if (num > 0 && array.Length > 1 && int.TryParse(item.Substring(0, num), NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))
+				{
+					dictionary[result] = array[1];
+				}
+			}
+			foreach (Systems.Member item2 in Systems.Members.State.list)
+			{
+				string value;
+				jArray.Add(new Newtonsoft.Json.Linq.JObject
+				{
+					["seat"] = item2.s,
+					["key"] = item2.k ?? "",
+					["name"] = item2.n ?? "",
+					["trade"] = Systems.Specs.Of(item2.s) ?? "",
+					["perks"] = dictionary.TryGetValue(item2.s, out value) ? value : ""
+				});
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("server: the shop card's players were not written: " + ex.Message);
+		}
+		return jArray;
 	}
 
 	private static string PlayableScenarios()
@@ -523,8 +570,7 @@ internal static class ServerMode
 		loadStartMs = Clock.Ms;
 		loadStartFrame = Time.frameCount;
 		shopFrames = 0;
-		EmporiumEntry.sceneLoadStartTime = Time.realtimeSinceStartup;
-		SceneManager.LoadScene("InventoryScene", (LoadSceneMode)0);
+		Game.LoadShopScene();
 	}
 
 	private static void ShopUp()
@@ -538,7 +584,7 @@ internal static class ServerMode
 			Snapshot.SuppressRotate = false;
 		}
 		Ids.AfterLoad();
-		bool flag2 = Snapshot.NewMorning(newRun ? "new run" : "server start");
+		bool flag2 = Snapshot.NewMorning(newRun ? "new run" : (flag ? "reload" : "server start"));
 		if (!flag2)
 		{
 			Log.Error("server: the first morning snapshot failed; joins will retry it");
@@ -571,7 +617,7 @@ internal static class ServerMode
 		}
 		if (flag && flag2)
 		{
-			Snapshot.SendToAll("new run");
+			Snapshot.SendToAll(newRun ? "new run" : "reload");
 		}
 		WriteShopCard();
 		PanelLink.MarkDirty(newRun ? "new run" : "shop up");
@@ -703,6 +749,67 @@ internal static class ServerMode
 		return null;
 	}
 
+	internal static int Reloads;
+
+	/// The shop came from an earlier morning: its next save keeps the newer one in the game's history.
+	private static bool fromEarlier;
+
+	/// The shop loads again from its slot, or from one of its earlier mornings, while every player stays connected;
+	/// they get the loaded shop as after a new run. Null when loading; else the reason it was not.
+	internal static string ReloadInPlace(string morning, string why)
+	{
+		string text = NewRunRefusal();
+		if (text != null)
+		{
+			Log.Warn("server: reload (" + why + ") refused: " + text);
+			return text;
+		}
+		string text2 = SaveFiles.Slot(cfg.saveSlot);
+		string text3 = (!string.IsNullOrEmpty(morning) && File.Exists(Paths.Under(morning))) ? morning : null;
+		string reason;
+		string text4 = (text3 == null) ? CheckSave(text2) : (SaveFiles.IsSaveFileIntact(SaveFiles.AbsolutePath(text3), out reason) ? null : reason);
+		if (text4 != null)
+		{
+			Log.Warn("server: reload (" + why + ") refused: " + (text3 ?? text2) + " is unreadable: " + text4);
+			return text4;
+		}
+		foreach (KeyValuePair<string, int> item in Locks.Table())
+		{
+			Locks.Release(item.Key, -1);
+		}
+		saveQueued = false;
+		nightSnapshotAtMs = -1L;
+		RunEnded = false;
+		Ending = "";
+		Server.ShopReady = false;
+		NewGameData instance = NewGameData.Instance;
+		instance.saveSlot = cfg.saveSlot;
+		instance.saveFile = text3;
+		instance.isLoadFromMainMenu = false;
+		fromEarlier = text3 != null;
+		newRun = false;
+		inPlace = true;
+		inPlaceWhy = why;
+		Reloads++;
+		Log.Info("server: the shop loads again in place (" + why + ") from " + (text3 ?? text2) + "; " + Server.PlayerCount + " player(s) stay connected");
+		try
+		{
+			PlayerStore store = Game.Store;
+			if (store != null)
+			{
+				store.Reset();
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("server: PlayerStore.Reset: " + ex.Message);
+		}
+		Game.ResetShopStatics();
+		BeginLoad();
+		PanelLink.MarkDirty("reload");
+		return null;
+	}
+
 	private static void ReloadNewRunSettings()
 	{
 		try
@@ -775,9 +882,21 @@ internal static class ServerMode
 	internal static void OnSlotSaved(bool quiet)
 	{
 		savesSeen++;
+		fromEarlier = false;
 		WriteShopCard();
 		PanelLink.NoteSaved(quiet ? "quiet" : "save");
-		if (!quiet && phase == Phase.Running)
+		if (!quiet && phase == Phase.Running && Game.Store != null && Game.Store.savedByAutosave)
+		{
+			PlayerStore store0 = Game.Store;
+			Log.Info("server: day " + Game.Day + " saved to slot " + store0.saveSlotId + " during the day (" + store0.storeState.ToString() + (store0.LastSaveWritten ? "" : ", not written") + ")");
+			ProbablyTogether.Systems.SharedSaves.OnMiddaySaved(store0.LastSaveWritten);
+			if (saveQueued && store0.LastSaveWritten)
+			{
+				saveQueued = false;
+				Log.Info("command: save (queued by " + saveQueuedBy + ") -> done by a save during the day");
+			}
+		}
+		else if (!quiet && phase == Phase.Running)
 		{
 			PlayerStore store = Game.Store;
 			Log.Info("server: day " + Game.Day + " saved to slot " + store?.saveSlotId + " (autosave after the night)");
@@ -801,7 +920,7 @@ internal static class ServerMode
 		{
 			return "night";
 		}
-		if ((int)store.storeState != 2)
+		if ((int)store.storeState != 2 && AutosaveHelper.GetBlockReason() != null)
 		{
 			return "day";
 		}
@@ -832,17 +951,25 @@ internal static class ServerMode
 		}
 		saveQueued = true;
 		saveQueuedBy = "panel";
-		return "queued: a day is in progress (" + Game.Store.storeState.ToString() + "); the game saves between days, so it saves at the next morning";
+		return "queued: a day is in progress (" + Game.Store.storeState.ToString() + ") and not every player is settled (" + (AutosaveHelper.GetBlockReason() ?? "") + "); it saves once they are, or at the next morning";
 	}
 
 	private static string SaveSlotNow(string why)
 	{
 		PlayerStore store = Game.Store;
 		int num = savesSeen;
-		Snapshot.SuppressRotate = true;
+		bool flag = (int)store.storeState == 2;
+		Snapshot.SuppressRotate = flag;
 		try
 		{
-			store.SaveGame();
+			if (flag)
+			{
+				store.SaveGame();
+			}
+			else
+			{
+				store.AutoSave();
+			}
 		}
 		catch (Exception ex)
 		{
@@ -857,7 +984,7 @@ internal static class ServerMode
 		{
 			return "not saved (the save was skipped: see the log)";
 		}
-		return "saved slot " + store.saveSlotId + " (morning of day " + Game.Day + ")";
+		return "saved slot " + store.saveSlotId + (flag ? " (morning of day " : " (during day ") + Game.Day + ")";
 	}
 
 	private static void BeginStop(string why)
@@ -890,6 +1017,63 @@ internal static class ServerMode
 	internal static void SkipMenuWait()
 	{
 		menuSince = Time.realtimeSinceStartup - 10f;
+	}
+
+	/// The lobby's Start: the held shop loads on the next tick.
+	internal static void Release()
+	{
+		Hold = false;
+		menuSince = Time.realtimeSinceStartup - 10f;
+		Log.Info("host: the lobby starts the shop");
+	}
+
+	/// The host leaves its lobby before the shop started: the server stops, the game stays on the menu.
+	/// The co-op lobby makes way for another save: the server keeps listening and its lobby players stay.
+	internal static void DetachLobby()
+	{
+		Server.RemoveHost("the host changed the save");
+		Hold = false;
+		phase = Phase.WaitMenu;
+		menuSince = -1f;
+		cfg = null;
+		KeepMenuChoices = false;
+		MorningFile = null;
+		Net.LocalPlayer = 0;
+		Net.Players.Clear();
+		Locks.ServerClear();
+	}
+
+	internal static void CloseLobby(string why)
+	{
+		// A server that could not listen is already stopping: it is put back all the same.
+		if (!Net.IsHost || (phase != Phase.WaitMenu && phase < Phase.Stopping))
+		{
+			return;
+		}
+		Log.Info("host: the lobby closes (" + why + "); the server stops");
+		try
+		{
+			Server.Stopping = true;
+			Server.StopListening();
+			PanelLink.WriteNow("stopping");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("host: closing the lobby threw: " + ex.Message);
+		}
+		ProbablyTogether.UI.LoadingScreen.HostStarting = false;
+		Server.ResetAfterHost();
+		Hold = false;
+		phase = Phase.WaitMenu;
+		menuSince = -1f;
+		quitAtMs = 0L;
+		cfg = null;
+		KeepMenuChoices = false;
+		MorningFile = null;
+		Net.Role = Role.Off;
+		Net.LocalPlayer = 0;
+		Net.Players.Clear();
+		Locks.ServerClear();
 	}
 
 	private static int awayFrameRate = -1;
@@ -966,6 +1150,7 @@ internal static class ServerMode
 		}
 		ProbablyTogether.UI.LoadingScreen.HostStarting = false;
 		Server.ResetAfterHost();
+		Hold = false;
 		phase = Phase.WaitMenu;
 		menuSince = -1f;
 		cfg = null;
@@ -983,6 +1168,35 @@ internal static class ServerMode
 		Paths.ClearOverride();
 		Paths.KeepSettings = false;
 		Game.ToMainMenu("the host left");
+	}
+
+	/// The host goes back to the shop's lobby: the shop is saved as on leaving, every player goes into the lobby still
+	/// connected, and the server waits on the menu for the lobby's Start.
+	internal static bool HostToLobby()
+	{
+		if (!Net.IsHost || Net.HostAway || cfg == null)
+		{
+			return false;
+		}
+		ProbablyTogether.UI.HostAwayUi.Reset();
+		if (phase == Phase.Running)
+		{
+			SaveForStop();
+		}
+		Server.ToLobby("the host went back to the lobby");
+		ProbablyTogether.UI.LoadingScreen.HostStarting = false;
+		Hold = true;
+		phase = Phase.WaitMenu;
+		menuSince = -1f;
+		nightSnapshotAtMs = -1L;
+		newRun = false;
+		inPlace = false;
+		saveQueued = false;
+		RunEnded = false;
+		Ending = "";
+		Locks.ServerClear();
+		Game.ToMainMenu("the host went back to the lobby");
+		return true;
 	}
 
 	internal static void LoadFailed(Exception e)
@@ -1014,7 +1228,7 @@ internal static class ServerMode
 		}
 		if ((int)store.storeState == 2)
 		{
-			Snapshot.SuppressRotate = true;
+			Snapshot.SuppressRotate = !fromEarlier;
 			try
 			{
 				store.SaveGame();
@@ -1031,7 +1245,22 @@ internal static class ServerMode
 				Snapshot.SuppressRotate = false;
 			}
 		}
-		Log.Info("server: a day is in progress (" + store.storeState.ToString() + "): kept this morning's save of day " + Game.Day + " (the game only saves between days; today's progress since the morning is not kept)");
+		string text = AutosaveHelper.GetBlockReason();
+		if (text == null)
+		{
+			try
+			{
+				store.AutoSave();
+				Log.Info("server: saved slot " + store.saveSlotId + " during day " + Game.Day + " (" + store.storeState.ToString() + ") before stopping");
+				return;
+			}
+			catch (Exception ex2)
+			{
+				Log.Error("server: save before stop failed: " + ex2);
+				return;
+			}
+		}
+		Log.Info("server: a day is in progress (" + store.storeState.ToString() + ") and the shop is not settled (" + text + "): kept the last save of day " + Game.Day + "; progress since it is not kept");
 	}
 
 	internal static int NewRunSlot()

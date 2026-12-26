@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 using TMPro;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -133,6 +135,53 @@ public static class Chat
 		Net.On<MsgChatSay>("chat.say", ServerOnSay, null);
 		Net.On<MsgChatLine>("chat.line", null, ClientOnLine);
 		Net.On<MsgChatNotice>("chat.notice", null, ClientOnNotice);
+		ProbablyTogether.Systems.Versus.RegisterKind(VsSay, delegate(int from, JToken d)
+		{
+			ServerOnSay(Wire.To<MsgChatSay>(d), from);
+		}, null);
+		ProbablyTogether.Systems.Versus.RegisterKind(VsLine, null, delegate(JToken d)
+		{
+			ClientOnLine(Wire.To<MsgChatLine>(d));
+		});
+		ProbablyTogether.Systems.Versus.RegisterKind(VsNotice, null, delegate(JToken d)
+		{
+			ClientOnNotice(Wire.To<MsgChatNotice>(d));
+		});
+	}
+
+	private const string VsSay = "vs.chat.say";
+
+	private const string VsLine = "vs.chat.line";
+
+	private const string VsNotice = "vs.chat.notice";
+
+	/// Rival Shops carries chat over the run's link; a shared shop over its own.
+	private static void Notice(int player, string text)
+	{
+		MsgChatNotice msg = new MsgChatNotice
+		{
+			text = text
+		};
+		if (Net.Versus)
+		{
+			ProbablyTogether.Systems.Versus.ToPlayer(player, VsNotice, msg);
+		}
+		else
+		{
+			Net.ToPlayer(player, "chat.notice", msg);
+		}
+	}
+
+	private static void ToEveryone(MsgChatLine msg)
+	{
+		if (Net.Versus)
+		{
+			ProbablyTogether.Systems.Versus.Broadcast(VsLine, msg);
+		}
+		else
+		{
+			Net.ToAll("chat.line", msg);
+		}
 	}
 
 	private static void LoadKey()
@@ -182,54 +231,50 @@ public static class Chat
 
 	private static void ServerOnSay(MsgChatSay m, int from)
 	{
+		if (m == null)
+		{
+			return;
+		}
 		string text = Clean(m.text);
+		if (Net.Versus && text.StartsWith("/visit", StringComparison.OrdinalIgnoreCase))
+		{
+			Notice(from, ProbablyTogether.Systems.VersusBookings.ChatCommand(from, text.Substring(6)));
+			return;
+		}
+		if (Net.Versus && text.StartsWith("/", StringComparison.Ordinal) && Regex.IsMatch(text, "^/(trade|ledger|perks|reperk|retrade|remove)\\b", RegexOptions.IgnoreCase))
+		{
+			Notice(from, "That command is for a shared shop: in Rival Shops each player runs their own.");
+			return;
+		}
 		if (text.StartsWith("/trade", StringComparison.OrdinalIgnoreCase))
 		{
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = ProbablyTogether.Systems.Specs.ChatCommand(from, text.Substring(6).Trim())
-			});
+			Notice(from, ProbablyTogether.Systems.Specs.ChatCommand(from, text.Substring(6).Trim()));
 			return;
 		}
 		if (text.StartsWith("/ledger", StringComparison.OrdinalIgnoreCase))
 		{
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = ProbablyTogether.Systems.Standing.ChatCommand()
-			});
+			Notice(from, ProbablyTogether.Systems.Standing.ChatCommand());
 			return;
 		}
 		if (text.StartsWith("/perks", StringComparison.OrdinalIgnoreCase))
 		{
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = ProbablyTogether.Systems.Perks.ChatCommand(from, text.Substring(6))
-			});
+			Notice(from, ProbablyTogether.Systems.Perks.ChatCommand(from, text.Substring(6)));
 			return;
 		}
 		if (text.StartsWith("/reperk", StringComparison.OrdinalIgnoreCase))
 		{
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = ProbablyTogether.Systems.Repick.ChatCommand(from, ProbablyTogether.Systems.Repick.PerksKind, text.Substring(7).Trim())
-			});
+			Notice(from, ProbablyTogether.Systems.Repick.ChatCommand(from, ProbablyTogether.Systems.Repick.PerksKind, text.Substring(7).Trim()));
 			return;
 		}
 		if (text.StartsWith("/retrade", StringComparison.OrdinalIgnoreCase) || text.StartsWith("/remove", StringComparison.OrdinalIgnoreCase))
 		{
 			bool flag = text.StartsWith("/remove", StringComparison.OrdinalIgnoreCase);
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = ProbablyTogether.Systems.Leaving.ChatCommand(from, flag, text.Substring(flag ? 7 : 8).Trim())
-			});
+			Notice(from, ProbablyTogether.Systems.Leaving.ChatCommand(from, flag, text.Substring(flag ? 7 : 8).Trim()));
 			return;
 		}
 		if (text.Length == 0)
 		{
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = "Empty message: nothing sent."
-			});
+			Notice(from, "Empty message: nothing sent.");
 			return;
 		}
 		if (!recent.TryGetValue(from, out var value))
@@ -244,10 +289,7 @@ public static class Chat
 		if (value.Count >= 5)
 		{
 			Log.Info("server: chat from " + Net.PlayerName(from) + " refused (more than 5 lines in 5 s)");
-			Net.ToPlayer(from, "chat.notice", new MsgChatNotice
-			{
-				text = "You are sending messages too fast. Wait a moment."
-			});
+			Notice(from, "You are sending messages too fast. Wait a moment.");
 			return;
 		}
 		value.Enqueue(ms);
@@ -259,7 +301,7 @@ public static class Chat
 			text = text
 		};
 		Log.Info("server: chat.line #" + msgChatLine.n + " from " + msgChatLine.name + ": " + text);
-		Net.ToAll("chat.line", msgChatLine);
+		ToEveryone(msgChatLine);
 	}
 
 	public static void Announce(string text)
@@ -371,7 +413,7 @@ public static class Chat
 
 	public static bool Send(string text)
 	{
-		if (!Net.HasLocalPlayer || !Net.IsLive)
+		if (!Ui.ChatOnline)
 		{
 			return false;
 		}
@@ -388,16 +430,24 @@ public static class Chat
 		{
 			text = text.Substring(0, 400);
 		}
-		Net.ToServer("chat.say", new MsgChatSay
+		MsgChatSay msg = new MsgChatSay
 		{
 			text = text
-		});
+		};
+		if (Net.Versus)
+		{
+			ProbablyTogether.Systems.Versus.ToHost(VsSay, msg);
+		}
+		else
+		{
+			Net.ToServer("chat.say", msg);
+		}
 		return true;
 	}
 
 	public static void Local(string text)
 	{
-		if (!Ui.Headless && Net.HasLocalPlayer)
+		if (!Ui.Headless && (Net.HasLocalPlayer || Net.Versus))
 		{
 			Add(new Line
 			{
@@ -577,7 +627,7 @@ public static class Chat
 
 	public static void Open()
 	{
-		if (IsOpen || !Ui.ShopOnline || (Object)(object)input?.input == (Object)null)
+		if (IsOpen || !Ui.ChatOnline || (Object)(object)input?.input == (Object)null)
 		{
 			return;
 		}
@@ -676,7 +726,7 @@ public static class Chat
 	internal static void Tick()
 	{
 		EnsureKeyBind();
-		if (!Ui.ShopOnline)
+		if (!Ui.ChatOnline)
 		{
 			if (IsOpen)
 			{

@@ -149,7 +149,7 @@ public sealed class LeavingCycleH : LeavingCycleBotBase
 			Expect(Permits == basePermits, Permits + " permit(s), " + basePermits + " before");
 			Expect(!KnowsCartel && !Protection, "the cartel is still in the shop (standing " + KnowsCartel + ", protection " + Protection + ")");
 			Expect(Members.Fact(seat, Specs.KitFact) == null && Members.Fact(seat, "mach") == null && Members.Fact(seat, TradeVisits.DayFact) == null, "the member record still has the trade");
-			Expect(Specs.TakenBy(cur) == 0 && Free().Contains(cur), "the trade is not on offer again");
+			Expect(Specs.HeldBy(cur) == 0 && !Specs.Holds(seat, cur) && Free().Contains(cur), "the trade is not on offer again");
 			Expect(!done.Contains(cur), cur + " was picked and left twice");
 			done.Add(cur);
 			phase = 0;
