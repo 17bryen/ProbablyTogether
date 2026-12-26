@@ -238,6 +238,50 @@ function Start-OffScreen([string]$Exe, [string[]]$GameArgs, [string]$Dir) {
 
 function Quote-Arg([string]$s) { if ($s -notmatch '[\s"]') { return $s }; return '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
 
+# ---------- who holds a file open (Windows Restart Manager)
+
+if (-not ('RigFileUsers' -as [type])) {
+Add-Type @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class RigFileUsers {
+  [StructLayout(LayoutKind.Sequential)] struct RM_UNIQUE_PROCESS { public int dwProcessId; public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct RM_PROCESS_INFO {
+    public RM_UNIQUE_PROCESS Process;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string strAppName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string strServiceShortName;
+    public int ApplicationType; public uint AppStatus; public uint TSSessionId; [MarshalAs(UnmanagedType.Bool)] public bool bRestartable; }
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint h, int f, string key);
+  [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint h);
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint h, uint nFiles, string[] files, uint nApps, IntPtr apps, uint nSvc, string[] svc);
+  [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint h, out uint needed, ref uint count, [In, Out] RM_PROCESS_INFO[] info, ref uint reasons);
+  public static string[] Of(string path) {
+    var r = new List<string>(); uint h; if (RmStartSession(out h, 0, Guid.NewGuid().ToString()) != 0) return r.ToArray();
+    try {
+      if (RmRegisterResources(h, 1, new[] { path }, 0, IntPtr.Zero, 0, null) != 0) return r.ToArray();
+      uint needed = 0, count = 0, reasons = 0;
+      int res = RmGetList(h, out needed, ref count, null, ref reasons);
+      if (res == 234 && needed > 0) { var info = new RM_PROCESS_INFO[needed]; count = needed; if (RmGetList(h, out needed, ref count, info, ref reasons) == 0) for (int i = 0; i < count; i++) r.Add(info[i].Process.dwProcessId + " " + info[i].strAppName); }
+    } finally { RmEndSession(h); }
+    return r.ToArray();
+  }
+}
+"@
+}
+
+# Waits until no process holds the file open (the game cannot read a settings file another process has open), up to
+# TimeoutSec; returns who held it, or nothing.
+function Wait-FileFree([string]$File, [double]$TimeoutSec = 60) {
+  if (-not (Test-Path $File)) { return @() }
+  $seen = @(); $until = (Get-Date).AddSeconds($TimeoutSec)
+  while ($true) {
+    $users = @([RigFileUsers]::Of($File))
+    if ($users.Count -eq 0) { return $seen }
+    $seen = @($seen + $users | Select-Object -Unique)
+    if ((Get-Date) -gt $until) { throw "$File is still open in: $($users -join ', ')" }
+    Start-Sleep -Milliseconds 250
+  }
+}
+
 # ---------- the LOCK: one rig run at a time on this PC, across every checkout
 
 function Get-LockHolder([string]$File) {

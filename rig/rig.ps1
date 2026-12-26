@@ -61,6 +61,7 @@ function Start-Copy([string[]]$GameArgs, [switch]$Window) {
     Update-Approvals $rig $which | ForEach-Object { Note "info $Name $_" }
   }
   try { Set-Silent $settings } catch { }
+  $held = @(Wait-FileFree $settings); if ($held.Count) { Note "info $Name slot $slot settings file was open in $($held -join ', '); started once it was free" }
   # A copy with its own data folder reads the options file there: give it the rig's silent copy.
   foreach ($r in $GameArgs) { if ("$r" -match '^--br-data=(.+)$') { $dd = $Matches[1].Trim('"'); New-Item -ItemType Directory -Force $dd | Out-Null; $own = Join-Path $dd 'SaveFile.es3'; if (-not (Test-Path $own) -and (Test-Path $approved)) { Copy-Item $approved $own -Force }; try { Set-Silent $own } catch { } } }
   if ($Window) { $p = Start-Process -FilePath $exe -WorkingDirectory $dir -ArgumentList ($a | ForEach-Object { Quote-Arg $_ }) -PassThru }
