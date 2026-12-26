@@ -2,7 +2,7 @@
 #   hostsuite.ps1 -Name outing-host -HostBot outing-h -B outing-hb [-Individual] [-Takeover 1] [-TimeoutSec 900]
 # The rig host listens on its own port (27731 by default), never on 27700 where the real shop is hosted.
 # Prints each script's verdict line and every FAIL step. Always stops the rig instances it started.
-param([string]$Name, [string]$HostBot, [string]$B = "", [double]$Takeover = 1, [int]$TimeoutSec = 900, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27731 }), [switch]$Individual, [switch]$InstallBuild, [string]$Save = "", [string]$Setup = "", [switch]$Scaling, [string]$Scenario = "", [string]$Difficulty = "", [string]$HostSteam = "76561190000007000", [string]$BSteam = "76561190000007002")
+param([string]$Name, [string]$HostBot, [string]$B = "", [double]$Takeover = 1, [int]$TimeoutSec = 900, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27731 }), [switch]$Individual, [switch]$InstallBuild, [string]$Save = "", [string]$Setup = "", [switch]$Scaling, [string]$Scenario = "", [string]$Difficulty = "", [string]$HostSteam = "76561190000007000", [string]$BSteam = "76561190000007002", [switch]$Steam)
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig host will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
@@ -31,14 +31,20 @@ if (-not $Scaling) { $cfg.rentPercentPerPlayer = 0; $cfg.customersPerPlayer = 0;
 if ($Scenario) { $cfg.newRun = @{ scenario = $Scenario } }
 # -Difficulty hard: the new shop's rules (the server's default otherwise).
 if ($Difficulty) { if (-not $cfg.newRun) { $cfg.newRun = @{} }; $cfg.newRun.difficulty = $Difficulty }
+# -Steam: joined through Steam only, over the rig's stand-in for Steam's packets (two UDP ports of the PC).
+$hostSteamArg = @(); $bSteamArg = @(); $join = "127.0.0.1:$Port"
+if ($Steam) {
+  $cfg.joinBy = 'steam'; $join = "steam:$HostSteam"
+  $hostSteamArg = @("--br-fakesteam=$($Port + 2000);$BSteam=$($Port + 4000)"); $bSteamArg = @("--br-fakesteam=$($Port + 4000);$HostSteam=$($Port + 2000)")
+}
 Seed-Shop "$root\host" $Save $Setup $cfg
 Set-Content "$root\host\server.json" ($cfg | ConvertTo-Json)
 if ($Setup) { $HostBot = "lab-setup,$HostBot" }
-& "$rig\rig.ps1" start "$Name-host" '--br-host' "--br-config=$root\host\server.json" "--br-data=$root\host" '--br-name=BotHost' '--br-fps=60' "--br-steamid=$HostSteam" "--br-bot=$HostBot" | Out-Null
+& "$rig\rig.ps1" start "$Name-host" '--br-host' "--br-config=$root\host\server.json" "--br-data=$root\host" '--br-name=BotHost' '--br-fps=60' "--br-steamid=$HostSteam" "--br-bot=$HostBot" @hostSteamArg | Out-Null
 Wait-ServerUp "$rig\logs\$Name-host.log" $Port
 if (Test-ModRefused $rig "$rig\logs\$Name-host.log" $Name) { return }
 $logs = @("$rig\logs\$Name-host.log")
-if ($B) { & "$rig\rig.ps1" start "$Name-b" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotB' '--br-fps=60' "--br-steamid=$BSteam" "--br-data=$root\b" "--br-bot=$B" | Out-Null; $logs += "$rig\logs\$Name-b.log" }
+if ($B) { & "$rig\rig.ps1" start "$Name-b" "--br-join=$join" '--br-password=rig' '--br-name=BotB' '--br-fps=60' "--br-steamid=$BSteam" "--br-data=$root\b" "--br-bot=$B" @bSteamArg | Out-Null; $logs += "$rig\logs\$Name-b.log" }
 $deadline = (Get-Date).AddSeconds($TimeoutSec); $done = $false
 while ((Get-Date) -lt $deadline -and -not $done) {
   Start-Sleep 1

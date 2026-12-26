@@ -364,7 +364,7 @@ function Get-LogCount([string]$Log, [string]$Pattern) {
 # A server or host is up once it listens on its port and its shop accepts players (a player who joins earlier is
 # turned away), or, for a Rival Shops host, once its run is open; it is out once the game refuses the mod.
 function Wait-ServerUp([string]$Log, [int]$Port, [double]$TimeoutSec = 180) {
-  [void](Wait-Until { ((Test-LogLine $Log "listening on TCP $Port") -and (Test-LogLine $Log '\] server: shop up in .*; accepting players|\] versus: run \S+ .* (is open|continues) on port')) -or (Test-LogLine $Log '\[Probably Together\] (Not loaded|Changed)') } $TimeoutSec 500)
+  [void](Wait-Until { ((Test-LogLine $Log "listening (on TCP $Port|through Steam)") -and (Test-LogLine $Log '\] server: shop up in .*; accepting players|\] versus: run \S+ .* (is open|continues) on port')) -or (Test-LogLine $Log '\[Probably Together\] (Not loaded|Changed)') } $TimeoutSec 500)
 }
 
 # Until the server's log shows this many joins (keeps the order in which bots become player 1, 2, ...).
