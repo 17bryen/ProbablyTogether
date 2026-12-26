@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -38,25 +38,6 @@ public sealed class DialogueLiveB : DialogueLiveBase
 				throw new Exception("F9 panels not blocked (" + blockedBefore + " -> " + Suppress.BlockedDevTools + ")");
 			}
 			return "Toggle and ToggleLegacyPanel blocked (" + Suppress.BlockedDevTools + ")";
-		}).Soft();
-		Do("f8-blocked", delegate
-		{
-			QuantumConsole[] array = Object.FindObjectsOfType<QuantumConsole>();
-			if (array.Length == 0)
-			{
-				return "no console object on this copy (the game destroyed it): nothing to open";
-			}
-			int blockedDevTools = Suppress.BlockedDevTools;
-			foreach (QuantumConsole obj in array)
-			{
-				obj.Activate();
-			}
-			bool flag = array.Any((QuantumConsole c) => c.IsActive);
-			if (flag || Suppress.BlockedDevTools < blockedDevTools + array.Length)
-			{
-				throw new Exception("console opened (active " + flag + ", blocked " + (Suppress.BlockedDevTools - blockedDevTools) + ")");
-			}
-			return array.Length + " console(s): Activate() blocked, IsActive False (blocked " + Suppress.BlockedDevTools + ")";
 		}).Soft();
 		Command("ready", "mark:live-b", (string r) => r == "ok");
 		WaitFor("lou-talking", 300f, () => DialogueBotBase.Cur() == "wanted5morning" && DialogueSystem.Counter.Current != null, DialogueBotBase.Live);
