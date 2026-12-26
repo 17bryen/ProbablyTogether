@@ -2,9 +2,9 @@
 
 All changes to Probably Together.
 
-## Unreleased
+## 0.11.0 - 2026-12-26
 
-Protocol 23. Every player needs it.
+Protocol 23. Every player needs it, on game version 1.0.2.
 
 ### Added
 - Game 1.0.2.2's saves during the day work in a shared shop: the host's game saves the open shop only while every player
