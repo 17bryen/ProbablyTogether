@@ -91,6 +91,31 @@ internal static class DialogueEvents
 		return h.ToString("x16");
 	}
 
+	/// The fields behind StoryHash as "name=value;...", for desync reports.
+	internal static string StoryText()
+	{
+		StoreClientData val = Game.Store?.storeClientData;
+		if (val == null)
+		{
+			return "";
+		}
+		List<string> list = new List<string>();
+		foreach (FieldInfo fieldInfo in storyFields)
+		{
+			string text;
+			try
+			{
+				text = Simple(fieldInfo.GetValue(val));
+			}
+			catch
+			{
+				continue;
+			}
+			list.Add(fieldInfo.Name + "=" + text.Replace(';', ' ').Replace(',', ' ').Replace('=', ' '));
+		}
+		return string.Join(";", list);
+	}
+
 	internal static string EventsHash()
 	{
 		StoreEventManager val = Game.Station?.storeEventManager;

@@ -24,10 +24,10 @@ public sealed class MsgNightBlock
 }
 
 /// Runs EndNight in blocks: deterministic blocks run under shared dice and an id tape, items in id order.
-/// The server sends dice, tape and fingerprint; player copies run the block and compare. Only on game 1.0.1.5.
+/// The server sends dice, tape and fingerprint; player copies run the block and compare. Only on game 1.0.2.2.
 internal static class NightBlocks
 {
-	internal const string ForGame = "1.0.1.5";
+	internal const string ForGame = "1.0.2.2";
 
 	private static bool inited;
 
@@ -280,6 +280,8 @@ internal static class NightBlocks
 		running = true;
 		try
 		{
+			ps.morningReportShown = false;
+			ps.shownNightLogs = new List<string>();
 			if (ps.currentClientInstance != null)
 			{
 				StoreUIManager.Instance.HideClient();

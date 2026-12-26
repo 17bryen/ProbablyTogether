@@ -1,20 +1,24 @@
-﻿# Test rig: runs the copy of the game under rig\game headless (no window), muted, on its own port and folders.
-# Never touches the installed game, its Mods folder or the hosted shops.
+﻿# Test rig: runs copies of the game headless, muted, each from its own slot folder (linked to the copy setup.ps1 made,
+# with this checkout's build) with its own settings folder, port and data folder. Never touches the installed game.
 #   rig.ps1 start <name> <game args...>   -> starts one headless instance, log at rig\logs\<name>.log
-#   rig.ps1 stop                          -> stops every rig instance
+#   rig.ps1 startwin <name> <game args...> -> the same with a window
+#   rig.ps1 stop                          -> stops this checkout's instances (only RIG_GROUP's when set)
+#   rig.ps1 stopall                       -> stops the instances of every checkout of the repo
 #   rig.ps1 list
 param([Parameter(Position=0)][string]$Cmd = "list", [Parameter(Position=1)][string]$Name = "", [Parameter(Position=2, ValueFromRemainingArguments=$true)][string[]]$Rest)
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
-$exe = Join-Path $rig "game\Probably Stolen.exe"
-function RigProcs { Get-Process | Where-Object { $_.ProcessName -like 'Probably*' -and $_.Path -and $_.Path.StartsWith($rig, [StringComparison]::OrdinalIgnoreCase) } }
-# A copy made before setup.ps1 gave it its own settings shares the installed game's display settings and options
-# file, and a headless copy rewrites both: they are put aside before the first copy starts and put back after.
-$prefKey = 'HKCU:\Software\Questing Goose Studio\Probably Stolen'
-$ownSettingsDir = Join-Path $env:USERPROFILE 'AppData\LocalLow\Questing Goose RigLab\Probably Stolen'
-# RIG_GROUP (set by check.ps1 for each test it runs at the same time as others): stop then stops only that group's copies.
-$runDir = Join-Path $rig ('run\' + $(if ($env:RIG_GROUP) { $env:RIG_GROUP } else { '_' }))
-function GroupProcs { if (-not (Test-Path $runDir)) { return @() }; @(Get-ChildItem $runDir -Filter *.pid | ForEach-Object { $id = [int](Get-Content $_.FullName -TotalCount 1); Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($rig, [StringComparison]::OrdinalIgnoreCase) } }) }
-# Every copy shares one settings file: no sound, and the volumes written as zero.
+. "$rig\lib.ps1"
+function Under([string]$path, [string]$dir) { return $path -and $path.StartsWith($dir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }
+$slotsDir = Join-Path (Get-SharedRig $rig) 'slots'
+function UnderRig([string]$path) { return (Under $path $rig) -or (Under $path $slotsDir) }
+# This checkout's copies: the ones its pid files name (slot folders are shared by every checkout).
+function PidProcs([string]$dir) { if (-not (Test-Path $dir)) { return @() }; @(Get-ChildItem $dir -Filter *.pid -Recurse | ForEach-Object { $id = 0; [void][int]::TryParse(((Get-Content $_.FullName -TotalCount 1) + '').Trim(), [ref]$id); if ($id) { Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { UnderRig $_.Path } } }) }
+function RigProcs { @(Get-Process -Name 'Probably*' -ErrorAction SilentlyContinue | Where-Object { Under $_.Path $rig }) + @(PidProcs (Join-Path $rig 'run')) | Sort-Object Id -Unique }
+# RIG_GROUP (set by check.ps1 for each test): stop then stops only that group's copies.
+$group = if ($env:RIG_GROUP) { $env:RIG_GROUP } else { '_' }
+$runDir = Join-Path $rig "run\$group"
+function GroupProcs { PidProcs $runDir }
+# Every copy starts with no sound: the volumes written as zero in its settings file.
 function Set-Silent([string]$file) {
   if (-not (Test-Path $file)) { return }
   $t = [IO.File]::ReadAllText($file); $s = $t
@@ -25,68 +29,71 @@ function Set-Silent([string]$file) {
   }
   if ($s -ne $t) { [IO.File]::WriteAllText($file, $s) }
 }
-$prefSnap = Join-Path $rig 'user-display.json'
-$optFile = Join-Path $env:USERPROFILE 'AppData\LocalLow\Questing Goose Studio\Probably Stolen\SaveFile.es3'
-$optSnap = Join-Path $rig 'user-SaveFile.es3'
-function OwnGameRunning { [bool](Get-Process | Where-Object { $_.ProcessName -like 'Probably*' -and $_.Path -and -not $_.Path.StartsWith($rig, [StringComparison]::OrdinalIgnoreCase) }) }
-function SavePrefs {
-  if (Test-Path $ownSettingsDir) { return }
-  if ((Test-Path $prefSnap) -or @(RigProcs).Count -gt 0 -or -not (Test-Path $prefKey)) { return }
-  $vals = @{}
-  (Get-ItemProperty $prefKey).PSObject.Properties | Where-Object { $_.Name -like 'Screenmanager*' -or $_.Name -like 'UnitySelectMonitor*' } | ForEach-Object { $vals[$_.Name] = [int]$_.Value }
-  $vals | ConvertTo-Json | Set-Content $prefSnap -Encoding utf8
-  if (Test-Path $optFile) { Copy-Item $optFile $optSnap -Force }
-}
-function RestorePrefs([switch]$Final) {
-  if (Test-Path $ownSettingsDir) { return }
-  if (Test-Path $prefSnap) {
-    $vals = Get-Content $prefSnap -Raw | ConvertFrom-Json
-    foreach ($v in $vals.PSObject.Properties) { Set-ItemProperty $prefKey -Name $v.Name -Value ([int]$v.Value) -Type DWord }
+# check.ps1 reads this file to find each test's logs and start-up problems.
+function Note([string]$line) { New-Item -ItemType Directory -Force (Join-Path $rig 'logs') | Out-Null; Add-Content (Join-Path $rig "logs\_group-$group.txt") $line }
+$approved = Join-Path (Get-SharedRig $rig) 'approved-settings.es3'
+
+
+# Each copy runs from its own slot (RIG_SLOT picks one: the scanner test uses 'scanner'), so it has its own game folder
+# and settings folder with your approval in it: no two copies share a settings file.
+function Start-Copy([string[]]$GameArgs, [switch]$Window) {
+  $log = Join-Path $rig "logs\$Name.log"; if (Test-Path $log) { Remove-Item $log -Force }
+  $a = @('-logFile', $log)
+  if (-not $Window) { $a = @('-batchmode', '-nographics') + $a }
+  $a += $GameArgs
+  # Servers and hosts listen on this PC only: no firewall prompt for each copy's folder.
+  if (-not ($GameArgs -contains '--br-loopback')) { $a += '--br-loopback' }
+  $ts = if ($env:RIG_TIMESCALE) { $env:RIG_TIMESCALE } else { '10' }
+  if (-not $Window -and $ts -ne '1' -and -not ($GameArgs -match '^--br-timescale=')) { $a += "--br-timescale=$ts" }
+  Note "log $log"
+  $slot = if ($env:RIG_SLOT) { $env:RIG_SLOT } else { Enter-CopySlot $rig }
+  if (-not (Test-Path (Join-Path (Get-GameDir $rig) 'Probably Stolen.exe'))) { Sync-GameCopy $rig }
+  $dir = Sync-SlotCopy $rig $slot
+  $exe = Join-Path $dir 'Probably Stolen.exe'
+  # The game's developer tools are on only with dev.txt beside the exe: only for a test that sets RIG_DEV_TOOLS.
+  $devTxt = Join-Path $dir 'dev.txt'
+  if ($env:RIG_DEV_TOOLS) { if (-not (Test-Path $devTxt)) { Set-Content $devTxt '' } } elseif (Test-Path $devTxt) { Remove-Item $devTxt -Force }
+  $settings = Get-SlotSettings $slot
+  # The approval, the mod enabled and the game's mod warning accepted. A settings file the game had to start afresh
+  # (it keeps an unreadable one aside) has lost them: it is made again from the rig's own.
+  $text = ''; try { if (Test-Path $settings) { $text = [IO.File]::ReadAllText($settings) } } catch { }
+  $ready = $text.Contains('modTrustStore') -and ($text -match '"modOrder":\{[^}]*bellun_probably_together') -and $text.Contains('modUiWarningAcceptedVersion')
+  if (-not $ready) {
+    if ($text) { Move-Item $settings "$settings.reset" -Force; Note "info $Name slot $slot settings had lost the mod list or approval; made again" }
+    $which = if ($slot -eq 'scanner') { @('--scanner') } else { @('--company', (Get-SlotCompany $slot)) }
+    Update-Approvals $rig $which | ForEach-Object { Note "info $Name $_" }
   }
-  if ($Final) {
-    # The options file: only while the player's own game is closed (an open game writes its own).
-    if ((Test-Path $optSnap) -and -not (OwnGameRunning) -and (Test-Path $optFile) -and ((Get-FileHash $optSnap).Hash -ne (Get-FileHash $optFile).Hash)) { Copy-Item $optSnap $optFile -Force }
-    Remove-Item $prefSnap, $optSnap -Force -ErrorAction SilentlyContinue
+  try { Set-Silent $settings } catch { }
+  $held = @(Wait-FileFree $settings); if ($held.Count) { Note "info $Name slot $slot settings file was open in $($held -join ', '); started once it was free" }
+  # A copy with its own data folder reads the options file there: give it the rig's silent copy.
+  foreach ($r in $GameArgs) { if ("$r" -match '^--br-data=(.+)$') { $dd = $Matches[1].Trim('"'); New-Item -ItemType Directory -Force $dd | Out-Null; $own = Join-Path $dd 'SaveFile.es3'; if (-not (Test-Path $own) -and (Test-Path $approved)) { Copy-Item $approved $own -Force }; try { Set-Silent $own } catch { } } }
+  if ($Window) { $p = Start-Process -FilePath $exe -WorkingDirectory $dir -ArgumentList ($a | ForEach-Object { Quote-Arg $_ }) -PassThru }
+  else {
+    $p = Start-OffScreen $exe $a $dir
   }
+  Set-CopySlotOwner $rig $slot $p.Id
+  New-Item -ItemType Directory -Force $runDir | Out-Null; Set-Content (Join-Path $runDir "$Name.pid") $p.Id
+  Note "info $Name slot $slot"
+  $mute = Join-Path $rig 'set-process-mute.ps1'
+  if (Test-Path $mute) { Start-Job -ScriptBlock { param($m, $id) & $m -ProcessId $id -Mute 1 -WaitSeconds 40 } -ArgumentList $mute, $p.Id | Out-Null }
+  "rig '$Name' pid $($p.Id) slot $slot$(if ($Window) { ' (windowed)' })"
 }
+
 switch ($Cmd) {
-  "start" {
-    SavePrefs
-    $log = Join-Path $rig "logs\$Name.log"; if (Test-Path $log) { Remove-Item $log -Force }
-    $a = @('-batchmode', '-nographics', '-logFile', "`"$log`"") + $Rest
-    $ts = if ($env:RIG_TIMESCALE) { $env:RIG_TIMESCALE } else { '10' }
-    if ($ts -ne '1' -and -not ($Rest -match '^--br-timescale=')) { $a += "--br-timescale=$ts" }
-    # One copy at a time from here until it has read its settings, across every test running at once.
-    $lock = New-Object System.Threading.Mutex($false, 'Local\ProbablyTogetherRigStart')
-    try { [void]$lock.WaitOne(120000) } catch [System.Threading.AbandonedMutexException] { }
-    try {
-    $settings = Join-Path $env:USERPROFILE 'AppData\LocalLow\Questing Goose RigLab\Probably Stolen\SaveFile.es3'
-    $approved = Join-Path $rig 'approved-settings.es3'
-    $hasApproval = $false; try { $hasApproval = (Test-Path $settings) -and ([IO.File]::ReadAllText($settings)).Contains('modTrustStore') } catch { $hasApproval = $true }
-    if ($hasApproval) { Copy-Item $settings $approved -Force -ErrorAction SilentlyContinue }
-    elseif (Test-Path $approved) { Copy-Item $approved $settings -Force; "rig: the settings file had lost the mod approval; put back the approved copy" }
-    try { Set-Silent $settings } catch { }
-    # A copy with its own data folder reads the options file there: give it the rig's silent copy.
-    foreach ($r in $Rest) { if ("$r" -match '^--br-data=(.+)$') { $dd = $Matches[1].Trim('"'); New-Item -ItemType Directory -Force $dd | Out-Null; $own = Join-Path $dd 'SaveFile.es3'; if (-not (Test-Path $own) -and (Test-Path $approved)) { Copy-Item $approved $own -Force }; try { Set-Silent $own } catch { } } }
-    $p = Start-Process -FilePath $exe -WorkingDirectory (Join-Path $rig "game") -ArgumentList $a -PassThru -WindowStyle Hidden
-    New-Item -ItemType Directory -Force $runDir | Out-Null; Set-Content (Join-Path $runDir "$Name.pid") $p.Id
-    $readUntil = (Get-Date).AddSeconds(45); while ((Get-Date) -lt $readUntil -and -not $p.HasExited -and -not ((Test-Path $log) -and (Select-String -Path $log -Pattern '\[ModLoader\] === \d+ mod\(s\) registered' -Quiet))) { Start-Sleep -Milliseconds 200 }
-    } finally { $lock.ReleaseMutex(); $lock.Dispose() }
-    $mute = (Join-Path $rig 'set-process-mute.ps1')
-    if (Test-Path $mute) { Start-Job -ScriptBlock { param($m,$id) & $m -ProcessId $id -Mute 1 -WaitSeconds 40 } -ArgumentList $mute,$p.Id | Out-Null }
-    if (-not (Test-Path $ownSettingsDir)) { Start-Job -ScriptBlock { param($key, $snap) foreach ($wait in 6, 10, 20) { Start-Sleep -Seconds $wait; if (Test-Path $snap) { $vals = Get-Content $snap -Raw | ConvertFrom-Json; foreach ($v in $vals.PSObject.Properties) { Set-ItemProperty $key -Name $v.Name -Value ([int]$v.Value) -Type DWord } } } } -ArgumentList $prefKey, $prefSnap | Out-Null }
-    "rig '$Name' pid $($p.Id)"
+  "start" { Start-Copy $Rest }
+  "startwin" { Start-Copy $Rest -Window }
+  "stop" {
+    $ps = if ($env:RIG_GROUP) { GroupProcs } else { RigProcs }
+    $ps | Stop-Process -Force -ErrorAction SilentlyContinue
+    $ps | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+    if ($env:RIG_GROUP) { Remove-Item $runDir -Recurse -Force -ErrorAction SilentlyContinue } else { Remove-Item (Join-Path $rig 'run') -Recurse -Force -ErrorAction SilentlyContinue }
+    "stopped $(@($ps).Count) rig instance(s)"
   }
-  "startwin" {
-    # A WINDOWED instance (for looking at screens; asked for by the player). Not muted any differently, same prefs care.
-    SavePrefs
-    $log = Join-Path $rig "logs\$Name.log"; if (Test-Path $log) { Remove-Item $log -Force }
-    $a = @('-logFile', "`"$log`"") + $Rest
-    $p = Start-Process -FilePath $exe -WorkingDirectory (Join-Path $rig "game") -ArgumentList $a -PassThru
-    $mute = (Join-Path $rig 'set-process-mute.ps1')
-    if (Test-Path $mute) { Start-Job -ScriptBlock { param($m,$id) & $m -ProcessId $id -Mute 1 -WaitSeconds 40 } -ArgumentList $mute,$p.Id | Out-Null }
-    "rig '$Name' pid $($p.Id) (windowed)"
+  "stopall" {
+    $repo = Split-Path -Parent (Get-SharedRig $rig)
+    $ps = @(Get-Process -Name 'Probably*' -ErrorAction SilentlyContinue | Where-Object { Under $_.Path $repo })
+    $ps | Stop-Process -Force -ErrorAction SilentlyContinue
+    "stopped $($ps.Count) rig instance(s) under $repo"
   }
-  "stop" { $ps = if ($env:RIG_GROUP) { GroupProcs } else { RigProcs }; if (Test-Path $runDir) { Remove-Item $runDir -Recurse -Force -ErrorAction SilentlyContinue }; $ps | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300; RestorePrefs -Final; "stopped $(@($ps).Count) rig instance(s)" }
-  default { RigProcs | ForEach-Object { "rig pid $($_.Id) started $($_.StartTime)" } }
+  default { RigProcs | ForEach-Object { "rig pid $($_.Id) started $($_.StartTime) $($_.Path)" } }
 }

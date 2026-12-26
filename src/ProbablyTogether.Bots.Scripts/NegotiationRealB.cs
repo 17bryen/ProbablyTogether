@@ -49,7 +49,6 @@ public sealed class NegotiationRealB : NegotiationRealScript
 			return "asked for the morning snapshot + day log";
 		});
 		WaitFor("resynced", 120f, () => NegotiationProbes.LoadedCount > loads && Net.IsLive && BotProbes.InShop, () => "loads " + NegotiationProbes.LoadedCount + ", live " + Net.IsLive);
-		Delay("settle-after-resync", 2f);
 		Converge("same-replayed", 30f, "cash", "favor", "nego.cust", "nego.counter", "nego.rep", "nego.sold", "nego.career", "nego.label", "nego.name", "nego.guids", "nego.hash", "nego.digest");
 		Check("tablet-closed-after-rebuild", () => !NegotiationRealProbes.TabletOpen(), () => "tablet " + NegotiationRealScript.Mine("nego.tablet") + " (" + NegotiationRealScript.Mine("nego.gate") + ")");
 		Mark("b-done");

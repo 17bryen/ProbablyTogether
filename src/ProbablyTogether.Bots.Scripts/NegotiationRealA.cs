@@ -76,28 +76,45 @@ public sealed class NegotiationRealA : NegotiationRealScript
 
 	private BotStep TalkThrough(string name, float timeout, Func<bool> done = null)
 	{
-		float last = -10f;
 		int sent = 0;
+		int sentSeq = int.MinValue;
+		int sentRefused = -1;
 		BotStep botStep = Step(name, timeout, delegate(BotStep st)
 		{
-			Dialogue val = DialogueSystem.Counter?.Current;
+			DialogueChannel counter = DialogueSystem.Counter;
+			Dialogue val = counter?.Current;
 			if (val == null && (done == null || done()))
 			{
 				st.Detail = sent + " request(s), dialogue over; " + NegotiationRealScript.Show();
 				return StepStatus.Pass;
 			}
-			if (Time.realtimeSinceStartup - last < 0.5f || val == null)
+			// One request per line state: the next waits for the server's step or its refusal.
+			if (val == null || (counter.Seq == sentSeq && DialogueSync.RefusedCount == sentRefused))
 			{
 				return StepStatus.Running;
 			}
-			last = Time.realtimeSinceStartup;
-			if (DialogueSystem.Counter.LineUnfinished ? DialogueSync.RequestShown("counter", skip: true) : ((val.choices == null || val.choices.Count <= 0) ? DialogueSync.RequestAdvance("counter") : DialogueSync.RequestChoose("counter", 0)))
+			bool flag = false;
+			if (counter.LineUnfinished)
+			{
+				flag = DialogueSync.RequestShown("counter", skip: true);
+			}
+			else if (counter.IsChoiceNow)
+			{
+				flag = DialogueSync.RequestChoose("counter", 0);
+			}
+			else if (counter.WaitingManual || counter.EndPending)
+			{
+				flag = DialogueSync.RequestAdvance("counter");
+			}
+			if (flag)
 			{
 				sent++;
+				sentSeq = counter.Seq;
+				sentRefused = DialogueSync.RefusedCount;
 			}
 			return StepStatus.Running;
 		});
-		botStep.TimeoutDetail = () => "dialogue still at " + NegotiationRealScript.Mine("nego.dlg") + "; " + NegotiationRealScript.Show();
+		botStep.TimeoutDetail = () => "dialogue still at " + NegotiationRealScript.Mine("nego.dlg") + " (step #" + DialogueSystem.Counter?.Seq + ", " + sent + " request(s), last refusal " + DialogueSync.LastRefused + "); " + NegotiationRealScript.Show();
 		return botStep;
 	}
 
@@ -217,20 +234,25 @@ public sealed class NegotiationRealA : NegotiationRealScript
 		});
 		WaitFor("markup-answered", 15f, () => BargainUIManager.Instance.MarkupOffered || Negotiation.CurrentCustomer() == null, NegotiationRealScript.Show);
 		TalkThrough("talk-after-markup", 40f);
+		bool sentAway = false;
 		Step("walked-out", 40f, delegate(BotStep st)
 		{
 			StoreClient val = Negotiation.CurrentCustomer();
 			if (val == null)
 			{
-				st.Detail = "the merchant walked out (customers.left / dismissed by the dialogue end action)";
+				st.Detail = sentAway ? "the roll kept the merchant (refused, stayed): sent him away" : "the merchant walked out (customers.left / dismissed by the dialogue end action)";
 				return StepStatus.Pass;
 			}
-			if (Customers.Visit == v + 1 && (int)val.clientIntent != 5 && DialogueSystem.Counter?.Current == null && st.Elapsed > 8f)
+			// A walk-out turns the merchant into a dialogue customer; one who stayed keeps his intent once the talk is over.
+			if (!sentAway && Customers.Visit == v + 1 && (int)val.clientIntent != 5 && DialogueSystem.Counter?.Current == null)
 			{
-				st.Detail = "the roll kept the merchant (refused, stayed): sending him away";
+				sentAway = true;
 				Customers.RequestDismiss(callNext: false);
 			}
 			return StepStatus.Running;
+		}, delegate
+		{
+			sentAway = false;
 		}).Soft();
 		Converge("same-walkout", 20f, "cash", "nego.cust", "nego.counter", "nego.rep", "nego.hash", "nego.digest");
 		Mark("a-walkout");
@@ -248,17 +270,20 @@ public sealed class NegotiationRealA : NegotiationRealScript
 		});
 		WaitFor("bought", 20f, () => PlayerStore.Instance.playerCash < cashBefore, NegotiationRealScript.Show);
 		Converge("same-buy", 15f, NegotiationRealScript.Shop);
+		int answers = -1;
 		Do("buying-discount", delegate
 		{
+			answers = -1;
 			BargainUIManager instance = BargainUIManager.Instance;
 			if (!instance.CanDemandBuyingDiscount())
 			{
 				return "no buying discount possible with this seller now (" + NegotiationRealScript.Mine("nego.bargain") + ")";
 			}
+			answers = Negotiation.Answers;
 			instance.DemandBuyingDiscount(10);
 			return "DemandBuyingDiscount(10) through the client prefix (seeded roll)";
 		});
-		Delay("roll", 2f);
+		WaitFor("roll", 20f, () => answers < 0 || Negotiation.Answers > answers, () => "answers " + answers + " -> " + Negotiation.Answers + " (" + Negotiation.LastAnswer + ")");
 		Converge("same-after-bargain", 15f, NegotiationRealScript.Shop);
 		Mark("a-buy");
 		Do("send-away-seller", delegate
@@ -303,6 +328,7 @@ public sealed class NegotiationRealA : NegotiationRealScript
 		WaitFor("barter-gone", 30f, () => Negotiation.CurrentCustomer() == null, NegotiationRealScript.Show);
 		Customer("ll_gun_buyer");
 		Op("gun");
+		bool moved = false;
 		Step("gun-on-back", 20f, delegate(BotStep st)
 		{
 			GunOrderData val = Negotiation.CurrentCustomer()?.gunOrderData;
@@ -328,11 +354,15 @@ public sealed class NegotiationRealA : NegotiationRealScript
 				st.Detail = "gun " + val2.uniqueId + " on the back counter";
 				return StepStatus.Pass;
 			}
-			if (st.Elapsed < 0.2f)
+			if (!moved)
 			{
+				moved = true;
 				ItemsMove.QuickMove(val2, (GraphNodeStorage)(object)EmporiumEntry.Instance.backInvinvElement, all: false);
 			}
 			return StepStatus.Running;
+		}, delegate
+		{
+			moved = false;
 		});
 		long gunId = 0L;
 		Do("gun-accept", delegate
@@ -355,6 +385,18 @@ public sealed class NegotiationRealA : NegotiationRealScript
 				Customers.RequestDismiss(callNext: false);
 			}
 			return "customers.dismiss (or he already left)";
+		});
+		// A buyer whose business is not complete (an order paid in goods left on the counter) stays once, as a melee buyer.
+		WaitFor("gun-dismiss-answered", 20f, () => Negotiation.CurrentCustomer() == null || (int)Negotiation.CurrentCustomer().clientIntent != (int)StoreClient.ClientIntent.GUNSMITH, NegotiationRealScript.Show);
+		TalkThrough("talk-gun-stay", 30f).Soft();
+		Do("send-away-melee", delegate
+		{
+			if (Negotiation.CurrentCustomer() == null)
+			{
+				return "he left";
+			}
+			Customers.RequestDismiss(callNext: false);
+			return "he stayed as a melee buyer (" + Negotiation.CurrentCustomer().clientIntent + "): customers.dismiss again";
 		});
 		WaitFor("gun-gone", 30f, () => Negotiation.CurrentCustomer() == null, NegotiationRealScript.Show);
 		Do("tablet-closed-2", delegate
@@ -456,11 +498,13 @@ public sealed class NegotiationRealA : NegotiationRealScript
 		Converge("same-confront", 15f, NegotiationRealScript.Shop);
 		Do("wholesale", delegate
 		{
+			answers = -1;
 			StoreClient val = Negotiation.CurrentCustomer();
 			if (val == null || !val.isOfferWholesale)
 			{
 				return "no wholesale offer";
 			}
+			answers = Negotiation.Answers;
 			cashBefore = PlayerStore.Instance.playerCash;
 			int wholesalePrice = PlayerStore.Instance.GetWholesalePrice();
 			// Set this PC's "move bought items to inventory" opposite to the server's; the purchase must follow the buyer's setting.
@@ -473,8 +517,7 @@ public sealed class NegotiationRealA : NegotiationRealScript
 			NegociationUIManager.Instance.OnWholesaleClick();
 			return "OnWholesaleClick() through the client prefix: price " + wholesalePrice + ", cash " + cashBefore + flip;
 		});
-		WaitFor("wholesale-answered", 15f, () => EmporiumEntry.Instance.GetAllNonOwendItemCount() == 0 || PlayerStore.Instance.playerCash == cashBefore, NegotiationRealScript.Show).Soft();
-		Delay("wholesale-settle", 1.5f);
+		WaitFor("wholesale-answered", 20f, () => answers < 0 || Negotiation.Answers > answers, () => "answers " + answers + " -> " + Negotiation.Answers + " (" + Negotiation.LastAnswer + "); " + NegotiationRealScript.Show());
 		Converge("same-water", 15f, NegotiationRealScript.Shop);
 		Mark("a-water");
 		Do("send-away-water", delegate

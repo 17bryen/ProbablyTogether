@@ -397,6 +397,24 @@ public sealed class DnUiServer : BotScript
 
 	private static int savesSkipped;
 
+	private static string slotAtEnding = "";
+
+	private static string SlotHash()
+	{
+		string path = Paths.Under(SaveFiles.Slot(ProbablyTogether.Server.Config.saveSlot));
+		if (!File.Exists(path))
+		{
+			return "none";
+		}
+		using System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create();
+		return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-", "").Substring(0, 16);
+	}
+
+	private static int EndedFiles()
+	{
+		return System.IO.Directory.GetFiles(Paths.Root, "ended_*_save_" + ProbablyTogether.Server.Config.saveSlot + ".es3").Length;
+	}
+
 	public override string Name => "dnui-server";
 
 	public override BotRole Role => BotRole.Server;
@@ -566,6 +584,10 @@ public sealed class DnUiServer : BotScript
 					{
 						savesSkipped++;
 					}
+					if (msg != null && msg.StartsWith("[ProbablyTogether] dayNight: the run ended on day", StringComparison.Ordinal))
+					{
+						slotAtEnding = SlotHash();
+					}
 				};
 				_003C_003Ec._003C_003E9__19_1 = val2;
 				obj2 = (object)val2;
@@ -617,10 +639,13 @@ public sealed class DnUiServer : BotScript
 		Do("skips-before", delegate
 		{
 			Vars["sk"] = savesSkipped.ToString(CultureInfo.InvariantCulture);
-			return savesSkipped + " skipped save(s) so far";
+			Vars["ended"] = EndedFiles().ToString(CultureInfo.InvariantCulture);
+			slotAtEnding = "";
+			return savesSkipped + " skipped save(s) so far; " + Vars["ended"] + " ended file(s)";
 		});
 		WaitFor("night-ending", 300f, () => DayNightRun.RunOver && DayNightRun.Ending == "aug" && !DayNight.NightRunning && ServerMode.RunEnded, () => "run over " + DayNightRun.RunOver + " (" + DayNightRun.Ending + "), night " + DayNight.NightRunning + ", day " + Game.Day);
-		Check("night-save-skipped", () => savesSkipped > int.Parse(Vars["sk"], CultureInfo.InvariantCulture) && !File.Exists(Paths.Under(SaveFiles.Slot(ProbablyTogether.Server.Config.saveSlot))), () => "saves skipped " + (savesSkipped - int.Parse(Vars["sk"], CultureInfo.InvariantCulture)) + ", slot file " + File.Exists(Paths.Under(SaveFiles.Slot(ProbablyTogether.Server.Config.saveSlot))) + ", ended files " + string.Join(", ", System.IO.Directory.GetFiles(Paths.Root, "ended_*_save_1.es3").Select(Path.GetFileName)));
+		// An ended run keeps its slot file so it can be continued; only a new run moves it aside.
+		Check("night-save-skipped", () => savesSkipped > int.Parse(Vars["sk"], CultureInfo.InvariantCulture) && slotAtEnding.Length > 0 && slotAtEnding != "none" && SlotHash() == slotAtEnding && EndedFiles().ToString(CultureInfo.InvariantCulture) == Vars["ended"], () => "saves skipped " + (savesSkipped - int.Parse(Vars["sk"], CultureInfo.InvariantCulture)) + ", slot file at the ending '" + slotAtEnding + "', now '" + SlotHash() + "', ended files " + Vars["ended"] + " -> " + EndedFiles());
 		StatusIs("status-night-ended", 15f, (JObject o) => S(o, "state") == "ended" && S(o, "ending") == "aug");
 		Cue("a-agreed-night", "night ending agreed", 150f);
 		Do("rate-table", delegate

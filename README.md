@@ -45,6 +45,11 @@
 To play, one player picks **Host a shop** on the main menu and the others use **Join server**
 with the host's address and password.
 
+Test builds with features not released yet are on the Steam Workshop as
+[Probably Together (Beta)](https://steamcommunity.com/sharedfiles/filedetails/?id=3859833180), for the author's
+Steam friends. Unsubscribe from the released mod and remove `Mods\ProbablyTogether` before you subscribe: the game
+loads only one copy, and a local one wins.
+
 ## Building from source
 
 Requires the .NET SDK 9 and Probably Stolen installed.

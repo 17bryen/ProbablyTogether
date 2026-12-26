@@ -10,13 +10,16 @@ namespace ProbablyTogether.Bots.Scripts;
 
 public abstract class CrewBot : FullDayBot
 {
-	internal static readonly string MeName = CrewName(0, "bot1");
+	// The players' names as the server gave them: crew-a's and crew-b's (set once both have joined).
+	internal static string MeName { get; private set; } = "";
 
-	internal static readonly string PartnerName = CrewName(1, "bot2");
+	internal static string PartnerName { get; private set; } = "";
 
-	protected static readonly string Me = MeName;
+	protected static string Me => MeName;
 
-	protected static readonly string Partner = PartnerName;
+	protected static string Partner => PartnerName;
+
+	protected virtual bool IsCopyA => false;
 
 	internal const string ChatWork = "Cage is fixed. Printer's on too.";
 
@@ -27,17 +30,6 @@ public abstract class CrewBot : FullDayBot
 	protected int Ended0;
 
 	protected int Day0;
-
-	private static string CrewName(int i, string fallback)
-	{
-		string[] array = (Args.Get("--br-crew-names") ?? "").Split(',');
-		string text = ((array.Length == 2) ? array[i].Trim() : "");
-		if (text.Length <= 0 || text.Length > 16)
-		{
-			return fallback;
-		}
-		return text;
-	}
 
 	protected BotStep CrewMark(string mark)
 	{
@@ -78,6 +70,15 @@ public abstract class CrewBot : FullDayBot
 			return "autoCallNext off, autoNextDialog off (player " + Net.LocalPlayer + " '" + Net.PlayerName(Net.LocalPlayer) + "')";
 		});
 		WaitServer("both-live", 240f, (IReadOnlyDictionary<string, string> d) => FullDayBot.I(d, "crew.live") >= 2 && FullDayBot.V(d, "crew.fx").Contains("scrap="), "crew.live", "crew.fx");
+		WaitFor("names", 30f, () => Net.Players.Count == 2 && Net.Players.Values.All((PlayerInfo p) => !string.IsNullOrEmpty(p.Name)), () => "roster " + string.Join(",", Net.Players.Values.Select((PlayerInfo p) => p.Name + "#" + p.Id)));
+		Do("crew-names", delegate
+		{
+			string text = Net.PlayerName(Net.LocalPlayer);
+			string text2 = Net.Players.Values.First((PlayerInfo p) => p.Id != Net.LocalPlayer).Name;
+			MeName = (IsCopyA ? text : text2);
+			PartnerName = (IsCopyA ? text2 : text);
+			return "crew-a is '" + MeName + "', crew-b is '" + PartnerName + "'";
+		});
 		Step("fixtures-here", 30f, delegate(BotStep st)
 		{
 			if (CrewLab.Item("scrap") != null && CrewLab.Item("cage") != null && CrewLab.Item("printer") != null && CrewLab.Item("fl0") != null)

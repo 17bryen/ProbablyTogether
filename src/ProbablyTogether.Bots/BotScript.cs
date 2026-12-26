@@ -105,6 +105,15 @@ public abstract class BotScript
 		return botStep;
 	}
 
+	/// Waits this many seconds of the game's own clock: the same stretch of play at any --br-timescale.
+	protected BotStep GameDelay(string name, float gameSeconds)
+	{
+		BotStep botStep = Step(name, 0f, (BotStep st) => (st.GameElapsed >= gameSeconds) ? StepStatus.Pass : StepStatus.Running);
+		botStep.Quiet = true;
+		botStep.Detail = "waited " + gameSeconds.ToString("F1", CultureInfo.InvariantCulture) + " game s";
+		return botStep;
+	}
+
 	protected BotStep AskServer(string name, float timeoutSeconds = 20f)
 	{
 		int id = 0;

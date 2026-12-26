@@ -90,7 +90,7 @@ public abstract class StandingBotBase : DayNightBotBase
 	protected void PlaceStep(string name, Func<GameItem> which)
 	{
 		float last = -100f;
-		Step(name, 90f, delegate(BotStep st)
+		BotStep botStep = Step(name, 90f, delegate(BotStep st)
 		{
 			GameItem val = which();
 			st.Detail = Ledger;
@@ -98,7 +98,8 @@ public abstract class StandingBotBase : DayNightBotBase
 			{
 				return StepStatus.Pass;
 			}
-			if (val == null || FullDayLab.CurrentId() != "merchant" || !DayNightBotBase.Ps.isClientArrived || DialogueSystem.Counter.Current != null || Time.realtimeSinceStartup - last < 5f)
+			// A greeting already open when the step begins is clicked through, as a player would.
+			if (val == null || FullDayLab.CurrentId() != "merchant" || !DayNightBotBase.Ps.isClientArrived || Talking() || Time.realtimeSinceStartup - last < 5f)
 			{
 				return StepStatus.Running;
 			}
@@ -106,6 +107,12 @@ public abstract class StandingBotBase : DayNightBotBase
 			ItemsMove.QuickMove(val, (GraphNodeStorage)(object)E.backInvinvElement, all: false);
 			return StepStatus.Running;
 		});
+		botStep.TimeoutDetail = delegate
+		{
+			GameItem val = which();
+			string text = (val == null) ? "no flashlight to place" : ((FullDayLab.CurrentId() != "merchant") ? ("the client at the counter is '" + FullDayLab.CurrentId() + "', not the merchant") : ((!DayNightBotBase.Ps.isClientArrived) ? "the merchant has not arrived at the counter" : ((DialogueSystem.Counter.Current != null) ? "a conversation at the counter is still open" : (OnCounter(val) ? ("the flashlight is on the counter for seat " + Standing.PlacedBy(val) + ", not " + Members.LocalSeat) : "the flashlight never reached the counter"))));
+			return "not placed in 90 s: " + text + "; " + Ledger;
+		};
 	}
 }
 

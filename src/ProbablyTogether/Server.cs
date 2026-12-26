@@ -133,14 +133,15 @@ internal static class Server
 		UpdateStatus();
 		try
 		{
-			listener = new TcpListener(IPAddress.Any, cfg.port);
+			// --br-loopback (the test rig): this PC only, so Windows asks nothing about the firewall.
+			listener = new TcpListener(Args.Has("--br-loopback") ? IPAddress.Loopback : IPAddress.Any, cfg.port);
 			listener.Start(32);
 			listening = true;
 			Background.Run("accept", AcceptLoop, delegate
 			{
 				listener?.Stop();
 			});
-			Log.Info("server: listening on TCP " + cfg.port);
+			Log.Info("server: listening on TCP " + cfg.port + (Args.Has("--br-loopback") ? " (this PC only)" : ""));
 			return true;
 		}
 		catch (Exception e)

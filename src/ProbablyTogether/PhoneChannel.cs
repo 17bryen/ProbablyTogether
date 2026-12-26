@@ -230,14 +230,7 @@ internal sealed class PhoneChannel : DialogueChannel
 		PushShown(currentDialog);
 		if (currentDialog.endAction != null && server)
 		{
-			Dialogue node = currentDialog;
-			ModHelper.Delay(Mod.Id, 1.1f, (Action)delegate
-			{
-				if ((UnityEngine.Object)(object)m != (UnityEngine.Object)null)
-				{
-					DialogueSystem.ServerEndActionTimer(this, node);
-				}
-			});
+			ServerEndActionAfter(1.1f, m, currentDialog);
 		}
 		if (currentDialog.choices != null && currentDialog.choices.Count > 0)
 		{

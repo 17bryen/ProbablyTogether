@@ -251,15 +251,7 @@ internal sealed class CounterChannel : DialogueChannel
 			Scheduled?.Add(currentDialog);
 			if (server)
 			{
-				Dialogue node = currentDialog;
-				// ModHelper.Delay does not end with the object, so check the object first.
-				ModHelper.Delay(Mod.Id, node.endActionDelay, (Action)delegate
-				{
-					if ((UnityEngine.Object)(object)m != (UnityEngine.Object)null)
-					{
-						DialogueSystem.ServerEndActionTimer(this, node);
-					}
-				});
+				ServerEndActionAfter(currentDialog.endActionDelay, m, currentDialog);
 			}
 		}
 		if (m.IsChoice())

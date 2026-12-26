@@ -56,7 +56,6 @@ public abstract class NegotiationRealScript : BotScript
 			instance.autoCallNext = false;
 			return "autoNextDialog off, autoCallNext off (the bot paces), AutoOpenNegotiationUI " + EmporiumOption.AutoOpenNegotiationUI;
 		});
-		Delay("settle", 1f);
 	}
 
 	protected void Mark(string mark)

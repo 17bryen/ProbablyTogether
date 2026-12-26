@@ -146,10 +146,14 @@ internal static class NightInPlace
 			select t);
 	}
 
-		/// The game's LoadGame after-load steps, minus anything that builds or decodes items.
+	/// The game's LoadGame after-load steps, minus anything that builds or decodes items.
 	private static void AfterLoad(PlayerStore ps)
 	{
-		ps.contrabandMarkupCritial = 150;
+		if (ps.difficultyId == "custom")
+		{
+			CustomDifficulty.LoadRun(ps.customDifficultyCode);
+		}
+		ps.contrabandMarkupCritial = PlayerStore.ScaleContrabandMarkup(150);
 		StoreService.HealIntroducedAfterLoad();
 		StoreClientData.HealButcherArrestAfterLoad();
 		NetworkUpgrade.AddMissingAfterLoad();
@@ -158,6 +162,7 @@ internal static class NightInPlace
 		ps.isHardMode = Difficulty.IsHardOrAbove();
 		ps.LoadPower();
 		Try("poster", StorePoster.LoadStorePoster);
+		Try("decorations", StoreDecorationHelper.RefreshScene);
 		Try("shotgun", Shotgun.LoadShotgun);
 		Try("pc", delegate
 		{
@@ -182,15 +187,27 @@ internal static class NightInPlace
 			}
 		});
 		Try("permits", PermitHelper.ReapplyPermits);
+		Try("autosave", AutosaveHelper.OnGameLoaded);
+		// The evening's close locked the shutter; the game's night clears that lock and a save does not carry it.
+		ps.lockShutterButtonFlag = 0;
 		// End the night as the game does: lift the blackout and open the morning report.
 		Try("blackout", DayNight.ClearBlackout);
 		Try("report", delegate
 		{
-			if (ps.nightLogs != null && ps.nightLogs.Count > 0 && StartOfDayUIManager.Instance != null)
+			if (StartOfDayUIManager.Instance == null)
+			{
+				return;
+			}
+			if (ps.nightLogs != null && ps.nightLogs.Count > 0 && ps.storeState == PlayerStore.StoreState.MORNING && !ps.morningReportShown)
 			{
 				StartOfDayUIManager.Instance.ShowMorningReport();
 			}
+			else
+			{
+				StartOfDayUIManager.Instance.RestoreShownReport();
+			}
 		});
+		ps.morningReportShown = true;
 	}
 
 	private static void Try(string what, Action a)

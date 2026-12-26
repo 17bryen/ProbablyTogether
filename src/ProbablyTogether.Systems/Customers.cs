@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -1381,6 +1382,24 @@ public static class Customers
 		}
 	}
 
+	/// Lab: takes the customer's newest offers off the front counter until the item fits there. The same on every copy: the op is replayed.
+	private static int RoomOnCounter(GameItem item)
+	{
+		GameGridInventory front = EmporiumEntry.Instance.frontInvinvElement;
+		int n = 0;
+		while (!GraphUtils.CanAccept((GraphNodeStorage)(object)front, item))
+		{
+			GameItem last = front.childItems.Where((GameItem i) => i != null && !GeneralHelper.IsItemOwned(i)).OrderByDescending((GameItem i) => i.uniqueId).FirstOrDefault();
+			if (last == null)
+			{
+				break;
+			}
+			last.Destroy();
+			n++;
+		}
+		return n;
+	}
+
 	public static string BotDo(string op, params string[] args)
 	{
 		if (!Net.IsServer)
@@ -1459,8 +1478,12 @@ public static class Customers
 			{
 				return "no such item";
 			}
-			instance.AddDirectSellingItemToTable(val, false, false, false, 0);
-			return "the customer's " + val.identifier + " #" + Ids.Of(val) + " on the counter";
+			int made = RoomOnCounter(val);
+			if (!instance.TryAddDirectSellingItemToTable(val, false, false, false, 0) || (object)val.parentInventory != EmporiumEntry.Instance.frontInvinvElement)
+			{
+				return "NOT PLACED: the customer's " + text2 + " did not go on the front counter";
+			}
+			return "the customer's " + val.identifier + " #" + Ids.Of(val) + " on the counter" + ((made > 0) ? (" (" + made + " of the customer's other offers taken off to make room)") : "");
 		}
 		case "talk":
 		{

@@ -167,6 +167,20 @@ public abstract class DayNightBotBase : BotScript
 		return botStep;
 	}
 
+	protected void MarkServer(string mark)
+	{
+		Do("mark-" + mark, delegate
+		{
+			EconomyLab.Op("mark", mark);
+			return "told the server " + mark;
+		});
+	}
+
+	protected BotStep WaitMark(string name, string mark, float timeout)
+	{
+		return WaitServer(name, timeout, (IReadOnlyDictionary<string, string> v) => ("," + V(v, "econ.marks") + ",").Contains("," + mark + ","), "econ.marks");
+	}
+
 	protected static string V(IReadOnlyDictionary<string, string> d, string k)
 	{
 		if (!d.TryGetValue(k, out var value))

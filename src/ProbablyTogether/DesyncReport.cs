@@ -40,6 +40,7 @@ internal static class DesyncReport
 				select p.Key.ToString(CultureInfo.InvariantCulture) + "=" + (p.Value ?? "").Replace(';', ' ').Replace(',', ' '));
 		});
 		Digest.AddExplain("nego", () => Negotiation.Explain());
+		Digest.AddExplain("story", () => DialogueEvents.StoryText());
 		// The two conversations (counter, phone): which step each copy is at and the line it is showing.
 		Digest.AddExplain("dialogue", delegate
 		{

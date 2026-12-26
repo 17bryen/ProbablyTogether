@@ -213,6 +213,7 @@ public static class BotRunner
 			{
 				stepBegun = true;
 				botStep.StartedAt = realtimeSinceStartup;
+				botStep.StartedAtGame = Time.time;
 				if (botStep.Timeout > 0f)
 				{
 					BotLog.Info(current.Name, "step " + botStep.Name + " (up to " + botStep.Timeout.ToString("F0", CultureInfo.InvariantCulture) + " s)");

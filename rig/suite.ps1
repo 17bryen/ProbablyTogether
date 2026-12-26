@@ -28,8 +28,7 @@ Set-Content "$root\server\server.json" ($cfg | ConvertTo-Json)
 if ($Setup) { $Server = "lab-setup,$Server" }
 & "$rig\rig.ps1" start "$Name-server" '--br-server' "--br-config=$root\server\server.json" "--br-data=$root\server" "--br-bot=$Server" | Out-Null
 Wait-ServerUp "$rig\logs\$Name-server.log" $Port
-$refused = Select-String -Path "$rig\logs\$Name-server.log" -Pattern '\[Probably Together\] (Not loaded|Changed)' -ErrorAction SilentlyContinue
-if ($refused) { & "$rig\rig.ps1" stop | Out-Null; "== ${Name}: THE GAME DID NOT LOAD THE MOD"; $refused | ForEach-Object { '  ' + $_.Line }; return }
+if (Test-ModRefused $rig "$rig\logs\$Name-server.log" $Name) { return }
 $logs = @("$rig\logs\$Name-server.log")
 if ($A) { & "$rig\rig.ps1" start "$Name-a" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotA' '--br-fps=60' '--br-steamid=76561190000007001' "--br-data=$root\a" "--br-bot=$A" | Out-Null; $logs += "$rig\logs\$Name-a.log"; Wait-Joined "$rig\logs\$Name-server.log" 1 }
 if ($B) { & "$rig\rig.ps1" start "$Name-b" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotB' '--br-fps=60' '--br-steamid=76561190000007002' "--br-data=$root\b" "--br-bot=$B" | Out-Null; $logs += "$rig\logs\$Name-b.log" }
@@ -45,12 +44,4 @@ while ((Get-Date) -lt $deadline -and -not $done) {
 }
 & "$rig\rig.ps1" stop | Out-Null
 "== $Name ($(if ($done) { 'finished' } else { 'TIMED OUT after ' + $TimeoutSec + ' s' }))"
-foreach ($l in $logs) {
-  $n = [IO.Path]::GetFileNameWithoutExtension($l)
-  if (-not (Test-Path $l)) { "  ${n}: no log"; continue }
-  $verdict = Select-String -Path $l -Pattern '\[bot\] (PASS|FAIL) \S+ done ' | Select-Object -Last 1
-  $pass = (Select-String -Path $l -Pattern '\[bot\] PASS ' | Measure-Object).Count; $fail = (Select-String -Path $l -Pattern '\[bot\] FAIL ' | Measure-Object).Count
-  "  ${n}: pass $pass fail $fail :: " + $(if ($verdict) { $verdict.Line.Substring(0, [Math]::Min(170, $verdict.Line.Length)) } else { 'no verdict line' })
-  Select-String -Path $l -Pattern '\[bot\] FAIL ' | Select-Object -First 4 | ForEach-Object { "      " + $_.Line.Substring(0, [Math]::Min(230, $_.Line.Length)) }
-  $ex = (Select-String -Path $l -Pattern 'Exception|threw' | Measure-Object).Count; if ($ex -gt 0) { "      exceptions/threw lines: $ex" }
-}
+Write-BotReport $logs -FailLines 4

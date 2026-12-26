@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -197,7 +197,7 @@ public sealed class MachinesClient : BotScript
 			MachineFeedDispenser.EmptyStorage(I("feed"));
 			return "EmptyStorage called";
 		});
-		WaitFor("feed-empty-applied", 20f, () => Production.AppliedCount > prod0 && Production.LastDone.StartsWith("FeedEmpty", StringComparison.Ordinal), () => "production last: " + Production.LastDone);
+		WaitFor("feed-empty-applied", 20f, () => Production.LastDoneOn(I("feed").uniqueId).StartsWith("FeedEmpty", StringComparison.Ordinal), () => "production on the feeder: '" + Production.LastDoneOn(I("feed").uniqueId) + "'; last anywhere: " + Production.LastDone);
 		Check("feed-empty-not-machines", () => Machines.SentCount == before, () => "machine requests for the empty: " + (Machines.SentCount - before));
 		AskServer("ask-widgets");
 		Same("same-plate", "mach.plate.{k}");
@@ -367,7 +367,7 @@ public sealed class MachinesClient : BotScript
 			MachineAutoButcher.PasteSettings(I("butch2"));
 			return "copied butcher 1, pasted on butcher 2 (written here, production sends the settings)";
 		});
-		WaitFor("butcher-paste-applied", 20f, () => Production.AppliedCount > prod0 && Production.LastDone.StartsWith("Set auto_butcher#" + I("butch2").uniqueId, StringComparison.Ordinal), () => "production last: " + Production.LastDone);
+		WaitFor("butcher-paste-applied", 20f, () => Production.LastDoneOn(I("butch2").uniqueId).StartsWith("Set auto_butcher#" + I("butch2").uniqueId, StringComparison.Ordinal), () => "production on butcher 2: '" + Production.LastDoneOn(I("butch2").uniqueId) + "'; last anywhere: " + Production.LastDone);
 		Check("butcher-paste-not-machines", () => Machines.SentCount == before, () => "machine requests for the paste: " + (Machines.SentCount - before));
 		Check("butcher-paste-equal", () => I("butch2").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MIN_INT").GetInt() == I("butch1").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MIN_INT").GetInt() && I("butch2").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MAX_INT").GetInt() == I("butch1").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MAX_INT").GetInt(), () => "weight " + I("butch1").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MIN_INT").GetInt() + ".." + I("butch1").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MAX_INT").GetInt() + " / " + I("butch2").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MIN_INT").GetInt() + ".." + I("butch2").GetTagReadonly("AUTO_BUTCHER_CAGE_WEIGHT_MAX_INT").GetInt());
 		AskServer("ask-butcher");
