@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using ProbablyTogether.Systems;
+using ProbablyTogether.UI;
 
 namespace ProbablyTogether.Bots.Scripts;
 
@@ -9,6 +10,23 @@ namespace ProbablyTogether.Bots.Scripts;
 public abstract class PickWinBase : SpecsBotBase
 {
 	protected static int WithTrade => Members.State.list.Count((Member m) => m.x != null && m.x.ContainsKey("spec"));
+
+	internal const string CueBack = "c has its window back after the reload";
+
+	// Apprentice and Rock Bottom stay on offer once taken, so the bots pick a trade held by one player.
+	protected static bool ChooseOwnTrade(out string id)
+	{
+		for (int i = 0; i < Specs.OfferedCount; i++)
+		{
+			id = Specs.OfferedId(i);
+			if (!Specs.Shareable(id))
+			{
+				return Specs.ChooseOffered(i);
+			}
+		}
+		id = null;
+		return false;
+	}
 
 	protected static string Where => "window " + (Specs.WindowShown ? "up" : "not up") + ", " + Specs.OfferedCount + " on offer, put up again " + Specs.Reoffers + " time(s), seat " + Members.LocalSeat + ", trade " + (Specs.Of(Members.LocalSeat) ?? "none") + ", " + WithTrade + " player(s) with a trade";
 }
@@ -49,20 +67,19 @@ public sealed class PickWinB : PickWinBase
 		JoinSteps();
 		WaitFor("my-window-is-up", 60f, () => Specs.WindowShown && Specs.OfferedCount >= 2, () => Where);
 		WaitFor("c-is-here-too", 180f, () => Net.Players.Count >= 3, () => Net.Players.Count + " connected");
-		Delay("c-gets-its-window-and-reloads", 30f);
+		WaitFor("c-has-its-window-back", 120f, () => Chat.Lines.Any((Chat.Line l) => l.Player != Net.LocalPlayer && l.Text == CueBack), () => "no cue from C yet");
 		Check("my-window-is-still-up", () => Specs.WindowShown, () => Where);
 		Do("choose", delegate
 		{
 			n = Specs.OfferedCount;
-			if (!Specs.ChooseOffered(0))
+			if (!ChooseOwnTrade(out var id))
 			{
-				throw new InvalidOperationException("nothing on offer");
+				throw new InvalidOperationException("no trade for one player on offer");
 			}
-			return "pressed Choose on the first of " + n;
+			return "pressed Choose on " + id + " of " + n;
 		});
 		WaitFor("i-have-a-trade", 20f, () => Specs.Of(Members.LocalSeat) != null, () => Where);
-		Delay("the-window-goes", 4f);
-		Check("my-window-closed", () => !Specs.WindowShown, () => Where);
+		WaitFor("my-window-closed", 10f, () => !Specs.WindowShown, () => Where);
 		WaitFor("c-picked-too", 120f, () => WithTrade >= 3, () => Where);
 	}
 }
@@ -99,20 +116,20 @@ public sealed class PickWinC : PickWinBase
 			re0 = Specs.Reoffers;
 			return Where;
 		});
+		Do("cue-back", () => (!Chat.Send(CueBack)) ? "chat not sent" : ("said '" + CueBack + "'"));
 		WaitFor("b-picked", 180f, () => WithTrade >= 2, () => Where);
 		WaitFor("my-window-stays-with-one-trade-fewer", 10f, () => Specs.WindowShown && Specs.OfferedCount == n0 - 1 && Specs.Reoffers > re0, () => Where + " (was " + n0 + " on offer)");
 		Check("i-have-no-trade-yet", () => Specs.Of(Members.LocalSeat) == null, () => Where);
 		Do("choose", delegate
 		{
-			if (!Specs.ChooseOffered(0))
+			if (!ChooseOwnTrade(out var id))
 			{
-				throw new InvalidOperationException("nothing on offer");
+				throw new InvalidOperationException("no trade for one player on offer");
 			}
-			return "pressed Choose on the first of " + Specs.OfferedCount;
+			return "pressed Choose on " + id + " of " + Specs.OfferedCount;
 		});
 		WaitFor("i-have-a-trade", 20f, () => Specs.Of(Members.LocalSeat) != null, () => Where);
-		Delay("the-window-goes", 4f);
-		Check("my-window-closed", () => !Specs.WindowShown, () => Where);
+		WaitFor("my-window-closed", 10f, () => !Specs.WindowShown, () => Where);
 		Agree("same-as-server", 30f, "core.digest", "items.digest");
 	}
 }

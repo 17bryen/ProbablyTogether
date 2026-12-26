@@ -90,6 +90,11 @@ public static class Specs
 
 	internal static int OfferedCount => offered.Count;
 
+	internal static string OfferedId(int index)
+	{
+		return (index >= 0 && index < offered.Count) ? offered[index].Key : null;
+	}
+
 	internal static bool ChooseOffered(int index)
 	{
 		if (index < 0 || index >= offered.Count)
