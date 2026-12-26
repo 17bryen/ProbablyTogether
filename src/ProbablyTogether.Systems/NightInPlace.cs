@@ -188,6 +188,8 @@ internal static class NightInPlace
 		});
 		Try("permits", PermitHelper.ReapplyPermits);
 		Try("autosave", AutosaveHelper.OnGameLoaded);
+		// The evening's close locked the shutter; the game's night clears that lock and a save does not carry it.
+		ps.lockShutterButtonFlag = 0;
 		// End the night as the game does: lift the blackout and open the morning report.
 		Try("blackout", DayNight.ClearBlackout);
 		Try("report", delegate
