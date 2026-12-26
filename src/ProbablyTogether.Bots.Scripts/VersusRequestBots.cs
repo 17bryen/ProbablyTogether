@@ -375,6 +375,10 @@ public sealed class VersusRequestB : VersusRequestBase
 
 	private int brokerCounter;
 
+	private int waitingAfterLoad;
+
+	private int placedAfterLoad;
+
 	private string searched;
 
 	private string locked;
@@ -559,12 +563,15 @@ public sealed class VersusRequestB : VersusRequestBase
 		}, () => "counter has " + OnCounter(Brokered) + " owned " + Brokered + " (before " + brokerCounter + "); " + Qx);
 		// The game has not saved since the opening: a load of the shop now finds a save without the goods.
 		Check("the-broker's-goods-are-placed-but-unsaved", () => VersusRequests.Placed == BrokerCountA + BrokerCountB && VersusRequests.Waiting == 0, () => Qx);
+		// The shop stays open here, so the next tick places them again: what the load left is read in the same step.
 		Do("the-game-loads-the-shop-from-before-the-opening", delegate
 		{
 			VersusRequests.ReloadForBots();
+			waitingAfterLoad = VersusRequests.Waiting;
+			placedAfterLoad = VersusRequests.Placed;
 			return Qx;
 		});
-		Check("the-broker's-goods-wait-again", () => VersusRequests.Waiting == BrokerCountA + BrokerCountB && VersusRequests.Placed == 0, () => Qx);
+		Check("the-broker's-goods-wait-again", () => waitingAfterLoad == BrokerCountA + BrokerCountB && placedAfterLoad == 0, () => "after the load: waiting " + waitingAfterLoad + ", placed " + placedAfterLoad);
 		WaitFor("the-broker's-goods-arrived-again", 30f, () => VersusRequests.BrokerDelivered == 2 * (BrokerCountA + BrokerCountB) && VersusRequests.Waiting == 0 && VersusRequests.Placed == BrokerCountA + BrokerCountB, () => Qx);
 		Do("the-game-saves-with-the-goods", delegate
 		{

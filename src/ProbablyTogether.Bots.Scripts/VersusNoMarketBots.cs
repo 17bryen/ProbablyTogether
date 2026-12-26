@@ -4,13 +4,12 @@ using ProbablyTogether.Systems;
 namespace ProbablyTogether.Bots.Scripts;
 
 /// Versus with Marketplace Additions off: both shops have Joe Wild's Marketplace Requests and report their trades (the
-/// water merchant and the gunsmith, so a pair could be matched), yet no faction order is posted through lobby day 4,
-/// past the latest first posting day. The request window has no Broker button and stays on the rivals' terms; a broker's
-/// order is refused by this copy's own check, and by the host when sent past it, with the money back.
+/// water merchant and the gunsmith, so a pair could be matched), yet the host never plans a faction order: with the
+/// additions on, its first tick picks the posting day, so a posting day still unset after a night means none will come.
+/// The request window has no Broker button and stays on the rivals' terms; a broker's order is refused by this copy's
+/// own check, and by the host when sent past it, with the money back.
 public abstract class VersusNoMarketBase : VersusRequestBase
 {
-	protected const int Nights = 3;
-
 	protected static string Nx => VersusOrders.Describe() + "; " + VersusRequests.Describe() + "; broker shown " + ProbablyTogether.UI.VersusRequestWindow.BrokerShown + ", broker " + ProbablyTogether.UI.VersusRequestWindow.Broker + "; " + Where;
 
 	protected static bool NoOrders()
@@ -42,18 +41,12 @@ public abstract class VersusNoMarketBase : VersusRequestBase
 		Check("no-order-on-day-1", NoOrders, () => Nx);
 	}
 
-	/// Nights to lobby day 4, with no order on any day.
+	/// One night, with no order on the next day.
 	protected void Days()
 	{
-		for (int i = 1; i <= Nights; i++)
-		{
-			int night = i;
-			CloseAndGoToBed("day" + night);
-			WaitFor("lobby-day-" + (night + 1), 180f, () => Versus.NightsRun == night && DayNightBotBase.Day == night + 1 && Versus.Rules.lobbyDay == night + 1, () => Nx);
-			Delay("a-moment-on-day-" + (night + 1), 5f);
-			Check("no-order-on-day-" + (night + 1), NoOrders, () => Nx);
-		}
-		Check("past-the-posting-day", () => Versus.Rules.lobbyDay > VersusOrders.FirstDay + 1 && Versus.Rules.days - Versus.Rules.lobbyDay >= 1, () => Nx);
+		CloseAndGoToBed("day1");
+		WaitFor("lobby-day-2", 180f, () => Versus.NightsRun == 1 && DayNightBotBase.Day == 2 && Versus.Rules.lobbyDay == 2, () => Nx);
+		Check("no-order-on-day-2", NoOrders, () => Nx);
 	}
 }
 

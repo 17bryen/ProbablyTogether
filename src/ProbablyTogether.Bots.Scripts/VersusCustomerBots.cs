@@ -64,7 +64,7 @@ public abstract class VersusCustomersBase : VersusEffectsBase
 		{
 			return;
 		}
-		Delay("open-a-moment-" + day, 2f);
+		OpenOnTheBoard(day);
 		Do("clear-queue-" + day, delegate
 		{
 			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
@@ -77,7 +77,7 @@ public abstract class VersusCustomersBase : VersusEffectsBase
 			return "closing";
 		});
 		WaitFor("closed-" + day, 20f, () => DayNightBotBase.State == "CLOSED", () => Cx);
-		Delay("closed-a-moment-" + day, 3f);
+		ClosedOnTheBoard(day);
 		Do("end-day-button-" + day, delegate
 		{
 			return ProbablyTogether.UI.BedMenu.BotEndNight();

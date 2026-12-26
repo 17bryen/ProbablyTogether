@@ -8,7 +8,7 @@ namespace ProbablyTogether.Bots.Scripts;
 
 /// Versus Security: a host is the target and a player the buyer, one job a night. A tip puts a lazy inspector who takes
 /// bribes first in the target's line the next day; a complaint puts one who goes by the book and takes none; while the
-/// target is on the watchlist, a stolen or contraband trade adds twice the crime.
+/// target is on the watchlist, a stolen or contraband trade adds half as much crime again.
 public abstract class VersusSecurityBase : VersusEffectsBase
 {
 	protected static string Sx => "security: tips " + VersusEffectsSecurity.TipsRun + ", complaints " + VersusEffectsSecurity.ComplaintsRun + ", watchlists " + VersusEffectsSecurity.WatchlistsRun + " (until day " + VersusEffectsSecurity.WatchUntil + ", watched " + VersusEffectsSecurity.Watched + "), boosts " + VersusEffectsSecurity.WatchlistBoosts + ", buyer reports " + VersusEffectsSecurity.BuyerReports + ", queue [" + Queue() + "]; " + Fx;
@@ -172,8 +172,8 @@ public sealed class VersusSecurityHost : VersusSecurityBase
 			boostSold = Trade(sold: true, out boostValue);
 			return "delivered " + boostDelivered + ", sold " + boostSold + " (value " + boostValue + "); " + Sx;
 		});
-		Check("a-delivery-adds-twice-the-crime", () => Math.Abs(boostDelivered - 2 * baseDelivered) <= 1, () => "before " + baseDelivered + ", now " + boostDelivered);
-		Check("a-sale-adds-twice-the-crime", () => (baseSold <= 0 || baseValue <= 0 || boostValue <= 0) ? (boostSold >= baseSold) : ((double)boostSold / (double)boostValue >= 1.8 * (double)baseSold / (double)baseValue), () => "before " + baseSold + " of " + baseValue + ", now " + boostSold + " of " + boostValue);
+		Check("a-delivery-adds-half-again-the-crime", () => Math.Abs(boostDelivered - (baseDelivered * 3 + 1) / 2) <= 1, () => "before " + baseDelivered + ", now " + boostDelivered + " (expected " + (baseDelivered * 3 + 1) / 2 + ")");
+		Check("a-sale-adds-half-again-the-crime", () => (baseSold <= 0 || baseValue <= 0 || boostValue <= 0) ? (boostSold >= baseSold) : ((double)boostSold / (double)boostValue >= 1.35 * (double)baseSold / (double)baseValue), () => "before " + baseSold + " of " + baseValue + ", now " + boostSold + " of " + boostValue);
 		Check("each-trade-was-boosted", () => VersusEffectsSecurity.WatchlistBoosts >= ((baseSold > 0) ? 2 : 1), () => Sx);
 		Check("the-run-records-the-security-jobs", () => File.ReadAllText(Versus.RunFolder + "/run.json").Contains("sec_tip") && File.ReadAllText(Versus.RunFolder + "/run.json").Contains("sec_complaint") && File.ReadAllText(Versus.RunFolder + "/run.json").Contains("sec_watchlist"), () => Versus.RunFolder + "/run.json");
 	}
