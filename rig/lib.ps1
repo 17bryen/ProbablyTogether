@@ -122,29 +122,29 @@ function Get-SlotDir([string]$Rig, [string]$Slot) { return Join-Path (Get-Shared
 function Enter-CopySlot([string]$Rig, [int]$Max = 32) {
   $dir = Join-Path (Get-SharedRig $Rig) 'slot-claims'
   New-Item -ItemType Directory -Force $dir | Out-Null
-  for ($n = 1; $n -le $Max; $n++) {
-    $f = Join-Path $dir ('{0:D3}.pid' -f $n)
-    if (Test-Path $f) {
-      $id = 0; [void][int]::TryParse(((Get-Content $f -TotalCount 1 -ErrorAction SilentlyContinue) + '').Trim(), [ref]$id)
-      if ($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { continue }
-      # A claim that cannot be read yet is somebody's, unless it is old.
-      $item = Get-Item $f -ErrorAction SilentlyContinue
-      if (-not $id -and $item -and $item.LastWriteTime -gt (Get-Date).AddMinutes(-1)) { continue }
-      Remove-Item $f -Force -ErrorAction SilentlyContinue
+  # One claimer at a time on this PC: checking a slot, clearing a stale claim and writing ours is one step.
+  $gate = New-Object System.Threading.Mutex($false, 'Local\ProbablyTogetherRigSlots')
+  try { [void]$gate.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+  try {
+    for ($n = 1; $n -le $Max; $n++) {
+      $f = Join-Path $dir ('{0:D3}.pid' -f $n)
+      if (Test-Path $f) {
+        $id = 0; [void][int]::TryParse(((Get-Content $f -TotalCount 1 -ErrorAction SilentlyContinue) + '').Trim(), [ref]$id)
+        if ($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { continue }
+      }
+      [IO.File]::WriteAllText($f, "$PID")
+      return "$n"
     }
-    # Written aside, then moved into place: a claim never exists without its owner's pid.
-    $tmp = "$f.$PID.tmp"
-    [IO.File]::WriteAllText($tmp, "$PID")
-    try { [IO.File]::Move($tmp, $f); return "$n" } catch [IO.IOException] { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
-  }
+  } finally { $gate.ReleaseMutex(); $gate.Dispose() }
   throw "all $Max copy slots are taken"
 }
 
 function Set-CopySlotOwner([string]$Rig, [string]$Slot, [int]$ProcessId) {
   if ($Slot -eq 'scanner') { return }
-  $f = Join-Path (Get-SharedRig $Rig) ('slot-claims\{0:D3}.pid' -f [int]$Slot)
-  [IO.File]::WriteAllText("$f.$PID.tmp", "$ProcessId")
-  [IO.File]::Copy("$f.$PID.tmp", $f, $true); Remove-Item "$f.$PID.tmp" -Force
+  $gate = New-Object System.Threading.Mutex($false, 'Local\ProbablyTogetherRigSlots')
+  try { [void]$gate.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+  try { [IO.File]::WriteAllText((Join-Path (Get-SharedRig $Rig) ('slot-claims\{0:D3}.pid' -f [int]$Slot)), "$ProcessId") }
+  finally { $gate.ReleaseMutex(); $gate.Dispose() }
 }
 
 # The slot's game folder, linked to the source copy, with this checkout's build in its Mods folder.
