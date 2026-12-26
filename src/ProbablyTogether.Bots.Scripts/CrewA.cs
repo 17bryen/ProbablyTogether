@@ -16,10 +16,11 @@ public sealed class CrewA : CrewBot
 
 	public override float TimeoutSeconds => 1700f;
 
+	protected override bool IsCopyA => true;
+
 	protected override void Build()
 	{
 		CrewJoin();
-		Check("names", () => Net.PlayerName(Net.LocalPlayer) == CrewBot.Me, () => "this copy is '" + Net.PlayerName(Net.LocalPlayer) + "' (the checks expect " + CrewBot.Me + ")").Soft();
 		Step("open", 40f, delegate(BotStep st)
 		{
 			if (FullDayBot.State == "OPEN" && FullDayBot.Ps.lockShutterButtonFlag == 0)
