@@ -516,29 +516,36 @@ internal static partial class HostPanels
 			SetupContinue(onContinue);
 		});
 		setup = p;
-		GameObject byIp = Layer(p, "byip", delegate
+		GameObject byIp = null;
+		// Everything under the join choices: one row lower while the Steam choice shows.
+		RectTransform below = (RectTransform)Layer(p, "below", delegate
 		{
-			// Read-only: the server listens on every address; this is the one LAN friends type in.
-			string text = LanAddress();
-			Label(p, "iplabel", 330f, Lang.Tr("IP Address"));
-			TMP_InputField tMP_InputField = Input(p, "ip", Left, 366f, Width, text ?? Lang.Tr("(no local network address found)"), 64);
-			tMP_InputField.readOnly = true;
-			tMP_InputField.textComponent.color = NewGameStyle.DESCRIPTION;
-			Label(p, "pwlabel", 438f, Lang.Tr("Password"));
-			Label(p, "pwhint", 438f, "", 18f, dim: true, 30f, wrap: false, Left + 150f, Width - 150f);
-			Input(p, "password", Left, 474f, Width, password, 128, password: true);
-			Label(p, "portlabel", 548f, Lang.Tr("Port"));
-			Input(p, "port", Left, 584f, 200f, port.ToString(CultureInfo.InvariantCulture), 5);
-			Label(p, "porthint", 584f, Lang.Tr("Port forward this port (TCP) on your router"), 18f, dim: true, 46f, wrap: false, Left + 224f, Width - 224f);
-		});
+			byIp = Layer(p, "byip", delegate
+			{
+				// Read-only: the server listens on every address; this is the one LAN friends type in.
+				string text = LanAddress();
+				Label(p, "iplabel", 330f, Lang.Tr("IP Address"));
+				TMP_InputField tMP_InputField = Input(p, "ip", Left, 366f, Width, text ?? Lang.Tr("(no local network address found)"), 64);
+				tMP_InputField.readOnly = true;
+				tMP_InputField.textComponent.color = NewGameStyle.DESCRIPTION;
+				Label(p, "pwlabel", 438f, Lang.Tr("Password"));
+				Label(p, "pwhint", 438f, "", 18f, dim: true, 30f, wrap: false, Left + 150f, Width - 150f);
+				Input(p, "password", Left, 474f, Width, password, 128, password: true);
+				Label(p, "portlabel", 548f, Lang.Tr("Port"));
+				Input(p, "port", Left, 584f, 200f, port.ToString(CultureInfo.InvariantCulture), 5);
+				Label(p, "porthint", 584f, Lang.Tr("Port forward this port (TCP) on your router"), 18f, dim: true, 46f, wrap: false, Left + 224f, Width - 224f);
+			});
+			Checkbox(p, "mustmatch", 238f, Lang.Tr("Require matching mods"), mustMatch);
+			Label(p, "mustmatchhint", 272f, Lang.Tr("Joining players need the same mods as you."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
+		}).transform;
+		Vector2 belowAt = below.anchoredPosition;
 		TextMeshProUGUI hint = byIp.transform.Find("pwhint").GetComponent<TextMeshProUGUI>();
-		Checkbox(p, "mustmatch", 238f, Lang.Tr("Require matching mods"), mustMatch);
-		Label(p, "mustmatchhint", 272f, Lang.Tr("Joining players need the same mods as you."), 18f, dim: true, 28f, wrap: false, Left + 44f, Width - 44f);
 		const float half = 470f;
+		const float row = 106f;
 		GameObject bySteam = Layer(p, "bysteam", delegate
 		{
-			Label(p, "steamlabel", 132f, Lang.Tr("Who can join through Steam?"), x: Left + Width - half, width: half);
-			Select(p, "steamopen", Left + Width - half, 168f, half, new string[2]
+			Label(p, "steamlabel", 132f + row, Lang.Tr("Who can join through Steam?"), width: half);
+			Select(p, "steamopen", Left, 168f + row, half, new string[2]
 			{
 				Lang.Tr("Open to friends"),
 				Lang.Tr("Invite only")
@@ -555,6 +562,7 @@ internal static partial class HostPanels
 		{
 			byIp.SetActive(JoinWays[i] != "steam");
 			bySteam.SetActive(JoinWays[i] != "ip");
+			below.anchoredPosition = belowAt - new Vector2(0f, (JoinWays[i] != "ip") ? row : 0f);
 			hint.text = (JoinWays[i] == "both") ? Lang.Tr("For players who join by IP. Players who join through Steam don't need it.") : Lang.Tr("Leave it empty and anyone with the address can join.");
 			Note(p, "");
 		};
