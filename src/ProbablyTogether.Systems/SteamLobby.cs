@@ -203,6 +203,21 @@ internal static class SteamLobby
 		}
 		if (!now.SetEquals(members))
 		{
+			ulong own = SteamUser.GetSteamID().m_SteamID;
+			foreach (ulong id in now)
+			{
+				if (id != own && !members.Contains(id))
+				{
+					Log.Info("steam: " + Text.Clip(NameOf(id), 32) + " (" + id + ") came into the shop's Steam lobby");
+				}
+			}
+			foreach (ulong id in members)
+			{
+				if (!now.Contains(id))
+				{
+					Log.Info("steam: " + id + " left the shop's Steam lobby");
+				}
+			}
 			members = now;
 		}
 	}
@@ -241,12 +256,13 @@ internal static class SteamLobby
 		}
 		if (step == Step.Entering)
 		{
+			Log.Info("steam: asked to join a friend's shop while still entering one; ignored");
 			return;
 		}
 		wanted = lobby;
 		wantedFrom = from;
 		step = Step.None;
-		Log.Info("steam: asked to join a friend's shop");
+		Log.Info("steam: asked to join a friend's shop" + (Busy ? " (busy: asking first)" : ""));
 	}
 
 	private static bool Busy => Net.LinkOnline || Net.HostAway || Net.ClientState != ClientState.Idle || Ui.InShop || HostFlow.Active;
@@ -399,6 +415,7 @@ internal static class SteamLobby
 			SteamMatchmaking.LeaveLobby(guest);
 		}
 		guest = lobby;
+		Log.Info("steam: in the friend's Steam lobby; connecting");
 		Net.Connect(Client.SteamPrefix + host.ToString(CultureInfo.InvariantCulture));
 	}
 
