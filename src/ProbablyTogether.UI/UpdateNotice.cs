@@ -31,6 +31,8 @@ public static class UpdateNotice
 
 	private static uint latest;
 
+	private static string startFiles = "";
+
 	private static float nextPoll;
 
 	private static CallResult<SteamUGCQueryCompleted_t> query;
@@ -63,7 +65,7 @@ public static class UpdateNotice
 		{
 			Start();
 		}
-		if (State == "downloading" && !lab && Time.unscaledTime >= nextPoll)
+		if ((State == "downloading" || State == "watching") && !lab && Time.unscaledTime >= nextPoll)
 		{
 			nextPoll = Time.unscaledTime + 5f;
 			Check();
@@ -93,6 +95,7 @@ public static class UpdateNotice
 			return;
 		}
 		folder = own.Folder;
+		startFiles = Files();
 		item = new PublishedFileId_t(own.Ws);
 		if (Ready())
 		{
@@ -163,25 +166,65 @@ public static class UpdateNotice
 			return;
 		}
 		uint num = Installed();
-		if (latest != 0 && num != 0 && latest > num + 60)
+		if (Pending())
 		{
 			if (State != "downloading")
 			{
 				State = "downloading";
 				Say("A new version of " + Mod.Name + " is out. Steam is downloading it. This window says when it is ready.");
-				Log.Info("update: the Workshop has a newer version (updated " + Stamp(latest) + ", this copy " + Stamp(num) + "); waiting for Steam to download it");
+				Log.Info("update: Steam has a newer upload to download (updated " + Stamp(latest) + ", this copy " + Stamp(num) + ")");
 			}
+			return;
 		}
-		else if (State == "downloading")
+		if (Files() != startFiles)
 		{
 			State = "ready";
 			Say(Mod.Name + " is updated. Restart the game to use it.");
-			Log.Info("update: Steam downloaded the newer upload (" + Stamp(num) + "), same version number");
+			Log.Info("update: Steam downloaded a newer upload (" + Stamp(num) + "), same version number");
+			return;
 		}
-		else
+		if (State == "downloading")
 		{
-			State = "current";
-			Log.Info("update: this copy is the newest on the Workshop (" + ((num != 0) ? ("updated " + Stamp(num)) : "install time unknown") + ((latest != 0) ? "" : ", Steam gave no time") + ")");
+			// Steam stopped without new files.
+			show = false;
+			HostPanels.CloseMessage(WindowId);
+			CustomUIManager.Instance?.CloseWindow(WindowId);
+		}
+		// An edit of the Workshop page also moves its time, so a later time alone is no new version; Steam may still
+		// be about to notice one.
+		string was = State;
+		State = (latest != 0 && num != 0 && latest > num + Slack) ? "watching" : "current";
+		if (State != was)
+		{
+			Log.Info("update: Steam has nothing newer to download (" + ((num != 0) ? ("this copy " + Stamp(num)) : "install time unknown") + ((latest != 0) ? (", Workshop page changed " + Stamp(latest)) : ", Steam gave no time") + ")");
+		}
+	}
+
+	/// Steam knows of files newer than the installed ones, or is fetching them.
+	private static bool Pending()
+	{
+		const EItemState any = EItemState.k_EItemStateNeedsUpdate | EItemState.k_EItemStateDownloading | EItemState.k_EItemStateDownloadPending;
+		try
+		{
+			return ((EItemState)SteamUGC.GetItemState(item) & any) != 0;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	/// Changes when Steam replaces the mod's files.
+	private static string Files()
+	{
+		try
+		{
+			FileInfo file = new FileInfo(Path.Combine(folder, "ProbablyTogether.dll"));
+			return file.Exists ? (file.LastWriteTimeUtc.Ticks + "/" + file.Length) : startFiles;
+		}
+		catch
+		{
+			return startFiles;
 		}
 	}
 
