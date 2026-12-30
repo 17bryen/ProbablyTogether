@@ -369,7 +369,7 @@ internal static class LangZh
 		{ "Steam and IP address", "Steam 和 IP 地址" },
 		{ "IP address", "IP 地址" },
 		{ "Steam", "Steam" },
-		{ "Who can join through Steam?", "谁可以通过 Steam 加入？" },
+		{ "Steam Permissions", "Steam 权限" },
 		{ "Open to friends", "对好友开放" },
 		{ "Invite only", "仅限邀请" },
 		{ "For players who join by IP. Players who join through Steam don't need it.", "用于通过 IP 加入的玩家。通过 Steam 加入不需要密码。" },

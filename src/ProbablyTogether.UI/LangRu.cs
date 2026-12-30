@@ -369,7 +369,7 @@ internal static class LangRu
 		{ "Steam and IP address", "Через Steam и по IP-адресу" },
 		{ "IP address", "IP-адрес" },
 		{ "Steam", "Steam" },
-		{ "Who can join through Steam?", "Кто может войти через Steam?" },
+		{ "Steam Permissions", "Доступ через Steam" },
 		{ "Open to friends", "Открыто для друзей" },
 		{ "Invite only", "Только по приглашению" },
 		{ "For players who join by IP. Players who join through Steam don't need it.", "Для тех, кто подключается по IP. Через Steam он не нужен." },

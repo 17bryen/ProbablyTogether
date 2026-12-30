@@ -544,7 +544,7 @@ internal static partial class HostPanels
 		const float row = 106f;
 		GameObject bySteam = Layer(p, "bysteam", delegate
 		{
-			Label(p, "steamlabel", 132f + row, Lang.Tr("Who can join through Steam?"), width: half);
+			Label(p, "steamlabel", 132f + row, Lang.Tr("Steam Permissions"), width: half);
 			Select(p, "steamopen", Left, 168f + row, half, new string[2]
 			{
 				Lang.Tr("Open to friends"),
