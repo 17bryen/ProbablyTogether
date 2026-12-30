@@ -10,6 +10,14 @@ All changes to Probably Together.
   or invite only, and the password is for players who join by IP. "Invite friends" in the lobby and on the Esc menu opens
   Steam's friends list. An invite accepted while the game is closed starts it and joins; in another shop it asks first.
 
+### Changed
+- Rival Shops: the parcel service's courier opens the trade tablet as a customer does. It lists the goods laid out for him
+  with their market value, and greys out what he won't take and says why. He stays when nothing there can go.
+- Parcel prices are typed in, with no limit tied to the item's value. The same goods share a slot with their count;
+  goods of another quality, label or heat get their own.
+- Goods in a parcel arrive as labelled, without what their sender found out about them: a mislabelled one is for the
+  buyer to catch.
+
 ### Fixed
 - The update notice no longer says a new version is downloading after only the Workshop page was changed.
 - Rival Shops: the parcel service's courier takes sealed crates off the counter; they travel locked, with their contents.

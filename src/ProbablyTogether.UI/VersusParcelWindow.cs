@@ -12,25 +12,50 @@ using Object = UnityEngine.Object;
 namespace ProbablyTogether.UI;
 
 /// Versus: the parcel courier's window at the sender's counter, built from the game's own Joe Wild network prefab as the
-/// requests' window is: a card of the goods on the counter (a click puts one in the parcel or takes it out), a card for
-/// the asking price of the last one clicked, a card listing the parcel; the info panel shows the fee and the button to
-/// send. Closing it without sending leaves the courier waiting at the counter with his question.
+/// requests' window is: a card of the goods laid out for the courier, the same goods in one slot with their count (a click
+/// puts one more in the parcel, and takes them all out once all are in), and a card listing the parcel with a box for the
+/// asking price of each kind; the info panel shows the fee and the button to send. Closing it without sending leaves the
+/// courier waiting at the counter with his question.
 internal static class VersusParcelWindow
 {
+	/// Goods that are the same to a buyer, priced together.
+	private sealed class Kind
+	{
+		public readonly List<GameItem> Items = new List<GameItem>();
+
+		/// The asking price of one piece; 0 while the box holds none.
+		public int Price;
+
+		public int Picked => Items.Count(picks.Contains);
+	}
+
 	private sealed class SlotView
 	{
-		public GameItem Item;
+		public Kind Kind;
 
 		public Image Border;
 
 		public TextMeshProUGUI Price;
+
+		public TextMeshProUGUI Count;
+	}
+
+	private sealed class RowView
+	{
+		public GameObject Root;
+
+		public Kind Kind;
+
+		public TextMeshProUGUI Name;
+
+		public TextMeshProUGUI Worth;
+
+		public TMP_InputField Price;
 	}
 
 	internal const string WindowId = "bellun_probably_together_parcel";
 
 	private const int MaxShown = 12;
-
-	private const int PercentStep = 5;
 
 	private static CustomUIWindow window;
 
@@ -38,21 +63,19 @@ internal static class VersusParcelWindow
 
 	private static readonly List<SlotView> slots = new List<SlotView>();
 
-	private static readonly Dictionary<string, GameItem> byId = new Dictionary<string, GameItem>(StringComparer.Ordinal);
+	private static readonly List<RowView> rows = new List<RowView>();
+
+	private static readonly List<Kind> kinds = new List<Kind>();
+
+	private static readonly Dictionary<string, Kind> byId = new Dictionary<string, Kind>(StringComparer.Ordinal);
 
 	private static readonly List<GameItem> picks = new List<GameItem>();
 
-	private static readonly Dictionary<GameItem, int> percents = new Dictionary<GameItem, int>();
-
-	private static TextMeshProUGUI priceLabel;
-
-	private static TextMeshProUGUI priceText;
+	private static TextMeshProUGUI nothingYet;
 
 	private static string parcelId;
 
 	private static string recipient = "";
-
-	private static GameItem focused;
 
 	private static string hoveredId;
 
@@ -66,16 +89,23 @@ internal static class VersusParcelWindow
 
 	internal static IReadOnlyList<GameItem> Picks => picks;
 
+	/// How many slots the goods take (for bots).
+	internal static int Kinds => kinds.Count;
+
+	private static Kind KindOf(GameItem item)
+	{
+		return kinds.FirstOrDefault((Kind k) => k.Items.Contains(item));
+	}
+
 	internal static int PriceOf(GameItem item)
 	{
-		if (item == null)
-		{
-			return 0;
-		}
-		int value = VersusParcels.ValueOf(item);
-		int num = percents.TryGetValue(item, out var value2) ? value2 : 100;
-		int price = (int)Math.Round((double)value * (double)num / 100.0, MidpointRounding.AwayFromZero);
-		return Mathf.Clamp(price, VersusParcels.MinPrice(value), VersusParcels.MaxPrice(value));
+		return KindOf(item)?.Price ?? 0;
+	}
+
+	/// How many pieces the item's slot counts (for bots).
+	internal static int CountOf(GameItem item)
+	{
+		return KindOf(item)?.Items.Count ?? 0;
 	}
 
 	internal static int Total => picks.Sum(PriceOf);
@@ -101,8 +131,7 @@ internal static class VersusParcelWindow
 			recipient = to ?? "";
 			sent = false;
 			picks.Clear();
-			percents.Clear();
-			focused = null;
+			kinds.Clear();
 			hoveredId = null;
 			window = instance.CreateWindow(WindowId, null, "rear", instance.networkUIPrefab).OnClose(OnClosed).GetWindow();
 			frame = ((window.root != null) ? window.root.GetComponent<WildNetworkFrame>() : null);
@@ -152,9 +181,9 @@ internal static class VersusParcelWindow
 		window = null;
 		frame = null;
 		slots.Clear();
+		rows.Clear();
 		byId.Clear();
-		priceLabel = null;
-		priceText = null;
+		nothingYet = null;
 		parcelId = null;
 		if ((Object)(object)EmporiumAudioPlayer.Instance != (Object)null)
 		{
@@ -178,7 +207,6 @@ internal static class VersusParcelWindow
 			{
 				RefreshSlot(slot);
 			}
-			RefreshPrice();
 			ShowInfo();
 			RefreshStats();
 		}
@@ -190,7 +218,7 @@ internal static class VersusParcelWindow
 
 	// ---- What a bot sets, as the window's buttons do
 
-	/// Puts a piece in the parcel or takes it out; the last one clicked takes the price buttons.
+	/// Puts a piece in the parcel or takes it out.
 	internal static void Toggle(GameItem item)
 	{
 		if (item == null)
@@ -200,21 +228,25 @@ internal static class VersusParcelWindow
 		if (picks.Contains(item))
 		{
 			picks.Remove(item);
-			focused = picks.LastOrDefault();
 		}
 		else if (picks.Count < VersusParcels.MaxItems)
 		{
 			picks.Add(item);
-			focused = item;
 		}
 		Refresh();
 	}
 
-	internal static void SetPercent(GameItem item, int value)
+	/// What the price box of the item's kind is given.
+	internal static void SetPrice(GameItem item, string text)
 	{
-		if (item != null)
+		SetPrice(KindOf(item), text);
+	}
+
+	private static void SetPrice(Kind kind, string text)
+	{
+		if (kind != null)
 		{
-			percents[item] = Mathf.Clamp(value, VersusParcels.MinPricePercent, VersusParcels.MaxPricePercent);
+			kind.Price = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? Mathf.Clamp(value, 0, VersusParcels.MaxPrice) : 0;
 			Refresh();
 		}
 	}
@@ -267,45 +299,53 @@ internal static class VersusParcelWindow
 		Clear(frame.gridContent);
 		slots.Clear();
 		byId.Clear();
-		List<GameItem> list = VersusParcels.CounterGoods().Take(MaxShown).ToList();
-		picks.RemoveAll((GameItem i) => !list.Contains(i));
-		float num = BuildGoods(list, 0f, 0f);
-		num = Mathf.Max(num, BuildPrice(378f, 0f));
-		num = Mathf.Max(num, BuildList(756f, 0f));
+		rows.Clear();
+		kinds.Clear();
+		foreach (IGrouping<string, GameItem> item in VersusParcels.CounterGoods().GroupBy(VersusParcels.KindKey).Take(MaxShown))
+		{
+			Kind kind = new Kind
+			{
+				Price = VersusParcels.ValueOf(item.First())
+			};
+			kind.Items.AddRange(item);
+			kinds.Add(kind);
+		}
+		picks.RemoveAll((GameItem i) => KindOf(i) == null);
+		float num = BuildGoods(0f, 0f);
+		num = Mathf.Max(num, BuildList(378f, 0f));
 		frame.gridContent.sizeDelta = new Vector2(frame.gridContent.sizeDelta.x, Mathf.Max(0f, num));
 		if ((Object)(object)frame.scroll != (Object)null)
 		{
 			frame.scroll.verticalNormalizedPosition = 1f;
 		}
-		RefreshPrice();
 		ShowInfo();
 		RefreshStats();
 	}
 
-	private static RectTransform Card(string name, string title, float x, float y, float height)
+	private static RectTransform Card(string name, string title, float x, float y, float width, float height)
 	{
-		RectTransform rectTransform = NewRect(frame.gridContent, "card_" + name, x, y, 362f, height);
-		NewImage(rectTransform, "frame", 0f, 0f, 362f, height, frame.cardPlate, Color.white);
-		NewImage(rectTransform, "header", 0f, 0f, 362f, 42f, frame.cardHeaderPlate, Color.white);
-		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "title", 0f, 0f, 362f, 42f, FontLoader.FontRole.Lubrifont, 24f, WildNetworkStyle.CARD_TITLE, TextAlignmentOptions.Center, wrap: false);
+		RectTransform rectTransform = NewRect(frame.gridContent, "card_" + name, x, y, width, height);
+		NewImage(rectTransform, "frame", 0f, 0f, width, height, frame.cardPlate, Color.white);
+		NewImage(rectTransform, "header", 0f, 0f, width, 42f, frame.cardHeaderPlate, Color.white);
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "title", 0f, 0f, width, 42f, FontLoader.FontRole.Lubrifont, 24f, WildNetworkStyle.CARD_TITLE, TextAlignmentOptions.Center, wrap: false);
 		textMeshProUGUI.fontStyle = FontStyles.UpperCase;
 		textMeshProUGUI.text = title;
 		WildNetworkUI.AutoSize(textMeshProUGUI, 12f);
 		return rectTransform;
 	}
 
-	private static float BuildGoods(List<GameItem> goods, float x, float y)
+	private static float BuildGoods(float x, float y)
 	{
-		int num = Math.Max(1, (goods.Count + 2) / 3);
+		int num = Math.Max(1, (kinds.Count + 2) / 3);
 		float num2 = WildNetworkStyle.CardHeight(num);
-		RectTransform parent = Card("goods", Lang.Tr("On your counter"), x, y, num2);
+		RectTransform parent = Card("goods", Lang.Tr("On your counter"), x, y, 362f, num2);
 		for (int i = 0; i < num * 3; i++)
 		{
 			float x2 = 31f + (float)(i % 3) * 108f;
 			float y2 = 74f + (float)(i / 3) * 116f;
-			if (i < goods.Count)
+			if (i < kinds.Count)
 			{
-				BuildSlot(parent, goods[i], "g" + i.ToString(CultureInfo.InvariantCulture), x2, y2);
+				BuildSlot(parent, kinds[i], "g" + i.ToString(CultureInfo.InvariantCulture), x2, y2);
 			}
 			else
 			{
@@ -326,13 +366,13 @@ internal static class VersusParcelWindow
 		canvasGroup.interactable = false;
 	}
 
-	private static void BuildSlot(RectTransform parent, GameItem item, string id, float x, float y)
+	private static void BuildSlot(RectTransform parent, Kind kind, string id, float x, float y)
 	{
-		byId[id] = item;
+		byId[id] = kind;
 		RectTransform rectTransform = NewRect(parent, "slot_" + id, x, y, 84f, 84f);
 		NewImage(rectTransform, "frame", 0f, 0f, 84f, 84f, frame.slotFrame, Color.white).raycastTarget = true;
 		NewImage(rectTransform, "icon_bg", 6f, 6f, 72f, 72f, null, WildNetworkStyle.SLOT_ICON_BG);
-		Image image = NewImage(rectTransform, "icon", 10f, 10f, 64f, 64f, VersusRequests.KindOf(item.identifier)?.Icon, Color.white);
+		Image image = NewImage(rectTransform, "icon", 10f, 10f, 64f, 64f, VersusRequests.KindOf(kind.Items[0].identifier)?.Icon, Color.white);
 		image.preserveAspect = true;
 		NewImage(rectTransform, "inset", 4f, 4f, 76f, 76f, frame.slotInset, Color.white);
 		Image border = NewImage(rectTransform, "border", 0f, 0f, 84f, 84f, frame.slotBorderNormal, Color.white);
@@ -342,15 +382,18 @@ internal static class VersusParcelWindow
 		image2.raycastTarget = false;
 		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform2, "value", 0f, 0f, 56f, 22f, FontLoader.FontRole.Noto_Sans, 20f, WildNetworkStyle.PRICE_TAG_NORMAL_TEXT, TextAlignmentOptions.Center, wrap: false);
 		Stretch(textMeshProUGUI.rectTransform);
+		TextMeshProUGUI textMeshProUGUI2 = NewText(rectTransform, "count", 8f, 4f, 68f, 22f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.TopRight, wrap: false);
+		textMeshProUGUI2.fontStyle = FontStyles.Bold;
 		WildNetworkSlot wildNetworkSlot = rectTransform.gameObject.AddComponent<WildNetworkSlot>();
 		wildNetworkSlot.id = id;
 		wildNetworkSlot.onClick = OnSlotClicked;
 		wildNetworkSlot.onHover = OnSlotHover;
 		SlotView slotView = new SlotView
 		{
-			Item = item,
+			Kind = kind,
 			Border = border,
-			Price = textMeshProUGUI
+			Price = textMeshProUGUI,
+			Count = textMeshProUGUI2
 		};
 		slots.Add(slotView);
 		RefreshSlot(slotView);
@@ -362,10 +405,13 @@ internal static class VersusParcelWindow
 		{
 			return;
 		}
-		bool flag = picks.Contains(view.Item);
-		bool flag2 = flag || byId.FirstOrDefault((KeyValuePair<string, GameItem> p) => p.Key == hoveredId).Value == view.Item;
+		int picked = view.Kind.Picked;
+		int count = view.Kind.Items.Count;
+		bool flag = picked > 0;
+		bool flag2 = flag || (hoveredId != null && byId.TryGetValue(hoveredId, out var value) && value == view.Kind);
 		view.Border.sprite = (flag2 ? frame.slotBorderHover : frame.slotBorderNormal);
-		view.Price.text = (flag ? PriceOf(view.Item) : VersusParcels.ValueOf(view.Item)).ToString(CultureInfo.InvariantCulture);
+		view.Price.text = (flag ? view.Kind.Price : VersusParcels.ValueOf(view.Kind.Items[0])).ToString(CultureInfo.InvariantCulture);
+		view.Count.text = (count == 1) ? "" : (flag ? (picked.ToString(CultureInfo.InvariantCulture) + "/" + count.ToString(CultureInfo.InvariantCulture)) : ("x" + count.ToString(CultureInfo.InvariantCulture)));
 		view.Price.color = flag ? WildNetworkStyle.PRICE_TAG_NORMAL_TEXT : WildNetworkStyle.PRICE_TAG_UNAVAILABLE_TEXT;
 	}
 
@@ -393,38 +439,95 @@ internal static class VersusParcelWindow
 		}
 		if (byId.TryGetValue(id, out var value))
 		{
-			Toggle(value);
+			AddOne(value);
 		}
 	}
 
-	/// The asking price of the last piece clicked, with the game's slot plates as its minus and plus buttons.
-	private static float BuildPrice(float x, float y)
+	/// One more of a kind goes in the parcel; once no more can, they all come out.
+	private static void AddOne(Kind kind)
 	{
-		float num = WildNetworkStyle.CardHeight(1);
-		RectTransform parent = Card("price", Lang.Tr("Asking price"), x, y, num);
-		priceLabel = NewText(parent, "price_label", 20f, 66f, 322f, 24f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.Center, wrap: false);
-		StepButton(parent, "price_less", 31f, 92f, "-", delegate
+		GameItem gameItem = kind.Items.FirstOrDefault((GameItem i) => !picks.Contains(i));
+		if (gameItem != null && picks.Count < VersusParcels.MaxItems)
 		{
-			Step(-PercentStep);
-		});
-		StepButton(parent, "price_more", 283f, 92f, "+", delegate
+			picks.Add(gameItem);
+		}
+		else
 		{
-			Step(PercentStep);
-		});
-		priceText = NewText(parent, "price_value", 81f, 92f, 200f, 44f, FontLoader.FontRole.Noto_Sans, 22f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.Center, wrap: false);
-		WildNetworkUI.AutoSize(priceText, 12f);
-		return num;
+			picks.RemoveAll(kind.Items.Contains);
+		}
+		Refresh();
 	}
 
-	private static void Step(int by)
+	private static void RemoveOne(Kind kind)
 	{
-		if (focused != null)
+		if (kind != null)
 		{
-			SetPercent(focused, (percents.TryGetValue(focused, out var value) ? value : 100) + by);
+			picks.Remove(picks.LastOrDefault(kind.Items.Contains));
+			Refresh();
 		}
 	}
 
-	private static void StepButton(RectTransform parent, string name, float x, float y, string label, Action onClick)
+	/// The parcel so far: a row for each kind with its count, the box for the asking price of one, and a button that takes
+	/// one out.
+	private static float BuildList(float x, float y)
+	{
+		int num = VersusParcels.MaxItems;
+		float num2 = 62f + (float)num * 50f + 12f;
+		RectTransform parent = Card("parcel", Lang.Tr("In the parcel, price for one"), x, y, 740f, num2);
+		nothingYet = NewText(parent, "nothing", 20f, 58f, 700f, 44f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_DESC, TextAlignmentOptions.MidlineLeft, wrap: false);
+		nothingYet.text = Lang.Tr("Nothing yet.");
+		for (int i = 0; i < num; i++)
+		{
+			RectTransform rectTransform = NewRect(parent, "row" + i.ToString(CultureInfo.InvariantCulture), 20f, 58f + (float)i * 50f, 700f, 44f);
+			RowView row = new RowView
+			{
+				Root = rectTransform.gameObject,
+				Name = NewText(rectTransform, "name", 0f, 0f, 350f, 44f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_DESC, TextAlignmentOptions.MidlineLeft, wrap: false),
+				Worth = NewText(rectTransform, "worth", 360f, 0f, 130f, 44f, FontLoader.FontRole.Noto_Sans, 16f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.MidlineRight, wrap: false),
+				Price = NewInput(rectTransform, "price", 505f, 0f, 130f, 44f)
+			};
+			WildNetworkUI.AutoSize(row.Name, 12f);
+			WildNetworkUI.AutoSize(row.Worth, 12f);
+			row.Price.onValueChanged.AddListener(delegate(string v)
+			{
+				SetPrice(row.Kind, v);
+			});
+			SmallButton(rectTransform, "less", 648f, 0f, "-", delegate
+			{
+				RemoveOne(row.Kind);
+			});
+			rows.Add(row);
+		}
+		return num2;
+	}
+
+	private static void RefreshRows()
+	{
+		List<Kind> list = kinds.Where((Kind k) => k.Picked > 0).OrderBy((Kind k) => picks.FindIndex(k.Items.Contains)).ToList();
+		nothingYet.gameObject.SetActive(list.Count == 0);
+		for (int i = 0; i < rows.Count; i++)
+		{
+			RowView row = rows[i];
+			Kind kind = (i < list.Count) ? list[i] : null;
+			bool moved = row.Kind != kind;
+			row.Kind = kind;
+			row.Root.SetActive(kind != null);
+			if (kind == null)
+			{
+				continue;
+			}
+			string text = kind.Items[0].GetDisplayName();
+			row.Name.text = (kind.Items.Count == 1) ? text : Lang.Trf("{0} x {1}", kind.Picked.ToString(CultureInfo.InvariantCulture), text);
+			row.Worth.text = Lang.Trf("worth {0}", VersusParcels.ValueOf(kind.Items[0]).ToString(CultureInfo.InvariantCulture));
+			// What is being typed stays as typed.
+			if (moved || !row.Price.isFocused)
+			{
+				row.Price.SetTextWithoutNotify((kind.Price > 0) ? kind.Price.ToString(CultureInfo.InvariantCulture) : "");
+			}
+		}
+	}
+
+	private static void SmallButton(RectTransform parent, string name, float x, float y, string label, Action onClick)
 	{
 		RectTransform rectTransform = NewRect(parent, name, x, y, 48f, 44f);
 		Image image = NewImage(rectTransform, "frame", 0f, 0f, 48f, 44f, frame.slotFrame, Color.white);
@@ -448,52 +551,40 @@ internal static class VersusParcelWindow
 		textMeshProUGUI.text = label;
 	}
 
-	private static void RefreshPrice()
+	/// The game's own input field on a bordered plate, digits only, as the requests' window makes its search box.
+	private static TMP_InputField NewInput(Transform parent, string name, float x, float y, float width, float height)
 	{
-		if ((Object)(object)priceLabel != (Object)null)
-		{
-			priceLabel.text = (focused == null) ? Lang.Tr("Click a piece to put it in") : focused.GetDisplayName();
-		}
-		if ((Object)(object)priceText != (Object)null)
-		{
-			priceText.text = (focused == null) ? "-" : Lang.Trf("{0} ({1}%)", PriceOf(focused).ToString(CultureInfo.InvariantCulture), (percents.TryGetValue(focused, out var value) ? value : 100).ToString(CultureInfo.InvariantCulture));
-		}
-	}
-
-	/// The parcel so far, as plain lines.
-	private static float BuildList(float x, float y)
-	{
-		int num = VersusParcels.MaxItems;
-		float num2 = 62f + (float)num * 40f + 20f;
-		RectTransform parent = Card("parcel", Lang.Tr("In the parcel"), x, y, num2);
-		for (int i = 0; i < num; i++)
-		{
-			TextMeshProUGUI textMeshProUGUI = NewText(parent, "line" + i, 20f, 58f + (float)i * 40f, 322f, 36f, FontLoader.FontRole.Noto_Sans, 18f, WildNetworkStyle.INFO_DESC, TextAlignmentOptions.TopLeft, wrap: true);
-			textMeshProUGUI.text = "";
-			lines[i] = textMeshProUGUI;
-		}
-		return num2;
-	}
-
-	private static readonly TextMeshProUGUI[] lines = new TextMeshProUGUI[VersusParcels.MaxItems];
-
-	private static void RefreshLines()
-	{
-		for (int i = 0; i < lines.Length; i++)
-		{
-			if ((Object)(object)lines[i] == (Object)null)
-			{
-				continue;
-			}
-			if (i < picks.Count)
-			{
-				lines[i].text = Lang.Trf("{0}: {1}", picks[i].GetDisplayName(), PriceOf(picks[i]).ToString(CultureInfo.InvariantCulture));
-			}
-			else
-			{
-				lines[i].text = (i == 0) ? Lang.Tr("Nothing yet.") : "";
-			}
-		}
+		GameObject gameObject = new GameObject(name, typeof(RectTransform));
+		gameObject.SetActive(false);
+		gameObject.transform.SetParent(parent, false);
+		WildNetworkUI.SetRect(gameObject.transform as RectTransform, x, y, width, height);
+		Image image = gameObject.AddComponent<Image>();
+		WildNetworkUI.ApplySprite(image, ((Object)(object)frame.frame2Square != (Object)null) ? frame.frame2Square : frame.slotFrame, WildNetworkStyle.BUTTON_BORDER_COLOR);
+		image.raycastTarget = true;
+		NewImage(gameObject.transform, "fill", 2f, 2f, width - 4f, height - 4f, null, WildNetworkStyle.SLOT_ICON_BG);
+		RectTransform rectTransform = NewRect(gameObject.transform, "TextArea", 12f, 0f, width - 24f, height);
+		rectTransform.gameObject.AddComponent<RectMask2D>();
+		TextMeshProUGUI textMeshProUGUI = NewText(rectTransform, "Placeholder", 0f, 0f, width - 24f, height, FontLoader.FontRole.Noto_Sans, 20f, WildNetworkStyle.INFO_SUBTITLE, TextAlignmentOptions.MidlineLeft, wrap: false);
+		textMeshProUGUI.text = Lang.Tr("Price");
+		TextMeshProUGUI textMeshProUGUI2 = NewText(rectTransform, "Text", 0f, 0f, width - 24f, height, FontLoader.FontRole.Noto_Sans, 20f, WildNetworkStyle.INFO_STAT_VALUE, TextAlignmentOptions.MidlineLeft, wrap: false);
+		TMP_InputField tMP_InputField = gameObject.AddComponent<TMP_InputField>();
+		tMP_InputField.targetGraphic = image;
+		tMP_InputField.textViewport = rectTransform;
+		tMP_InputField.textComponent = textMeshProUGUI2;
+		tMP_InputField.placeholder = textMeshProUGUI;
+		tMP_InputField.fontAsset = textMeshProUGUI2.font;
+		tMP_InputField.pointSize = 20f;
+		tMP_InputField.lineType = TMP_InputField.LineType.SingleLine;
+		tMP_InputField.characterLimit = VersusParcels.MaxPrice.ToString(CultureInfo.InvariantCulture).Length;
+		tMP_InputField.onValidateInput = (string _, int _, char c) => (c >= '0' && c <= '9') ? c : '\0';
+		tMP_InputField.onFocusSelectAll = true;
+		tMP_InputField.customCaretColor = true;
+		tMP_InputField.caretColor = WildNetworkStyle.INFO_STAT_VALUE;
+		tMP_InputField.selectionColor = WildNetworkStyle.WithAlpha(WildNetworkStyle.INFO_COOLDOWN, 0.35f);
+		tMP_InputField.transition = Selectable.Transition.None;
+		gameObject.AddComponent<TMPInputFieldLocalizer>().fontRole = FontLoader.FontRole.Noto_Sans;
+		gameObject.SetActive(true);
+		return tMP_InputField;
 	}
 
 	// ---- Info panel
@@ -502,7 +593,12 @@ internal static class VersusParcelWindow
 	{
 		if (picks.Count == 0)
 		{
-			return (slots.Count == 0) ? Lang.Tr("Your counter is empty. Close this, put your goods on the counter, and tell the courier.") : Lang.Tr("Pick the goods that go.");
+			return (slots.Count == 0) ? Lang.Tr("Nothing here can go. Close this, lay out your goods, and tell the courier.") : Lang.Tr("Pick the goods that go.");
+		}
+		GameItem gameItem = picks.FirstOrDefault((GameItem i) => PriceOf(i) < VersusParcels.MinPrice);
+		if (gameItem != null)
+		{
+			return Lang.Trf("Type an asking price for {0}.", gameItem.GetDisplayName());
 		}
 		PlayerStore store = Game.Store;
 		if (store == null || store.playerCash < Fee)
@@ -514,10 +610,10 @@ internal static class VersusParcelWindow
 
 	private static void ShowInfo()
 	{
-		RefreshLines();
+		RefreshRows();
 		frame.infoTitle.text = Lang.Trf("Parcel for {0}", Kit.Plain(recipient));
 		frame.infoSubtitle.text = Lang.Trf("{0} of {1} pieces, asking {2} in all", picks.Count.ToString(CultureInfo.InvariantCulture), VersusParcels.MaxItems.ToString(CultureInfo.InvariantCulture), Total.ToString(CultureInfo.InvariantCulture));
-		frame.infoDescription.text = Lang.Trf("Click the goods that go, then set each asking price ({0}% to {1}% of its value). {2}'s courier offers them at their next opening; you are paid for what they buy, and the rest is back on your counter the day after. Stolen goods stay hot. Close this to change your counter; the courier waits.", VersusParcels.MinPricePercent.ToString(CultureInfo.InvariantCulture), VersusParcels.MaxPricePercent.ToString(CultureInfo.InvariantCulture), Kit.Plain(recipient));
+		frame.infoDescription.text = Lang.Trf("Click the goods that go, once for each piece, then type what you ask for one. {0}'s courier offers them at their next opening, as labelled; you are paid for what they buy, and the rest is back on your counter the day after. Stolen goods stay hot. Close this to change your goods; the courier waits.", Kit.Plain(recipient));
 		string text = Refusal();
 		Line(frame.infoCooldown, Lang.Trf("Courier's cut: {0} ({1}% of the asking total, at least {2})", Fee.ToString(CultureInfo.InvariantCulture), VersusParcels.FeePercent.ToString(CultureInfo.InvariantCulture), VersusParcels.MinFee.ToString(CultureInfo.InvariantCulture)), WildNetworkStyle.INFO_COOLDOWN);
 		Line(frame.infoMessage, text ?? "", WildNetworkStyle.INFO_WARNING);

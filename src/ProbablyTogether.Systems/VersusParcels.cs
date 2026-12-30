@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using HarmonyLib;
 using Newtonsoft.Json.Linq;
 using Lang = ProbablyTogether.UI.Lang;
@@ -223,10 +224,10 @@ public static class VersusParcels
 
 	internal const int MinFee = 50;
 
-	/// An asking price within these percents of the item's value.
-	internal const int MinPricePercent = 25;
+	/// The asking price of a piece, whatever it is worth.
+	internal const int MinPrice = 1;
 
-	internal const int MaxPricePercent = 300;
+	internal const int MaxPrice = 999999;
 
 	private sealed class Visit
 	{
@@ -241,6 +242,9 @@ public static class VersusParcels
 		public bool Unpacked;
 
 		public bool Done;
+
+		/// The pickup courier's open question to the player; the trade tablet shows the goods from then on.
+		public Dialogue Question;
 
 		public readonly Dictionary<GameItem, int> Places = new Dictionary<GameItem, int>();
 
@@ -349,16 +353,6 @@ public static class VersusParcels
 	internal static int Fee(int askingTotal)
 	{
 		return Math.Max(MinFee, (int)Math.Round((double)askingTotal * (double)FeePercent / 100.0, MidpointRounding.AwayFromZero));
-	}
-
-	internal static int MinPrice(int value)
-	{
-		return Math.Max(1, (int)Math.Ceiling((double)value * (double)MinPricePercent / 100.0));
-	}
-
-	internal static int MaxPrice(int value)
-	{
-		return Math.Max(MinPrice(value), (int)Math.Floor((double)value * (double)MaxPricePercent / 100.0));
 	}
 
 	internal static int ValueOf(GameItem item)
@@ -602,9 +596,9 @@ public static class VersusParcels
 			{
 				return "an item did not travel";
 			}
-			if (item.value <= 0 || item.price < MinPrice(item.value) || item.price > MaxPrice(item.value))
+			if (item.value <= 0 || item.price < MinPrice || item.price > MaxPrice)
 			{
-				return "the asking price of " + (item?.name ?? "an item") + " must be " + MinPrice(item?.value ?? 0) + " to " + MaxPrice(item?.value ?? 0);
+				return "the asking price of " + (item?.name ?? "an item") + " must be " + MinPrice + " to " + MaxPrice;
 			}
 		}
 		int num = Fee(list.Sum((VsParcelItem i) => i.price));
@@ -837,17 +831,30 @@ public static class VersusParcels
 	}
 
 	/// The courier waits on this line for the player: the goods on the counter go in the window, or he is sent away.
-	/// Each call makes new answers, as a line's end action runs only once.
+	/// The trade tablet opens with the line. Each call makes new answers, as a line's end action runs only once.
 	private static Dialogue Choices(StoreClient c, Visit visit, Dialogue line)
 	{
 		string name = c.displayName;
+		line.SetStartAction(delegate
+		{
+			visit.Question = line;
+			NegociationUIManager.Instance?.OpenUI();
+		});
 		Dialogue these = new Dialogue();
 		these.SetText("PLAYER", Lang.Tr("These are the items."));
 		Dialogue never = new Dialogue();
 		never.SetText("PLAYER", Lang.Tr("Never mind."));
 		line.AddChoice(DirectoryMaster.Item("$"), "", "", these, delegate
 		{
-			if (CounterGoods().Count == 0)
+			if (CounterGoods().Count == 0 && TradeArea().Count > 0)
+			{
+				Choices(c, visit, these.NextDialogue().SetText(name, Lang.Tr("I can't carry any of that. Your tablet shows what I'll take.")));
+			}
+			else if (CounterGoods().Count == 0 && FrontGoods().Count > 0)
+			{
+				Choices(c, visit, these.NextDialogue().SetText(name, Lang.Tr("Lay them out for me like you would for a customer, so I can look them over.")));
+			}
+			else if (CounterGoods().Count == 0)
 			{
 				EmptyCalls++;
 				EmptyLines = Lang.Tr("What? Why'd you call if you have nothing to deliver?") + " | " + Lang.Tr("Don't waste my time again.");
@@ -882,6 +889,8 @@ public static class VersusParcels
 		{
 			return;
 		}
+		value.Question = null;
+		CloseTablet();
 		ProbablyTogether.UI.VersusParcelWindow.Open(value.Id, value.Other);
 		if (!ProbablyTogether.UI.VersusParcelWindow.IsOpen && DialogUIManager.Instance?.currentDialog == null)
 		{
@@ -915,30 +924,97 @@ public static class VersusParcels
 		return null;
 	}
 
-	/// This copy's goods on its counter a parcel may take, by the game's own counter rows.
+	/// True while the trade tablet draws the pickup courier.
+	internal static bool TabletDrawing;
+
+	/// The pickup courier who waits at this copy's counter for the goods, or null.
+	internal static StoreClient Asking()
+	{
+		StoreClient storeClient = Net.Versus ? Game.Store?.currentClientInstance?.GetClientBlueprint() : null;
+		if (storeClient != null && storeClient.identifier == PickupId && visits.TryGetValue(storeClient, out var value) && !value.Done && value.Question != null)
+		{
+			return storeClient;
+		}
+		return null;
+	}
+
+	/// The tablet's button: the same as telling the courier these are the items.
+	internal static void TabletSend()
+	{
+		StoreClient storeClient = Asking();
+		DialogUIManager instance = DialogUIManager.Instance;
+		if (storeClient == null || instance == null || NegociationUIManager.IsTradeLocked() || CounterGoods().Count == 0 || !visits.TryGetValue(storeClient, out var value))
+		{
+			return;
+		}
+		if (instance.currentDialog == value.Question && !DialogueSystem.Counter.LineUnfinished)
+		{
+			instance.SelectChoice(ChoiceTheseItems);
+		}
+		else if (instance.currentDialog == value.Question || instance.currentDialog == null)
+		{
+			instance.InterruptDialog();
+			OpenPickup(storeClient);
+		}
+	}
+
+	private static void CloseTablet()
+	{
+		NegociationUIManager.Instance?.CloseUI();
+	}
+
+	/// This copy's goods a parcel may take, from where a customer looks at goods for sale.
 	internal static List<GameItem> CounterGoods()
 	{
-		List<GameItem> list = new List<GameItem>();
-		EmporiumEntry instance = EmporiumEntry.Instance;
-		if (instance == null)
+		return TradeArea().Where((GameItem i) => !ItemPinHelper.IsPinned(i) && GoodsRefusal(i) == null).ToList();
+	}
+
+	/// What this copy owns where a customer looks at goods for sale.
+	private static List<GameItem> TradeArea()
+	{
+		return Owned(EmporiumEntry.Instance?.backInvinvElement);
+	}
+
+	/// Goods a parcel may take that lie on the rest of the counter.
+	internal static List<GameItem> FrontGoods()
+	{
+		return Owned(EmporiumEntry.Instance?.frontInvinvElement).Where((GameItem i) => !ItemPinHelper.IsPinned(i) && GoodsRefusal(i) == null).ToList();
+	}
+
+	private static List<GameItem> Owned(GameGridInventory inventory)
+	{
+		return inventory?.childItems?.Where((GameItem i) => i != null && GeneralHelper.IsItemOwned(i)).ToList() ?? new List<GameItem>();
+	}
+
+	/// Goods with the same key are the same to a buyer: kind, labels, true qualities, contents, heat and value. Serial
+	/// numbers and temperatures do not count, and a sealed crate does not tell what is in it.
+	internal static string KindKey(GameItem item)
+	{
+		StringBuilder stringBuilder = new StringBuilder();
+		bool sealedCrate = SealedCrate(item);
+		stringBuilder.Append(ValueOf(item)).Append('|').Append(StolenHelper.IsStolenItem(item) ? StolenHelper.GetFoundChance(item) : (-1));
+		foreach (GameItem gameItem in sealedCrate ? new List<GameItem> { item } : Machines.Subtree(item).OrderBy((GameItem i) => i.identifier, StringComparer.Ordinal).ToList())
 		{
-			return list;
-		}
-		foreach (GameGridInventory item in new GameGridInventory[2] { instance.frontInvinvElement, instance.backInvinvElement })
-		{
-			if (item?.childItems == null)
+			stringBuilder.Append("\n#").Append(gameItem.identifier).Append('|').Append(gameItem.GetDisplayName()).Append('|').Append(gameItem.unitCount);
+			foreach (ItemFeature f in gameItem.itemFeatures.Where((ItemFeature x) => x.featureType != ItemFeature.FeatureType.Event).OrderBy((ItemFeature x) => x.category + "/" + x.identifier, StringComparer.Ordinal))
+			{
+				stringBuilder.Append("\n~").Append(f.category).Append('|').Append(f.identifier).Append('|').Append(f.GetBaseFakeDisplay()).Append('|').Append(f.GetBaseRealDisplay()).Append('|').Append(f.GetFakeValueModifier()).Append('|').Append(f.GetActualValueModifier()).Append('|').Append(f.customIntValue1).Append('|').Append(f.IsExposed()).Append('|').Append(f.isDisabled);
+			}
+			Dictionary<string, TagState> dictionary = sealedCrate ? null : gameItem.state?.dict;
+			if (dictionary == null)
 			{
 				continue;
 			}
-			foreach (GameItem childItem in item.childItems)
+			foreach (string item2 in dictionary.Keys.Where((string k) => !Machines.Volatile(k) && (!k.Contains("SERIAL") || k.StartsWith("ISSUE_", StringComparison.Ordinal))).OrderBy((string k) => k, StringComparer.Ordinal))
 			{
-				if (childItem != null && GeneralHelper.IsItemOwned(childItem) && GoodsRefusal(childItem) == null)
+				TagState tagState = dictionary[item2];
+				if (tagState != null && tagState.valueEnabled)
 				{
-					list.Add(childItem);
+					stringBuilder.Append("\n.").Append(item2).Append('|').Append(tagState.valueInt).Append('|').Append(tagState.valueLong).Append('|').Append(tagState.valueBool).Append('|').Append(Math.Round(tagState.valueFloat, 2).ToString(CultureInfo.InvariantCulture)).Append('|').Append(Math.Round(tagState.valueDouble, 2).ToString(CultureInfo.InvariantCulture)).Append('|').Append(tagState.valueString);
 				}
 			}
 		}
-		return list;
+		return stringBuilder.ToString();
 	}
 
 	/// Why a parcel may not take this item, or null: no machines, documents or containers, as requests, but a
@@ -946,10 +1022,9 @@ public static class VersusParcels
 	internal static string GoodsRefusal(GameItem item)
 	{
 		// The item itself, not an empty one of its kind: a bottle is worth its water.
-		string text = SealedCrate(item) ? null : VersusRequests.Disallowed(item);
-		if (text != null)
+		if (!SealedCrate(item) && VersusRequests.Disallowed(item) != null)
 		{
-			return text;
+			return Lang.Tr("The courier takes no machines, documents or containers, except crates still sealed.");
 		}
 		if (ValueOf(item) <= 0)
 		{
@@ -993,10 +1068,9 @@ public static class VersusParcels
 					text = Lang.Tr("Only goods on your counter can go.");
 					break;
 				}
-				int num = ValueOf(pick.Key);
-				if (pick.Value < MinPrice(num) || pick.Value > MaxPrice(num))
+				if (pick.Value < MinPrice || pick.Value > MaxPrice)
 				{
-					text = Lang.Trf("The asking price of {0} must be {1} to {2}.", pick.Key.GetDisplayName(), MinPrice(num).ToString(CultureInfo.InvariantCulture), MaxPrice(num).ToString(CultureInfo.InvariantCulture));
+					text = Lang.Trf("The asking price of {0} must be {1} to {2}.", pick.Key.GetDisplayName(), MinPrice.ToString(CultureInfo.InvariantCulture), MaxPrice.ToString(CultureInfo.InvariantCulture));
 					break;
 				}
 			}
@@ -1012,6 +1086,8 @@ public static class VersusParcels
 			foreach (KeyValuePair<GameItem, int> pick2 in picks)
 			{
 				GameItem key = pick2.Key;
+				// Its market price changes are this shop's; the rival's game adds its own.
+				key.RemoveFeatureRelatedToEvent();
 				Subtree subtree = Items.Encode(key);
 				if (subtree == null)
 				{
@@ -1088,6 +1164,7 @@ public static class VersusParcels
 		if (storeClient != null && visits.TryGetValue(storeClient, out var value) && !value.Done)
 		{
 			value.Done = true;
+			CloseTablet();
 			Game.Store.DismissCurrentClient(callNextWhenPossible: false);
 		}
 	}
@@ -1100,6 +1177,7 @@ public static class VersusParcels
 		}
 		value.Done = true;
 		live.Remove(value.Id);
+		CloseTablet();
 		ProbablyTogether.UI.VersusParcelWindow.Close();
 		Decline(value.Id);
 	}
@@ -1200,7 +1278,7 @@ public static class VersusParcels
 		for (int i = 0; i < value.Parcel.items.Count; i++)
 		{
 			long playerCash = store.playerCash;
-			GameItem gameItem = PutOnCounter(store, value.Parcel.items[i], owned: false);
+			GameItem gameItem = PutOnCounter(store, value.Parcel.items[i], owned: false, unknown: true);
 			if (gameItem != null && GeneralHelper.IsItemOwned(gameItem))
 			{
 				// Gambling Addiction buys lottery tickets as they land, at the game's own price.
@@ -1396,7 +1474,7 @@ public static class VersusParcels
 			ps.playerCash -= item.paid;
 			foreach (VsParcelItem item2 in item.items)
 			{
-				PutOnCounter(ps, item2, owned: true);
+				PutOnCounter(ps, item2, owned: true, unknown: true);
 			}
 			Here.rebuy.Remove(item);
 			Here.bought.Add(item);
@@ -1482,8 +1560,8 @@ public static class VersusParcels
 	}
 
 	/// A parcel item on this copy's counter; a stolen one keeps its heat. Null when it did not unpack or fit (an owned
-	/// one is paid back at its value then).
-	private static GameItem PutOnCounter(PlayerStore ps, VsParcelItem it, bool owned)
+	/// one is paid back at its value then). An unknown one arrives as labelled, without what its sender found out.
+	private static GameItem PutOnCounter(PlayerStore ps, VsParcelItem it, bool owned, bool unknown = false)
 	{
 		try
 		{
@@ -1498,6 +1576,10 @@ public static class VersusParcels
 				return null;
 			}
 			Outings.Renumber(gameItem);
+			if (unknown)
+			{
+				Forget(gameItem);
+			}
 			bool flag = it.heat >= 0;
 			if (!ps.TryAddDirectSellingItemToTable(gameItem, isOwend: owned, isStolen: flag, ignorePerk: true, forcedHeat: flag ? it.heat : 0))
 			{
@@ -1522,6 +1604,21 @@ public static class VersusParcels
 			}
 			Log.Error("versus: putting " + it.name + " of a parcel on our counter threw: " + ex);
 			return null;
+		}
+	}
+
+	/// The labels stay as the sender left them; whether they are true is for the new shop to find out.
+	private static void Forget(GameItem item)
+	{
+		foreach (GameItem gameItem in Machines.Subtree(item))
+		{
+			gameItem.DisableTag("ALREADY_CONFRONTED_TAG");
+			gameItem.DisableTag("STRIP_TESTED_TAG");
+			foreach (ItemFeature itemFeature in gameItem.itemFeatures)
+			{
+				itemFeature.SetFeatureDiscovered(false);
+				itemFeature.isExposing = false;
+			}
 		}
 	}
 
@@ -1682,10 +1779,88 @@ internal static class VersusParcelPricePatch
 {
 	private static void Postfix(GameItem __instance, ref long __result)
 	{
+		if (VersusParcels.TabletDrawing)
+		{
+			__result = VersusParcels.ValueOf(__instance);
+			return;
+		}
 		if (VersusParcels.Priced > 0 && VersusParcels.AskingPrice(__instance, out var price))
 		{
 			__result = price;
 		}
+	}
+}
+
+/// The trade tablet draws the pickup courier as a customer who buys; everywhere else he stays a visitor who talks, so
+/// the game's own sales, markups and checks leave the goods alone.
+[HarmonyPatch(typeof(NegociationUIManager), "RefreshNow")]
+internal static class VersusParcelTabletPatch
+{
+	private static void Prefix(out StoreClient __state)
+	{
+		__state = VersusParcels.Asking();
+		if (__state != null)
+		{
+			__state.clientIntent = StoreClient.ClientIntent.BUY;
+			VersusParcels.TabletDrawing = true;
+		}
+	}
+
+	private static void Postfix(StoreClient __state, TabletButton ___primaryButton)
+	{
+		if (__state != null && ___primaryButton != null)
+		{
+			___primaryButton.SetLabel(Lang.Trf("Set prices ({0})", VersusParcels.CounterGoods().Count.ToString(CultureInfo.InvariantCulture)));
+		}
+	}
+
+	private static void Finalizer(StoreClient __state)
+	{
+		if (__state != null)
+		{
+			__state.clientIntent = StoreClient.ClientIntent.DIALOGUE;
+			VersusParcels.TabletDrawing = false;
+		}
+	}
+}
+
+[HarmonyPatch(typeof(NegociationUIManager), "OnSellAllClick")]
+internal static class VersusParcelTabletSendPatch
+{
+	private static bool Prefix()
+	{
+		if (VersusParcels.Asking() == null)
+		{
+			return true;
+		}
+		VersusParcels.TabletSend();
+		return false;
+	}
+}
+
+[HarmonyPatch(typeof(NegociationUIManager), "GetNotBuyingReason")]
+internal static class VersusParcelTabletReasonPatch
+{
+	private static void Postfix(GameItem gameItem, ref string __result)
+	{
+		if (!string.IsNullOrEmpty(__result) && !ItemPinHelper.IsPinned(gameItem) && VersusParcels.Asking() != null)
+		{
+			__result = VersusParcels.GoodsRefusal(gameItem) ?? __result;
+		}
+	}
+}
+
+[HarmonyPatch(typeof(StoreClient), "IsClientBuyingThisItem", new Type[] { typeof(GameItem), typeof(bool) })]
+internal static class VersusParcelTakesPatch
+{
+	private static bool Prefix(StoreClient __instance, GameItem gameItem, ref bool __result)
+	{
+		if (__instance.identifier != VersusParcels.PickupId)
+		{
+			return true;
+		}
+		__result = VersusParcels.GoodsRefusal(gameItem) == null;
+		return false;
 	}
 }
 

@@ -2456,7 +2456,7 @@ public static class Machines
 		return false;
 	}
 
-	private static bool Volatile(string k)
+	internal static bool Volatile(string k)
 	{
 		// CHEMICAL_MACHINE_UPGRADE_COUNT grows on every load and is never read, so it differs between copies.
 		return k == "CONTAINER_TEMP_TAG" || k == "HEATING_TAG" || k == "CHEMICAL_MACHINE_UPGRADE_COUNT";

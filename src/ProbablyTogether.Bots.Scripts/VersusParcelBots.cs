@@ -7,23 +7,49 @@ using ProbablyTogether.Systems;
 namespace ProbablyTogether.Bots.Scripts;
 
 /// Versus parcel service: the player first calls the courier with nothing on the counter, says the goods are out, and the
-/// courier leaves calling it off, with no fee. The player hires again the same day and sends the host a parcel of three
-/// goods on day 1 (a toilet paper at 120% of its value, a stolen processed meat and a sealed medical crate at their value): the courier waits on his
-/// question, the window opens on the answer, closing it brings the question back, and the courier takes all three and the fee. After the night the
+/// courier leaves calling it off, with no fee. The player hires again the same day and sends the host a parcel of four
+/// goods on day 1 (one of two toilet papers at five times its value; a stolen processed meat, a sealed medical crate and a
+/// counterfeit injector labelled genuine at theirs), with a backpack he refuses beside them: the courier waits on his
+/// question, the window opens on the answer, closing it brings the question back, and the courier takes all four and the fee. After the night the
 /// host's courier is first in line and offers them at those prices; the host buys the toilet paper with the game's own
 /// purchase and sends the courier off, and the player is paid its asking price. The meat is back on the player's counter,
-/// still hot, at the opening of day 3, with the crate, still sealed and holding what it held.
+/// still hot, at the opening of day 3, with the crate, still sealed and holding what it held, and the injector,
+/// which reached the host with its label and without what the player knew of it.
 public abstract class VersusParcelBase : VersusEffectsBase
 {
 	protected const string ItemA = "toilet_paper";
 
-	protected const int PercentA = 120;
+	protected const int TimesA = 5;
 
 	protected const string ItemB = "processed_meat";
 
 	protected const int HeatB = 40;
 
 	protected const string ItemC = "med_box";
+
+	protected const string ItemD = "large_purple_injector";
+
+	protected static ItemFeature Label(GameItem injector)
+	{
+		return injector?.FindItemFeatureByCategory("CATEGORY_GENUINE_INJECTOR");
+	}
+
+	protected static string LabelText(GameItem injector)
+	{
+		ItemFeature f = Label(injector);
+		return (f == null) ? "no label" : ("labelled " + f.fakeCondition?.identifier + ", really " + f.realCondition?.identifier + ", exposed " + f.IsExposed() + ", discovered " + f.IsFeatureDiscovered());
+	}
+
+	protected static bool Mislabelled(GameItem injector)
+	{
+		ItemFeature f = Label(injector);
+		return f != null && f.fakeCondition.identifier == "genuineInjector" && f.realCondition.identifier == "counterfeitInjector" && !f.IsExposed();
+	}
+
+	protected static GameItem InTradeArea(string kind)
+	{
+		return EmporiumEntry.Instance?.backInvinvElement?.childItems?.FirstOrDefault((GameItem i) => i != null && i.identifier == kind);
+	}
 
 	/// What a crate holds, by kind.
 	protected static string Contents(GameItem crate)
@@ -140,7 +166,7 @@ public sealed class VersusParcelHost : VersusParcelBase
 		});
 		WaitFor("open-day-1", 20f, () => DayNightBotBase.State == "OPEN", () => Where);
 		WaitFor("the-courier-took-the-player's-parcel", 240f, () => VersusParcels.HostPicked == 1 && HostRecord.Contains("\"state\": \"picked\""), () => Px + "; " + HostFile);
-		WaitFor("the-parcel-is-held-for-our-next-opening", 30f, () => VersusParcels.Incoming.Count == 1 && VersusParcels.Incoming[0].items.Count == 3 && VersusParcels.Incoming[0].queuedDay == 0, () => Px);
+		WaitFor("the-parcel-is-held-for-our-next-opening", 30f, () => VersusParcels.Incoming.Count == 1 && VersusParcels.Incoming[0].items.Count == 4 && VersusParcels.Incoming[0].queuedDay == 0, () => Px);
 		Do("the-asking-prices", delegate
 		{
 			MsgVsParcelDeliver msgVsParcelDeliver = VersusParcels.Incoming[0];
@@ -173,6 +199,7 @@ public sealed class VersusParcelHost : VersusParcelBase
 			GameItem gameItem = OnCounter(ItemC, owned: false);
 			return gameItem != null && gameItem.GetTagReadonly("LOCK_STATUS").GetBool() && gameItem.contentWindow.isLocked && Contents(gameItem).Length > 0 && gameItem.GetNegociatedValue() == priceC;
 		}, () => ItemC + " at " + OnCounter(ItemC, owned: false)?.GetNegociatedValue() + " (asking " + priceC + "), holds " + Contents(OnCounter(ItemC, owned: false)) + "; " + Px);
+		Check("the-injector-tells-only-its-label", () => Mislabelled(OnCounter(ItemD, owned: false)) && !Label(OnCounter(ItemD, owned: false)).IsFeatureDiscovered(), () => LabelText(OnCounter(ItemD, owned: false)) + "; " + Px);
 		Do("buy-the-toilet-paper", delegate
 		{
 			cashBefore = DayNightBotBase.Ps.playerCash;
@@ -187,7 +214,7 @@ public sealed class VersusParcelHost : VersusParcelBase
 			return Px;
 		});
 		WaitFor("the-host-settled-it", 30f, () => VersusParcels.HostSettled == 1 && HostRecord.Contains("\"state\": \"settled\"") && VersusParcels.Incoming.Count == 0, () => Px + "; " + HostFile);
-		Check("the-rest-left-with-the-courier", () => OnCounter(ItemB, owned: false) == null && OnCounter(ItemC, owned: false) == null && VersusParcels.Priced == 0, () => Px);
+		Check("the-rest-left-with-the-courier", () => OnCounter(ItemB, owned: false) == null && OnCounter(ItemC, owned: false) == null && OnCounter(ItemD, owned: false) == null && VersusParcels.Priced == 0, () => Px);
 		CloseAndGoToBed("day2");
 		WaitFor("day-3", 180f, () => Versus.NightsRun == 2 && DayNightBotBase.State == "MORNING", () => Px);
 		Check("no-courier-again", () => VersusParcels.Incoming.Count == 0 && VersusParcels.ParcelsDelivered == 1, () => Px);
@@ -209,6 +236,16 @@ public sealed class VersusParcelB : VersusParcelBase
 	private GameItem goodsC;
 
 	private string contentsC;
+
+	private GameItem goodsA2;
+
+	private GameItem goodsD;
+
+	private GameItem refused;
+
+	private bool tabletAnswered;
+
+	private int priceD;
 
 	private int priceA;
 
@@ -310,14 +347,14 @@ public sealed class VersusParcelB : VersusParcelBase
 			{
 				DayNightBotBase.Ps.DismissCurrentClient(callNextWhenPossible: false);
 			}
-			List<GameItem> list = VersusParcels.CounterGoods();
+			List<GameItem> list = EmporiumEntry.Instance.backInvinvElement.childItems.Where((GameItem i) => i != null).Concat(VersusParcels.FrontGoods()).ToList();
 			foreach (GameItem item in list)
 			{
 				item.Destroy();
 			}
 			return "took " + list.Count + " off the counter";
 		});
-		Check("nothing-on-the-counter-can-go", () => VersusParcels.CounterGoods().Count == 0, () => Px);
+		Check("nothing-on-the-counter-can-go", () => VersusParcels.CounterGoods().Count == 0 && VersusParcels.FrontGoods().Count == 0, () => Px);
 		Do("hire-with-nothing-to-send", delegate
 		{
 			cash0 = DayNightBotBase.Ps.playerCash;
@@ -337,7 +374,7 @@ public sealed class VersusParcelB : VersusParcelBase
 		Check("the-courier-will-not-have-his-time-wasted", () => VersusParcels.EmptyLines.Contains(ProbablyTogether.UI.Lang.Tr("What? Why'd you call if you have nothing to deliver?")) && VersusParcels.EmptyLines.Contains(ProbablyTogether.UI.Lang.Tr("Don't waste my time again.")) && VersusParcels.EmptyCalls == 1, () => "said '" + VersusParcels.EmptyLines + "', heard '" + string.Join(" | ", heard) + "'; " + Px);
 		Check("no-fee-and-no-window", () => DayNightBotBase.Ps.playerCash == cash0 && VersusParcels.FeesPaid == 0 && ProbablyTogether.UI.VersusParcelWindow.Opened == 0 && !ProbablyTogether.UI.VersusParcelWindow.IsOpen, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "); " + Px);
 		Check("the-rival-is-free-again-today", () => VersusFixer.LocalRefusal(VersusFixer.Find(VersusParcels.Service), Rival) == null, () => VersusFixer.LocalRefusal(VersusFixer.Find(VersusParcels.Service), Rival) + "; " + Px);
-		Do("three-goods-on-our-counter", delegate
+		Do("goods-laid-out-on-our-counter", delegate
 		{
 			DayNightBotBase.Ps.storeClientManager?.clientStack?.Clear();
 			if (DayNightBotBase.Ps.currentClientInstance != null)
@@ -346,13 +383,18 @@ public sealed class VersusParcelB : VersusParcelBase
 			}
 			DayNightBotBase.Ps.isStolenItemIntroduced = true;
 			goodsA = ItemSpawner.Spawn(ItemA);
+			goodsA2 = ItemSpawner.Spawn(ItemA);
 			goodsB = ItemSpawner.Spawn(ItemB);
-			if (goodsA == null || goodsB == null)
+			goodsD = InsInjectorHelper.CreateCounterfeit();
+			refused = DirectoryMaster.Item("fanny_pack");
+			if (goodsA == null || goodsA2 == null || goodsB == null || Label(goodsD) == null)
 			{
 				return "the game made no " + ItemA + " or " + ItemB;
 			}
-			bool flag = DayNightBotBase.Ps.TryAddDirectSellingItemToTable(goodsA, isOwend: true, isStolen: false, ignorePerk: true);
-			bool flag2 = DayNightBotBase.Ps.TryAddDirectSellingItemToTable(goodsB, isOwend: true, isStolen: true, ignorePerk: true, forcedHeat: HeatB);
+			List<ItemCondition> conditions = ItemConditionList.conditionLookup["CATEGORY_GENUINE_INJECTOR"].ToList();
+			Label(goodsD).SetConditions(conditions.First((ItemCondition c) => c.identifier == "genuineInjector"), conditions.First((ItemCondition c) => c.identifier == "counterfeitInjector"));
+			Label(goodsD).SetFeatureDiscovered(true);
+			StolenHelper.InitStolenItem(goodsB, HeatB);
 			StolenHelper.SetHeat(goodsB, HeatB);
 			// A crate's contents are rolled, and may be none.
 			goodsC = PreBuiltItemHelper.LootCrateMedical();
@@ -362,14 +404,18 @@ public sealed class VersusParcelB : VersusParcelBase
 				goodsC = PreBuiltItemHelper.LootCrateMedical();
 			}
 			contentsC = Contents(goodsC);
-			bool flag3 = DayNightBotBase.Ps.TryAddDirectSellingItemToTable(goodsC, isOwend: true, isStolen: false, ignorePerk: true);
+			foreach (GameItem item in new GameItem[6] { goodsC, goodsA, goodsA2, goodsB, goodsD, refused })
+			{
+				DayNightBotBase.Ps.AddDirectToWeightedTable(item, isOwend: true);
+			}
+			priceD = VersusParcels.ValueOf(goodsD);
 			priceC = VersusParcels.ValueOf(goodsC);
 			int value = VersusParcels.ValueOf(goodsA);
-			priceA = Math.Max(VersusParcels.MinPrice(value), Math.Min(VersusParcels.MaxPrice(value), (int)Math.Round((double)value * (double)PercentA / 100.0, MidpointRounding.AwayFromZero)));
+			priceA = value * TimesA;
 			priceB = VersusParcels.ValueOf(goodsB);
-			return ItemA + " " + flag + " (worth " + value + ", asking " + priceA + "), " + ItemB + " " + flag2 + " (worth " + priceB + ", hot " + StolenHelper.GetFoundChance(goodsB) + "), " + ItemC + " " + flag3 + " (worth " + priceC + ", holds " + contentsC + ")";
+			return ItemA + " (worth " + value + ", asking " + priceA + "), " + ItemB + " (worth " + priceB + ", hot " + StolenHelper.GetFoundChance(goodsB) + "), " + ItemC + " (worth " + priceC + ", holds " + contentsC + "), " + ItemD + " (worth " + priceD + ", " + LabelText(goodsD) + ")";
 		});
-		Check("all-three-can-go", () => VersusParcels.CounterGoods().Contains(goodsC) && priceC > 0 && contentsC.Length > 0 && VersusParcels.CounterGoods().Contains(goodsA) && VersusParcels.CounterGoods().Contains(goodsB) && priceA > 0 && priceB > 0 && StolenHelper.IsStolenItem(goodsB), () => Px);
+		Check("all-can-go-but-the-bag", () => VersusParcels.CounterGoods().Count == 5 && VersusParcels.CounterGoods().Contains(goodsD) && priceD > 0 && InTradeArea("fanny_pack") == refused && VersusParcels.GoodsRefusal(refused) != null && VersusParcels.CounterGoods().Contains(goodsC) && priceC > 0 && contentsC.Length > 0 && VersusParcels.CounterGoods().Contains(goodsA) && VersusParcels.CounterGoods().Contains(goodsB) && priceA > 0 && priceB > 0 && StolenHelper.IsStolenItem(goodsB), () => Px);
 		Do("hire-the-parcel-service", delegate
 		{
 			cash0 = DayNightBotBase.Ps.playerCash;
@@ -380,6 +426,32 @@ public sealed class VersusParcelB : VersusParcelBase
 		Check("one-parcel-a-day-to-a-rival", () => VersusFixer.LocalRefusal(VersusFixer.Find(VersusParcels.Service), Rival) != null, () => Px);
 		WaitFor("a-second-courier-comes-at-once", 30f, () => VersusParcels.Pickups.Count == 1 && VersusParcels.Pickups[0].id != firstId && VersusParcels.LastCourier?.identifier == VersusParcels.PickupId && QueueIndex(VersusParcels.LastCourier) == 0, () => Px);
 		CallCourier("pickup");
+		Do("pin-the-goods", delegate
+		{
+			foreach (GameItem item in VersusParcels.CounterGoods())
+			{
+				ItemPinHelper.SetPinned(item, true);
+			}
+			return VersusParcels.CounterGoods().Count + " can go";
+		});
+		Answer("nothing-he-takes", VersusParcels.ChoiceTheseItems, () => heard.Contains(ProbablyTogether.UI.Lang.Tr("I can't carry any of that. Your tablet shows what I'll take.")) && DialogueSystem.Counter.IsChoiceNow);
+		Check("he-stays-and-the-tablet-is-open", () => AtCounter() == VersusParcels.PickupId && VersusParcels.Pickups.Count == 1 && VersusParcels.Declined == 1 && VersusParcels.Asking() != null && NegociationUIManager.Instance.IsOpen, () => "tablet " + NegociationUIManager.Instance.IsOpen + "; " + Px);
+		Do("unpin-the-goods", delegate
+		{
+			foreach (GameItem item in new GameItem[5] { goodsA, goodsA2, goodsB, goodsC, goodsD })
+			{
+				ItemPinHelper.SetPinned(item, false);
+			}
+			return VersusParcels.CounterGoods().Count + " can go";
+		});
+		Check("the-tablet-offers-what-he-takes", () => NegociationUIManager.Instance.GetSellableItem().Count == 5 && !NegociationUIManager.Instance.GetSellableItem().Contains(refused) && NegociationUIManager.Instance.GetNotBuyingReason(refused) == VersusParcels.GoodsRefusal(refused) && VersusParcels.LastCourier.clientIntent == StoreClient.ClientIntent.DIALOGUE, () => "sellable " + NegociationUIManager.Instance.GetSellableItem().Count + ", the bag: " + NegociationUIManager.Instance.GetNotBuyingReason(refused) + ", intent " + VersusParcels.LastCourier.clientIntent);
+		Do("press-the-tablet's-button", delegate
+		{
+			NegociationUIManager.Instance.OnSellAllClick();
+			tabletAnswered = ProbablyTogether.UI.VersusParcelWindow.IsOpen || !DialogueSystem.Counter.IsChoiceNow;
+			return Px;
+		});
+		Check("the-tablet-answers-the-courier", () => tabletAnswered && DayNightBotBase.Ps.playerCash == cash0 && VersusParcels.CounterGoods().Count == 5, () => Px);
 		Answer("pickup", VersusParcels.ChoiceTheseItems, () => ProbablyTogether.UI.VersusParcelWindow.IsOpen && ProbablyTogether.UI.VersusParcelWindow.Parcel == VersusParcels.Pickups[0].id);
 		Do("close-the-window-unsent", delegate
 		{
@@ -388,20 +460,31 @@ public sealed class VersusParcelB : VersusParcelBase
 		});
 		WaitFor("the-courier-asks-again", 15f, () => !ProbablyTogether.UI.VersusParcelWindow.IsOpen && AtCounter() == VersusParcels.PickupId && VersusParcels.Pickups.Count == 1 && VersusParcels.Declined == 1 && DialogueSystem.Counter.Current != null && DialogueSystem.Counter.Current.choices.Count == 2, () => Px);
 		Answer("again", VersusParcels.ChoiceTheseItems, () => ProbablyTogether.UI.VersusParcelWindow.IsOpen && ProbablyTogether.UI.VersusParcelWindow.Parcel == VersusParcels.Pickups[0].id);
+		Check("the-same-goods-share-a-slot", () => ProbablyTogether.UI.VersusParcelWindow.Kinds == 4 && ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsA) == 2 && ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsA2) == 2 && ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsD) == 1, () => ProbablyTogether.UI.VersusParcelWindow.Kinds + " slots, " + ItemA + " x" + ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsA));
+		Check("another-quality-is-another-kind", delegate
+		{
+			GameItem genuine = InsInjectorHelper.CreateRealInjector();
+			GameItem genuine2 = InsInjectorHelper.CreateRealInjector();
+			bool flag = VersusParcels.KindKey(genuine) == VersusParcels.KindKey(genuine2) && VersusParcels.KindKey(genuine) != VersusParcels.KindKey(goodsD);
+			genuine.Destroy();
+			genuine2.Destroy();
+			return flag;
+		}, () => LabelText(goodsD));
 		Do("hand-over-all-with-prices", delegate
 		{
 			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);
-			ProbablyTogether.UI.VersusParcelWindow.SetPercent(goodsA, PercentA);
+			ProbablyTogether.UI.VersusParcelWindow.SetPrice(goodsA, priceA.ToString());
 			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsB);
 			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsC);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsD);
 			fee = ProbablyTogether.UI.VersusParcelWindow.Fee;
 			cash0 = DayNightBotBase.Ps.playerCash;
 			int num = ProbablyTogether.UI.VersusParcelWindow.PriceOf(goodsA);
 			int num2 = ProbablyTogether.UI.VersusParcelWindow.PriceOf(goodsB);
 			return (ProbablyTogether.UI.VersusParcelWindow.Confirm() ?? "sent") + "; prices " + num + " and " + num2 + ", fee " + fee;
 		});
-		Check("the-fee-is-15-percent-at-least-50", () => fee == Math.Max(50, (int)Math.Round((double)(priceA + priceB + priceC) * 0.15, MidpointRounding.AwayFromZero)) && DayNightBotBase.Ps.playerCash == cash0 - fee, () => "fee " + fee + " on " + (priceA + priceB + priceC) + ", cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
-		Check("the-goods-and-the-courier-are-gone", () => OnCounter(ItemA, owned: true) == null && OnCounter(ItemB, owned: true) == null && OnCounter(ItemC, owned: true) == null && AtCounter() == "nobody" && !ProbablyTogether.UI.VersusParcelWindow.IsOpen && VersusParcels.Pickups.Count == 0, () => Px);
+		Check("the-fee-is-15-percent-at-least-50", () => fee == Math.Max(50, (int)Math.Round((double)(priceA + priceB + priceC + priceD) * 0.15, MidpointRounding.AwayFromZero)) && DayNightBotBase.Ps.playerCash == cash0 - fee, () => "fee " + fee + " on " + (priceA + priceB + priceC + priceD) + ", cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + ")");
+		Check("the-goods-and-the-courier-are-gone", () => InTradeArea(ItemA) == goodsA2 && InTradeArea(ItemB) == null && InTradeArea(ItemC) == null && InTradeArea(ItemD) == null && !NegociationUIManager.Instance.IsOpen && AtCounter() == "nobody" && !ProbablyTogether.UI.VersusParcelWindow.IsOpen && VersusParcels.Pickups.Count == 0, () => Px);
 		WaitFor("the-host-has-it", 30f, () => VersusParcels.ParcelsPickedUp == 1 && VersusParcels.FeesPaid == fee, () => Px);
 		CloseAndGoToBed("day1");
 		WaitFor("day-2", 180f, () => Versus.NightsRun == 1 && DayNightBotBase.State == "MORNING", () => Px);
@@ -412,18 +495,19 @@ public sealed class VersusParcelB : VersusParcelBase
 			return Px;
 		});
 		WaitFor("the-rival-bought-the-toilet-paper", 240f, () => VersusParcels.ItemsSold == 1 && VersusParcels.PaidIn == priceA, () => Px);
-		Check("paid-its-asking-price", () => DayNightBotBase.Ps.playerCash - cash0 == VersusParcels.PaidIn - paid0 && VersusParcels.Returning == 2, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "), paid in " + VersusParcels.PaidIn + " (was " + paid0 + "); " + Px);
+		Check("paid-its-asking-price", () => DayNightBotBase.Ps.playerCash - cash0 == VersusParcels.PaidIn - paid0 && VersusParcels.Returning == 3, () => "cash " + DayNightBotBase.Ps.playerCash + " (was " + cash0 + "), paid in " + VersusParcels.PaidIn + " (was " + paid0 + "); " + Px);
 		CloseAndGoToBed("day2");
-		Check("nothing-back-the-same-day", () => VersusParcels.ItemsReturned == 0 && VersusParcels.Returning == 2, () => Px);
+		Check("nothing-back-the-same-day", () => VersusParcels.ItemsReturned == 0 && VersusParcels.Returning == 3, () => Px);
 		WaitFor("day-3", 180f, () => Versus.NightsRun == 2 && DayNightBotBase.State == "MORNING", () => Px);
 		Do("open-day-3", delegate
 		{
 			StoreShutterButton.Instance.OpenShutter();
 			return "state " + DayNightBotBase.State;
 		});
-		WaitFor("the-meat-and-the-crate-are-back", 30f, () => VersusParcels.ItemsReturned == 2 && OnCounter(ItemC, owned: true) != null && OnCounter(ItemB, owned: true) != null && VersusParcels.Returning == 0, () => Px);
+		WaitFor("the-rest-is-back", 30f, () => VersusParcels.ItemsReturned == 3 && OnCounter(ItemD, owned: true) != null && OnCounter(ItemC, owned: true) != null && OnCounter(ItemB, owned: true) != null && VersusParcels.Returning == 0, () => Px);
 		Check("still-hot", () => StolenHelper.IsStolenItem(OnCounter(ItemB, owned: true)) && StolenHelper.GetFoundChance(OnCounter(ItemB, owned: true)) == HeatB, () => "heat " + StolenHelper.GetFoundChance(OnCounter(ItemB, owned: true)));
 		Check("the-crate-is-still-sealed-with-its-contents", () => LockHelper.IsCurrentlyLocked(OnCounter(ItemC, owned: true)) && Contents(OnCounter(ItemC, owned: true)) == contentsC, () => "holds " + Contents(OnCounter(ItemC, owned: true)) + " (sent with " + contentsC + ")");
+		Check("we-still-know-the-injector", () => Mislabelled(OnCounter(ItemD, owned: true)) && Label(OnCounter(ItemD, owned: true)).IsFeatureDiscovered(), () => LabelText(OnCounter(ItemD, owned: true)));
 		Check("with-a-note", () => EmporiumEntry.Instance.GetAllOwnedItems().Any((GameItem i) => i != null && i.identifier == "slip" && (i.GetTagReadonly("SLIP_BODY")?.GetString() ?? "").Contains(Rival.name)), () => Px);
 		CloseAndGoToBed("day3");
 		WaitFor("day-4", 180f, () => Versus.NightsRun == 3, () => Px);
