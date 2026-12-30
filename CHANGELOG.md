@@ -12,6 +12,7 @@ All changes to Probably Together.
 
 ### Fixed
 - The update notice no longer says a new version is downloading after only the Workshop page was changed.
+- Rival Shops: the parcel service's courier takes sealed crates off the counter; they travel locked, with their contents.
 
 ## 0.11.0 - 2026-12-26
 

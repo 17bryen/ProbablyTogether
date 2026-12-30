@@ -941,11 +941,12 @@ public static class VersusParcels
 		return list;
 	}
 
-	/// Why a parcel may not take this item, or null: no machines, containers or documents, as requests.
+	/// Why a parcel may not take this item, or null: no machines, documents or containers, as requests, but a
+	/// crate still sealed goes, with what is in it.
 	internal static string GoodsRefusal(GameItem item)
 	{
 		// The item itself, not an empty one of its kind: a bottle is worth its water.
-		string text = VersusRequests.Disallowed(item);
+		string text = SealedCrate(item) ? null : VersusRequests.Disallowed(item);
 		if (text != null)
 		{
 			return text;
@@ -955,6 +956,12 @@ public static class VersusParcels
 			return Lang.Tr("It has no value to ask for.");
 		}
 		return null;
+	}
+
+	/// The game's locked supply crates; an opened one is a plain container.
+	private static bool SealedCrate(GameItem item)
+	{
+		return item.IsTag("SUPPLY_CRATE") && LockHelper.IsCurrentlyLocked(item) && !item.IsTag("IMPORTANT_TAG");
 	}
 
 	/// The courier takes the goods at the asking prices and the fee is paid; null when the parcel went to the host.
