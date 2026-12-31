@@ -1,6 +1,7 @@
 ﻿# Rival Shops parcel service on the rig: a player sends goods with asking prices by the fixer's courier; the host's
 # courier offers them at its next opening, one is bought and paid to the sender, the other comes back. Never uses 27700.
-param([int]$TimeoutSec = 900, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27755 }))
+# -Shots <folder>: the player's copy gets a window and saves pictures of the trade tablet and the parcel window there.
+param([string]$Shots = "", [int]$TimeoutSec = 900, [int]$Port = $(if ($env:RIG_PORT) { [int]$env:RIG_PORT } else { 27755 }))
 if ($Port -eq 27700) { "Port 27700 is the real shop's port: the rig will not use it."; exit 1 }
 $rig = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$rig\lib.ps1"
@@ -14,7 +15,10 @@ Wait-ServerUp "$rig\logs\vsp-host.log" $Port
 $refused = Select-String -Path "$rig\logs\vsp-host.log" -Pattern '\[Probably Together\] (Not loaded|Changed)' -ErrorAction SilentlyContinue
 if ($refused) { & "$rig\rig.ps1" stop | Out-Null; "== versus-parcels: THE GAME DID NOT LOAD THE MOD"; $refused | ForEach-Object { '  ' + $_.Line }; return }
 $logs = @("$rig\logs\vsp-host.log", "$rig\logs\vsp-b.log")
-& "$rig\rig.ps1" start "vsp-b" "--br-join=127.0.0.1:$Port" '--br-password=rig' '--br-name=BotB' '--br-fps=60' '--br-steamid=76561190000007002' "--br-data=$root\b" '--br-versus-scenario=GUNSMITH' '--br-bot=vs-pb' | Out-Null
+$start = 'start'; $extra = @()
+if ($Shots) { New-Item -ItemType Directory -Path $Shots -Force | Out-Null; $start = 'startwin'; $extra = @('-screen-fullscreen', '0', '-screen-width', '1920', '-screen-height', '1080', "--br-parcelshots=$Shots") }
+$copy = $extra + @("--br-join=127.0.0.1:$Port", '--br-password=rig', '--br-name=BotB', '--br-fps=60', '--br-steamid=76561190000007002', "--br-data=$root\b", '--br-versus-scenario=GUNSMITH', '--br-bot=vs-pb')
+& "$rig\rig.ps1" $start "vsp-b" @copy | Out-Null
 $deadline = (Get-Date).AddSeconds($TimeoutSec); $done = $false
 while ((Get-Date) -lt $deadline -and -not $done) {
   Start-Sleep 1

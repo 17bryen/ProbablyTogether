@@ -51,6 +51,32 @@ public abstract class VersusParcelBase : VersusEffectsBase
 		return EmporiumEntry.Instance?.backInvinvElement?.childItems?.FirstOrDefault((GameItem i) => i != null && i.identifier == kind);
 	}
 
+	/// Test only: a picture of the screen, when the copy has a window (--br-parcelshots=<folder>).
+	protected void Picture(string name)
+	{
+		string dir = (Args.Get("--br-parcelshots") ?? "").Replace('\\', '/').TrimEnd('/');
+		if (dir.Length == 0)
+		{
+			return;
+		}
+		string file = dir + "/" + name + ".png";
+		int frame = 0;
+		Do("frame-" + name, delegate
+		{
+			StoreUIManager.Instance.controlHintOverlay.SetActive(false);
+			frame = UnityEngine.Time.frameCount;
+			return "frame " + frame;
+		});
+		WaitFor("drawn-" + name, 30f, () => UnityEngine.Time.frameCount > frame + 30, () => file);
+		Do("shot-" + name, delegate
+		{
+			System.IO.Directory.CreateDirectory(dir);
+			UnityEngine.ScreenCapture.CaptureScreenshot(file);
+			return file;
+		});
+		WaitFor("saved-" + name, 30f, () => File.Exists(file) && new FileInfo(file).Length > 0, () => file);
+	}
+
 	/// What a crate holds, by kind.
 	protected static string Contents(GameItem crate)
 	{
@@ -149,6 +175,10 @@ public sealed class VersusParcelHost : VersusParcelBase
 
 	private int cashBefore;
 
+	private bool caught;
+
+	private string caughtLines = "";
+
 	protected override void Build()
 	{
 		WaitFor("lobby-open", 60f, () => Net.Versus && Net.LinkHost && ProbablyTogether.Server.Listening && Versus.Rules != null, () => Where);
@@ -200,6 +230,18 @@ public sealed class VersusParcelHost : VersusParcelBase
 			return gameItem != null && gameItem.GetTagReadonly("LOCK_STATUS").GetBool() && gameItem.contentWindow.isLocked && Contents(gameItem).Length > 0 && gameItem.GetNegociatedValue() == priceC;
 		}, () => ItemC + " at " + OnCounter(ItemC, owned: false)?.GetNegociatedValue() + " (asking " + priceC + "), holds " + Contents(OnCounter(ItemC, owned: false)) + "; " + Px);
 		Check("the-injector-tells-only-its-label", () => Mislabelled(OnCounter(ItemD, owned: false)) && !Label(OnCounter(ItemD, owned: false)).IsFeatureDiscovered(), () => LabelText(OnCounter(ItemD, owned: false)) + "; " + Px);
+		Do("catch-the-wrong-label", delegate
+		{
+			GameItem gameItem = OnCounter(ItemD, owned: false);
+			string reason = new string[5] { "ISSUE_BODY", "ISSUE_COLOR", "ISSUE_LABEL", "ISSUE_INDICATOR", "ISSUE_SERIAL" }.FirstOrDefault((string t) => gameItem.IsTag(t));
+			long price = gameItem.GetNegociatedValue();
+			Dialogue dialogue = InsInjectorHelper.CreateConfrontDialogue(reason ?? "", gameItem);
+			caughtLines = dialogue.plainText + " | " + dialogue.nextDialogue?.plainText;
+			dialogue.startAction?.Invoke();
+			caught = reason != null && Label(gameItem).IsExposed() && gameItem.GetNegociatedValue() == price && gameItem.FindItemFeatureByCategory("confrontSucessDiscount") == null;
+			return reason + ": " + caughtLines + "; " + LabelText(gameItem) + ", " + price + " -> " + gameItem.GetNegociatedValue();
+		});
+		Check("the-courier-is-only-the-middleman", () => caught && caughtLines == ProbablyTogether.UI.Lang.Tr("Oh, looks like that one's mislabeled.") + " | " + ProbablyTogether.UI.Lang.Tr("I only make the delivery, so the price stays as it is. Take it or leave it."), () => caughtLines);
 		Do("buy-the-toilet-paper", delegate
 		{
 			cashBefore = DayNightBotBase.Ps.playerCash;
@@ -244,6 +286,8 @@ public sealed class VersusParcelB : VersusParcelBase
 	private GameItem refused;
 
 	private bool tabletAnswered;
+
+	private bool quickRight;
 
 	private int priceD;
 
@@ -385,14 +429,12 @@ public sealed class VersusParcelB : VersusParcelBase
 			goodsA = ItemSpawner.Spawn(ItemA);
 			goodsA2 = ItemSpawner.Spawn(ItemA);
 			goodsB = ItemSpawner.Spawn(ItemB);
-			goodsD = InsInjectorHelper.CreateCounterfeit();
+			goodsD = PreBuiltItemHelper.CreateInjector(ItemFeatureList.InjectorConditionType.Genuine, ItemFeatureList.InjectorConditionType.Counterfeit);
 			refused = DirectoryMaster.Item("fanny_pack");
 			if (goodsA == null || goodsA2 == null || goodsB == null || Label(goodsD) == null)
 			{
 				return "the game made no " + ItemA + " or " + ItemB;
 			}
-			List<ItemCondition> conditions = ItemConditionList.conditionLookup["CATEGORY_GENUINE_INJECTOR"].ToList();
-			Label(goodsD).SetConditions(conditions.First((ItemCondition c) => c.identifier == "genuineInjector"), conditions.First((ItemCondition c) => c.identifier == "counterfeitInjector"));
 			Label(goodsD).SetFeatureDiscovered(true);
 			StolenHelper.InitStolenItem(goodsB, HeatB);
 			StolenHelper.SetHeat(goodsB, HeatB);
@@ -445,6 +487,7 @@ public sealed class VersusParcelB : VersusParcelBase
 			return VersusParcels.CounterGoods().Count + " can go";
 		});
 		Check("the-tablet-offers-what-he-takes", () => NegociationUIManager.Instance.GetSellableItem().Count == 5 && !NegociationUIManager.Instance.GetSellableItem().Contains(refused) && NegociationUIManager.Instance.GetNotBuyingReason(refused) == VersusParcels.GoodsRefusal(refused) && VersusParcels.LastCourier.clientIntent == StoreClient.ClientIntent.DIALOGUE, () => "sellable " + NegociationUIManager.Instance.GetSellableItem().Count + ", the bag: " + NegociationUIManager.Instance.GetNotBuyingReason(refused) + ", intent " + VersusParcels.LastCourier.clientIntent);
+		Picture("tablet");
 		Do("press-the-tablet's-button", delegate
 		{
 			NegociationUIManager.Instance.OnSellAllClick();
@@ -463,13 +506,50 @@ public sealed class VersusParcelB : VersusParcelBase
 		Check("the-same-goods-share-a-slot", () => ProbablyTogether.UI.VersusParcelWindow.Kinds == 4 && ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsA) == 2 && ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsA2) == 2 && ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsD) == 1, () => ProbablyTogether.UI.VersusParcelWindow.Kinds + " slots, " + ItemA + " x" + ProbablyTogether.UI.VersusParcelWindow.CountOf(goodsA));
 		Check("another-quality-is-another-kind", delegate
 		{
-			GameItem genuine = InsInjectorHelper.CreateRealInjector();
-			GameItem genuine2 = InsInjectorHelper.CreateRealInjector();
+			GameItem genuine = PreBuiltItemHelper.CreateRealGenuineInjector();
+			GameItem genuine2 = PreBuiltItemHelper.CreateRealGenuineInjector();
 			bool flag = VersusParcels.KindKey(genuine) == VersusParcels.KindKey(genuine2) && VersusParcels.KindKey(genuine) != VersusParcels.KindKey(goodsD);
 			genuine.Destroy();
 			genuine2.Destroy();
 			return flag;
 		}, () => LabelText(goodsD));
+		Do("the-price-buttons", delegate
+		{
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);
+			int value = VersusParcels.ValueOf(goodsA);
+			quickRight = true;
+			string text = "worth " + value + ":";
+			foreach (int percent in ProbablyTogether.UI.VersusParcelWindow.QuickPercents)
+			{
+				ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsA, percent);
+				int num3 = ProbablyTogether.UI.VersusParcelWindow.PriceOf(goodsA);
+				quickRight &= num3 == Math.Max(1, (int)Math.Round((double)value * (double)(100 + percent) / 100.0, MidpointRounding.AwayFromZero));
+				text = text + " " + num3;
+			}
+			return text;
+		});
+		Check("each-button-gives-its-price", () => quickRight, () => Px);
+		Do("fill-the-window", delegate
+		{
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA2);
+			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsA, 0);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsD);
+			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsD, 20);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsB);
+			ProbablyTogether.UI.VersusParcelWindow.SetPrice(goodsB, "999");
+			return Px;
+		});
+		Picture("window");
+		Do("take-them-out-again", delegate
+		{
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA2);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsD);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsB);
+			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsD, 0);
+			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsB, 0);
+			return Px;
+		});
 		Do("hand-over-all-with-prices", delegate
 		{
 			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);

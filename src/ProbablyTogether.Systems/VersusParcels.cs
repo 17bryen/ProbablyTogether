@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using HarmonyLib;
@@ -1367,6 +1368,31 @@ public static class VersusParcels
 	}
 
 	/// The asking price of a parcel item on this copy's counter, while it is not bought.
+	/// Whether this is what the delivery courier at this copy's counter has for sale.
+	internal static bool CourierSells(GameItem item)
+	{
+		return Net.Versus && item != null && Game.Store?.currentClientInstance?.GetClientBlueprint()?.identifier == CourierId && !GeneralHelper.IsItemOwned(item);
+	}
+
+	/// What the courier says when the player catches a wrong label, in place of a seller's lines.
+	internal static void MiddlemanLines(Dialogue dialogue)
+	{
+		string text = Lang.Tr("Oh, looks like that one's mislabeled.");
+		string text2 = Lang.Tr("I only make the delivery, so the price stays as it is. Take it or leave it.");
+		List<Dialogue> list = new List<Dialogue>();
+		for (Dialogue d = dialogue; d != null; d = d.nextDialogue)
+		{
+			if (d.title == "CLIENT")
+			{
+				list.Add(d);
+			}
+		}
+		for (int i = 0; i < list.Count; i++)
+		{
+			list[i].SetText("CLIENT", (list.Count == 1) ? (text + " " + text2) : ((i == 0) ? text : text2));
+		}
+	}
+
 	internal static bool AskingPrice(GameItem item, out int price)
 	{
 		if (prices.TryGetValue(item, out price) && !GeneralHelper.IsItemOwned(item))
@@ -1788,6 +1814,55 @@ internal static class VersusParcelPricePatch
 		{
 			__result = price;
 		}
+	}
+}
+
+/// The delivery courier is not the seller: caught with a wrong label, he neither owns up nor lowers the price.
+[HarmonyPatch]
+internal static class VersusParcelConfrontPatch
+{
+	private static IEnumerable<MethodBase> TargetMethods()
+	{
+		yield return AccessTools.Method(typeof(InsInjectorHelper), "CreateConfrontDialogue");
+		yield return AccessTools.Method(typeof(InsCigaretteHelper), "CreateConfrontDialogue");
+		yield return AccessTools.Method(typeof(InsStampHelper), "CreateConfrontDialogue");
+	}
+
+	private static void Postfix(string reason, GameItem gameItem, Dialogue __result)
+	{
+		if (VersusParcels.CourierSells(gameItem) && gameItem.IsTag(reason))
+		{
+			VersusParcels.MiddlemanLines(__result);
+		}
+	}
+}
+
+/// The same for water, chemicals and durability.
+[HarmonyPatch(typeof(ItemFeature), "GetExposeDialog")]
+internal static class VersusParcelExposePatch
+{
+	private static void Postfix(ItemFeature __instance, Dialogue __result)
+	{
+		if (__result != null && VersusParcels.CourierSells(__instance.GetParentItem()))
+		{
+			VersusParcels.MiddlemanLines(__result);
+		}
+	}
+}
+
+/// The game's discount for a good inspection would show on the item without changing its fixed price.
+[HarmonyPatch(typeof(InspectableHelper), "OnConfrontSuccess")]
+internal static class VersusParcelDiscountPatch
+{
+	private static bool Prefix(GameItem gameItem)
+	{
+		if (!VersusParcels.CourierSells(gameItem))
+		{
+			return true;
+		}
+		gameItem.EnableTag("ALREADY_CONFRONTED_TAG");
+		InspectionUIManager.Instance?.OnConfrontSuccess();
+		return false;
 	}
 }
 

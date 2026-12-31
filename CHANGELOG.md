@@ -15,6 +15,8 @@ All changes to Probably Together.
   with their market value, and greys out what he won't take and says why. He stays when nothing there can go.
 - Parcel prices are typed in, with no limit tied to the item's value. The same goods share a slot with their count;
   goods of another quality, label or heat get their own.
+- Buttons under each parcel price set it to the market value, or 10, 15, 20 or 25% over or under it.
+- Caught with a mislabeled item, the parcel courier says he only delivers, and no longer promises a lower price.
 - Goods in a parcel arrive as labelled, without what their sender found out about them: a mislabelled one is for the
   buyer to catch.
 
