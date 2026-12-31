@@ -710,6 +710,40 @@ public static class VersusFixer
 		return hires.FirstOrDefault((JObject h) => (string)h["id"] == id);
 	}
 
+	/// Host: a player came back under a new id; their hires, the jobs against them and the cooldowns go with them.
+	internal static void PlayerMoved(int was, int now)
+	{
+		foreach (JObject hire in hires)
+		{
+			if (((int?)hire["buyerId"]) == was)
+			{
+				hire["buyerId"] = now;
+			}
+			if (((int?)hire["targetId"]) == was)
+			{
+				hire["targetId"] = now;
+			}
+		}
+		if (targetDay.TryGetValue(was, out var value))
+		{
+			targetDay.Remove(was);
+			targetDay[now] = value;
+		}
+		if (serviceDay.TryGetValue(was, out var value2))
+		{
+			serviceDay.Remove(was);
+			serviceDay[now] = value2;
+		}
+		foreach (Dictionary<int, int> item in targetDay.Values)
+		{
+			if (item.TryGetValue(was, out var value3))
+			{
+				item.Remove(was);
+				item[now] = value3;
+			}
+		}
+	}
+
 	internal static JArray HiresRecord()
 	{
 		return new JArray(hires);

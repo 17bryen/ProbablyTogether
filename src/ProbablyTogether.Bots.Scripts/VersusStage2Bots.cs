@@ -118,8 +118,16 @@ public sealed class VersusRejoinHost : VersusRejoinBase
 		WaitFor("both-shops-on-the-board", 240f, () => Versus.Board.Count == 2 && Versus.Board.All((VsRow r) => r.spec.Length > 0), () => Where);
 		CloseAndGoToBed("day1");
 		WaitFor("b's-day-2-copy", 120f, () => (RowOf("GUNSMITH")?.copyDay ?? 0) == 2 && RowOf("GUNSMITH").InSync, () => Rj);
+		WaitFor("we-hold-gossip-about-b", 60f, () => VersusGossip.HeldAbout(RowOf("GUNSMITH").player) == 1, () => Rj);
 		WaitFor("b-is-back-on-day-2", 360f, () => Versus.Returns >= 1 && RowOf("GUNSMITH")?.state != "offline" && RowOf("GUNSMITH").day == 2 && Versus.Board.Count == 2, () => "returns " + Versus.Returns + "; " + Rj);
 		WaitFor("b-is-back-again", 360f, () => Versus.Returns >= 2 && RowOf("GUNSMITH")?.state != "offline" && RowOf("GUNSMITH").day == 2 && Versus.Board.Count == 2, () => "returns " + Versus.Returns + "; " + Rj);
+		Do("do-something-worth-gossip", delegate
+		{
+			VersusGossip.Report("owned");
+			return "sent " + VersusGossip.EventsSent;
+		});
+		// The board shows a new id from its next refresh.
+		WaitFor("the-gossip-about-b-moved-to-their-new-id", 10f, () => VersusGossip.HeldAbout(RowOf("GUNSMITH").player) == 1, () => "held about player " + RowOf("GUNSMITH").player + ": " + VersusGossip.HeldAbout(RowOf("GUNSMITH").player) + "; " + Rj);
 	}
 }
 
@@ -140,6 +148,11 @@ public sealed class VersusRejoinB : VersusRejoinBase
 		SetCash(4242);
 		CloseAndGoToBed("day1");
 		WaitFor("day-2-saved-and-copied", 120f, () => DayNightBotBase.Day == 2 && Versus.SavesConfirmed >= 1 && (Mine?.InSync ?? false) && Mine.copyDay == 2, () => Rj);
+		Do("do-something-worth-gossip", delegate
+		{
+			VersusGossip.Report("owned");
+			return "sent " + VersusGossip.EventsSent;
+		});
 		Do("leave-the-run", delegate
 		{
 			cashBefore = DayNightBotBase.Ps.playerCash;
@@ -178,6 +191,14 @@ public sealed class VersusRejoinB : VersusRejoinBase
 		});
 		WaitFor("continued-from-our-own-save", 240f, () => Versus.Continues == 2 && Versus.Restores == 1 && Versus.ShopUp && Game.ShopLoaded && DayNightBotBase.Day == 2, () => Rj);
 		Check("still-the-same-shop", () => DayNightBotBase.Ps.playerCash == cashBefore, () => Rj);
+		Do("ask-for-gossip-as-every-morning", delegate
+		{
+			VersusGossip.Ask();
+			return "asked";
+		});
+		WaitFor("we-hear-of-the-host's-buyout", 20f, () => VersusGossip.EventsHeard >= 1, () => "heard " + VersusGossip.EventsHeard + " (last '" + VersusGossip.LastHeard + "')");
+		// The host sends what it holds in order: gossip about us would have come before the host's.
+		Check("and-nothing-about-ourselves", () => VersusGossip.EventsHeard == 1 && VersusGossip.LastHeard.StartsWith(Versus.Board.First((VsRow r) => r.player != Net.LocalPlayer).name + " owned", StringComparison.Ordinal), () => "heard " + VersusGossip.EventsHeard + " (last '" + VersusGossip.LastHeard + "')");
 	}
 }
 

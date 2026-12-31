@@ -20,6 +20,8 @@ All changes to Probably Together.
 
 ### Fixed
 - The update notice no longer says a new version is downloading after only the Workshop page was changed.
+- Rival Shops: a player who leaves and rejoins no longer hears gossip about their own shop. Fixer jobs hired by or
+  against them before they left still pay out, and their cooldowns carry over.
 - Rival Shops: the parcel service's courier takes sealed crates off the counter; they travel locked, with their contents.
 
 ## 0.11.0 - 2026-12-26

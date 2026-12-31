@@ -881,6 +881,8 @@ public static class Versus
 			rows.Remove(vsRow0.player);
 			Log.Info("versus: " + p.Name + " is back (was player " + vsRow0.player + ")");
 			Returns++;
+			VersusFixer.PlayerMoved(vsRow0.player, p.Id);
+			VersusGossip.PlayerMoved(vsRow0.player, p.Id);
 			vsRow0.player = p.Id;
 			rows[p.Id] = vsRow0;
 		}

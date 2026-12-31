@@ -412,6 +412,30 @@ public static class VersusGossip
 		ServeHits(player);
 	}
 
+	/// A player came back under a new id: the gossip about them goes with them, so they are not told their own doings.
+	internal static void PlayerMoved(int was, int now)
+	{
+		EnsureRun();
+		// Their copy may have been restarted: it is sent its rivals' gossip again and skips what it still has.
+		sentTo.Remove(was);
+		if (!recent.TryGetValue(was, out var value))
+		{
+			return;
+		}
+		recent.Remove(was);
+		foreach (MsgVsGossip item in value)
+		{
+			item.player = now;
+		}
+		recent[now] = value;
+	}
+
+	/// Host: how many events it holds about this player.
+	internal static int HeldAbout(int player)
+	{
+		return recent.TryGetValue(player, out var value) ? value.Count : 0;
+	}
+
 	private static void ServerAsk(int player, JToken d)
 	{
 		EnsureRun();
