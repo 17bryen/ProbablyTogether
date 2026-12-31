@@ -513,9 +513,9 @@ public sealed class VersusParcelB : VersusParcelBase
 			genuine2.Destroy();
 			return flag;
 		}, () => LabelText(goodsD));
+		Check("all-of-it-goes-at-market-value", () => ProbablyTogether.UI.VersusParcelWindow.Picks.Count == 5 && ProbablyTogether.UI.VersusParcelWindow.Total == VersusParcels.CounterGoods().Sum(VersusParcels.ValueOf), () => ProbablyTogether.UI.VersusParcelWindow.Picks.Count + " picked, asking " + ProbablyTogether.UI.VersusParcelWindow.Total);
 		Do("the-price-buttons", delegate
 		{
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);
 			int value = VersusParcels.ValueOf(goodsA);
 			quickRight = true;
 			string text = "worth " + value + ":";
@@ -531,32 +531,25 @@ public sealed class VersusParcelB : VersusParcelBase
 		Check("each-button-gives-its-price", () => quickRight, () => Px);
 		Do("fill-the-window", delegate
 		{
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA2);
 			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsA, 0);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsD);
-			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsD, 20);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsB);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA2);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsC);
 			ProbablyTogether.UI.VersusParcelWindow.SetPrice(goodsB, "999");
+			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsD, 20);
+			ProbablyTogether.UI.VersusParcelWindow.Select(goodsD);
 			return Px;
 		});
 		Picture("window");
-		Do("take-them-out-again", delegate
+		Do("back-to-market-value", delegate
 		{
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA2);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsD);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsB);
+			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsC);
 			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsD, 0);
 			ProbablyTogether.UI.VersusParcelWindow.QuickPrice(goodsB, 0);
 			return Px;
 		});
 		Do("hand-over-all-with-prices", delegate
 		{
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsA);
 			ProbablyTogether.UI.VersusParcelWindow.SetPrice(goodsA, priceA.ToString());
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsB);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsC);
-			ProbablyTogether.UI.VersusParcelWindow.Toggle(goodsD);
 			fee = ProbablyTogether.UI.VersusParcelWindow.Fee;
 			cash0 = DayNightBotBase.Ps.playerCash;
 			int num = ProbablyTogether.UI.VersusParcelWindow.PriceOf(goodsA);
